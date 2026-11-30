@@ -79,6 +79,9 @@ jobs:
         run: |
           # pip-audit can't parse the "-e ." editable-install line uv export
           # emits for this package itself; strip it, third-party pins only.
+          # The export already pins every transitive dependency, so audit the
+          # list as-is (--disable-pip --no-deps) instead of having pip-audit
+          # build a venv with ensurepip, which fails on uv's managed CPython.
           uv export --no-dev --format requirements-txt --no-hashes | grep -v '^-e ' > /tmp/requirements.txt
-          uv run --with pip-audit pip-audit -r /tmp/requirements.txt --strict
+          uv run --with pip-audit pip-audit -r /tmp/requirements.txt --strict --disable-pip --no-deps
 

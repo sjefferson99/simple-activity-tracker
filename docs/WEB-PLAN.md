@@ -22,7 +22,7 @@ this work (notably: prompt before installing anything on the machine).
 | Decision | Choice | Why (short) — details in §3 |
 |---|---|---|
 | Repo shape | Monorepo: Flutter app **moves to `mobile/`**, server in `server/`, plus `deploy/`, `.github/`, `docs/` at the root | Standard shape once there are two apps; it's one mechanical `git mv` commit now, and it only gets more expensive later. Done first, in isolation (W0 step 0). |
-| Server language / framework | **Python 3.12 + FastAPI** | OpenAPI generated from the code, not hand-maintained; Python owns the analysis maths (`gpxpy`, later numpy/pandas); small image; one language for API *and* UI. |
+| Server language / framework | **Python 3.13 + FastAPI** (3.12 up to v1.3.0) | OpenAPI generated from the code, not hand-maintained; Python owns the analysis maths (`gpxpy`, later numpy/pandas); small image; one language for API *and* UI. |
 | Web UI | **Server-rendered Jinja2 + htmx**, with Leaflet (map) and uPlot (charts) **vendored** into `static/` | No Node build step in the container, works on an offline LAN (except map tiles), and the pages call the same JSON API for map/chart data so the API stays the single source of truth. |
 | Database | **SQLite** via **SQLAlchemy 2.0** (sync) + **Alembic** migrations, behind a repository layer | Swap to Postgres by changing `SR_DATABASE_URL` and running the same migrations. Sync sessions keep SQLite simple and are fine at this scale. |
 | GPX storage | Files on disk under `/data/gpx/…` behind a `BlobStore` interface | Keeps the DB small and backups trivial (one volume). An S3-style store is a second implementation later. |

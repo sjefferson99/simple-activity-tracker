@@ -2,7 +2,7 @@
 name = "simple-activity-tracker-server"
 version = "0.1.0"
 description = "Self-hosted web app and API for Simple Activity Tracker: stores activities, computes analysis, syncs with the mobile app."
-requires-python = ">=3.12"
+requires-python = ">=3.13"
 dependencies = [
     "fastapi>=0.115",
     "uvicorn[standard]>=0.32",
@@ -34,7 +34,7 @@ dev = [
 
 [tool.ruff]
 line-length = 100
-target-version = "py312"
+target-version = "py313"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "S", "SIM", "N", "RUF", "PTH"]
@@ -47,7 +47,7 @@ select = ["E", "F", "I", "UP", "B", "S", "SIM", "N", "RUF", "PTH"]
 "tests/**" = ["S101", "S105", "S106", "S107"]
 
 [tool.mypy]
-python_version = "3.12"
+python_version = "3.13"
 strict = true
 packages = ["app"]
 
