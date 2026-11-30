@@ -21,6 +21,11 @@ FROM python:3.13-slim@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559
 # see D4 in docs/SERVER-PRODUCTION-PLAN.md.
 RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
 
+# The app runs from /app/.venv and never needs pip at runtime. The base
+# image's system pip vendors its own copies of urllib3, msgpack and
+# setuptools, which Trivy reports as CVEs; removing it removes them.
+RUN python -m pip uninstall -y --root-user-action=ignore pip
+
 RUN useradd --uid 1000 --create-home --shell /usr/sbin/nologin app
 
 COPY --from=build --chown=app:app /app /app
