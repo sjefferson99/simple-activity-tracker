@@ -54,6 +54,7 @@ dependencies:
   audioplayers: ^6.8.1
   flutter_tts: ^4.2.5
   file_picker: ^13.4.1
+  universal_ble: ^3.1.0
 
 dev_dependencies:
   flutter_test:

@@ -687,4 +687,42 @@ void main() {
       },
     );
   });
+
+  group('heart rate tile (issue #243)', () {
+    final zero = LiveMetrics.zero;
+
+    for (final mode in ActivityMode.values) {
+      test('is in the ${mode.name} layout but hidden with no strap', () {
+        final spec = _specFor('heart_rate', mode);
+        expect(spec.isVisible(zero), isFalse);
+        expect(spec.isVisible(zero.withHeartRate(const LiveHeartRate())), isTrue);
+      });
+    }
+
+    test('shows bpm, or -- while connected with no recent reading', () {
+      final spec = _specFor('heart_rate', ActivityMode.running);
+      expect(
+        spec.valueOf(zero.withHeartRate(const LiveHeartRate(bpm: 152)), null, SpeedUnit.kmh),
+        '152',
+      );
+      expect(
+        spec.valueOf(zero.withHeartRate(const LiveHeartRate()), null, SpeedUnit.kmh),
+        '--',
+      );
+    });
+
+    test('every other tile is always visible', () {
+      for (final spec in metricSpecsFor(ActivityMode.running)) {
+        if (spec.id == 'heart_rate') continue;
+        expect(spec.isVisible(zero), isTrue, reason: spec.id);
+      }
+    });
+
+    test('heart rate survives the split-verdict stamp', () {
+      final stamped = zero
+          .withHeartRate(const LiveHeartRate(bpm: 120))
+          .withCurrentSplitVerdict(SplitVerdict.onTarget);
+      expect(stamped.heartRate!.bpm, 120);
+    });
+  });
 }

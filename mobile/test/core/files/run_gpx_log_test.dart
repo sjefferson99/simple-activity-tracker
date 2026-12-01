@@ -338,4 +338,35 @@ void main() {
       expect(await file.readAsString(), isNot(contains('clock_spans')));
     });
   });
+
+  test('heart rate is written as Garmin gpxtpx:hr, only where present (issue #243)', () async {
+    final file = File('${tempDir.path}/run.gpx');
+    final log = RunGpxLog(file, _defaultSplitPlan, ActivityMode.running);
+    final start = DateTime.utc(2026, 1, 1, 9);
+
+    log.addPoint(_point(51.5, -0.1, start).withHeartRate(131));
+    log.addPoint(_point(51.51, -0.1, start.add(const Duration(seconds: 1))));
+    await log.flush();
+
+    final xml = await file.readAsString();
+    expect(
+      xml,
+      contains('xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1"'),
+    );
+    expect(xml, contains('<gpxtpx:hr>131</gpxtpx:hr>'));
+    // The sat: diagnostics are still there alongside it.
+    expect(xml, contains('<sat:accuracy>'));
+
+    final points = GpxReader().fromString(xml).trks.single.trksegs.single.trkpts;
+    expect(points[0].typedExtensions?.garmin?.trackPointV1?.heartRate, 131);
+    expect(points[1].typedExtensions?.garmin?.trackPointV1?.heartRate, isNull);
+  });
+
+  test('a file with no heart rate declares no Garmin namespace', () async {
+    final file = File('${tempDir.path}/run.gpx');
+    final log = RunGpxLog(file, _defaultSplitPlan, ActivityMode.running);
+    log.addPoint(_point(51.5, -0.1, DateTime.utc(2026, 1, 1, 9)));
+    await log.flush();
+    expect(await file.readAsString(), isNot(contains('gpxtpx')));
+  });
 }

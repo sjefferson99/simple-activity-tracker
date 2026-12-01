@@ -2,6 +2,16 @@ import '../tracking/split_target.dart';
 import 'current_split_info.dart';
 import 'split.dart';
 
+/// The heart rate tile's input, stamped into [LiveMetrics] by the live run
+/// controller (issue #243). Present only while a strap is connected, which
+/// is exactly when the tile shows; [bpm] is null while connected but with no
+/// recent reading (the tile then reads "--").
+class LiveHeartRate {
+  final int? bpm;
+
+  const LiveHeartRate({this.bpm});
+}
+
 /// Snapshot of a run's metrics at a point in time. Produced by
 /// [MetricsEngine] from accepted track points and pause history.
 class LiveMetrics {
@@ -52,6 +62,10 @@ class LiveMetrics {
   /// wherever no tracker ran (e.g. a reopened run).
   final SplitVerdict? currentSplitVerdict;
 
+  /// Null when no heart rate strap is connected. Stamped in by the
+  /// controller, not [MetricsEngine], like [currentSplitVerdict].
+  final LiveHeartRate? heartRate;
+
   const LiveMetrics({
     required this.elapsed,
     required this.distanceMeters,
@@ -64,6 +78,7 @@ class LiveMetrics {
     this.elevationGainMeters = 0,
     this.elapsedWallClock = Duration.zero,
     this.currentSplitVerdict,
+    this.heartRate,
   });
 
   LiveMetrics copyWith({Duration? elapsedWallClock}) => LiveMetrics(
@@ -78,6 +93,7 @@ class LiveMetrics {
     maxSpeedMps: maxSpeedMps,
     elevationGainMeters: elevationGainMeters,
     currentSplitVerdict: currentSplitVerdict,
+    heartRate: heartRate,
   );
 
   /// A copy with [currentSplitVerdict] replaced (null included, which
@@ -94,6 +110,23 @@ class LiveMetrics {
     maxSpeedMps: maxSpeedMps,
     elevationGainMeters: elevationGainMeters,
     currentSplitVerdict: verdict,
+    heartRate: heartRate,
+  );
+
+  /// A copy with [heartRate] replaced (null included).
+  LiveMetrics withHeartRate(LiveHeartRate? heartRate) => LiveMetrics(
+    elapsed: elapsed,
+    elapsedWallClock: elapsedWallClock,
+    distanceMeters: distanceMeters,
+    avgSpeedMps: avgSpeedMps,
+    completedSplits: completedSplits,
+    currentSplitElapsed: currentSplitElapsed,
+    currentSplitDistanceMeters: currentSplitDistanceMeters,
+    currentSplit: currentSplit,
+    maxSpeedMps: maxSpeedMps,
+    elevationGainMeters: elevationGainMeters,
+    currentSplitVerdict: currentSplitVerdict,
+    heartRate: heartRate,
   );
 
   static const zero = LiveMetrics(

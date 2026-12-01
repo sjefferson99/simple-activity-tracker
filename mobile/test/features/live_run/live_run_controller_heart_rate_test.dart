@@ -1,0 +1,232 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/test/test_flutter_secure_storage_platform.dart';
+import 'package:flutter_secure_storage_platform_interface/flutter_secure_storage_platform_interface.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:gpx/gpx.dart';
+import 'package:package_info_plus_platform_interface/package_info_data.dart';
+import 'package:package_info_plus_platform_interface/package_info_platform_interface.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+import 'package:simple_activity_tracker/core/auth/auth_service.dart';
+import 'package:simple_activity_tracker/core/heart_rate/heart_rate_controller.dart';
+import 'package:simple_activity_tracker/core/heart_rate/paired_strap_store.dart';
+import 'package:simple_activity_tracker/core/location/location_permission_state.dart';
+import 'package:simple_activity_tracker/core/location/location_sample.dart';
+import 'package:simple_activity_tracker/core/location/location_service.dart';
+import 'package:simple_activity_tracker/core/sync/file_run_store.dart';
+import 'package:simple_activity_tracker/core/sync/sync_service.dart';
+import 'package:simple_activity_tracker/features/live_run/live_run_controller.dart';
+import 'package:simple_activity_tracker/features/live_run/live_run_state.dart';
+import 'package:wakelock_plus_platform_interface/messages.g.dart';
+
+import '../../fakes/fake_api_client.dart';
+import '../../fakes/fake_connectivity_monitor.dart';
+import '../../fakes/fake_heart_rate_service.dart';
+import '../../fakes/fake_run_store.dart';
+
+class _FakePathProviderPlatform extends PathProviderPlatform {
+  final String path;
+
+  _FakePathProviderPlatform(this.path);
+
+  @override
+  Future<String?> getApplicationDocumentsPath() async => path;
+}
+
+class _FakePackageInfoPlatform extends PackageInfoPlatform {
+  @override
+  Future<PackageInfoData> getAll({String? baseUrl}) async => PackageInfoData(
+    appName: 'Simple Activity Tracker',
+    packageName: 'test.simple_activity_tracker',
+    version: '0.0.0',
+    buildNumber: '1',
+    buildSignature: '',
+  );
+}
+
+void _installFakeWakelockPlatform() {
+  const codec = WakelockPlusApi.pigeonChannelCodec;
+  void mock(String method, Object? Function(Object? call) handle) {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockDecodedMessageHandler<Object?>(
+          BasicMessageChannel<Object?>(
+            'dev.flutter.pigeon.wakelock_plus_platform_interface.WakelockPlusApi.$method',
+            codec,
+          ),
+          (Object? message) async => wrapResponse(result: handle(message)),
+        );
+  }
+
+  mock('toggle', (_) => null);
+  mock('isEnabled', (_) => false);
+}
+
+class _ManualLocationService implements LocationService {
+  final _controller = StreamController<LocationSample>.broadcast();
+
+  @override
+  Future<LocationPermissionState> checkPermission() async =>
+      LocationPermissionState.granted;
+
+  @override
+  Future<LocationPermissionState> requestPermission() async =>
+      LocationPermissionState.granted;
+
+  @override
+  Stream<LocationSample> get stream => _controller.stream;
+
+  void emit(int i) => _controller.add(
+    LocationSample(
+      latitude: 51.5 + i * 0.0001,
+      longitude: -0.1,
+      accuracyMeters: 5,
+      hasAccuracy: true,
+      timestamp: DateTime.now().toUtc(),
+    ),
+  );
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  _installFakeWakelockPlatform();
+
+  late FakeHeartRateService strap;
+  late _ManualLocationService gps;
+
+  ProviderContainer container({PairedStrap? paired}) {
+    FlutterSecureStoragePlatform.instance = TestFlutterSecureStoragePlatform(
+      {},
+    );
+    final tempDir = Directory.systemTemp.createTempSync('live_run_hr_test');
+    addTearDown(() => tempDir.deleteSync(recursive: true));
+    PathProviderPlatform.instance = _FakePathProviderPlatform(tempDir.path);
+    PackageInfoPlatform.instance = _FakePackageInfoPlatform();
+
+    final c = ProviderContainer(
+      overrides: [
+        locationServiceProvider.overrideWithValue(gps),
+        heartRateServiceProvider.overrideWithValue(strap),
+        pairedStrapStoreProvider.overrideWithValue(
+          FakePairedStrapStore(paired),
+        ),
+        // stop() starts a sync pass, which needs the connectivity plugin
+        // unit tests don't have.
+        syncServiceProvider.overrideWithValue(
+          SyncService(
+            apiClient: FakeApiClient(),
+            runStore: FakeRunStore(),
+            authService: AuthService(apiClient: FakeApiClient()),
+            connectivity: FakeConnectivityMonitor(),
+            periodicRetryInterval: null,
+          ),
+        ),
+      ],
+    );
+    addTearDown(c.dispose);
+    // Instantiate it now so a paired strap connects before the run starts.
+    c.read(heartRateControllerProvider);
+    return c;
+  }
+
+  setUp(() {
+    strap = FakeHeartRateService();
+    gps = _ManualLocationService();
+  });
+
+  test('no strap: no heart rate in metrics or the GPX', () async {
+    final c = container();
+    await pumpEventQueue();
+    final controller = c.read(liveRunControllerProvider.notifier);
+    await controller.start();
+    gps.emit(0);
+    await pumpEventQueue();
+
+    final active = c.read(liveRunControllerProvider) as LiveRunActive;
+    expect(active.metrics.heartRate, isNull);
+
+    await controller.stop();
+    final record = (await c.read(runStoreProvider).listAll()).single;
+    final xml = File(record.gpxPath).readAsStringSync();
+    expect(xml, isNot(contains('gpxtpx')));
+  });
+
+  test('a connected strap: bpm in the live metrics and in every point of the '
+      'GPX, but not in the finished summary', () async {
+    final c = container(
+      paired: const PairedStrap(id: 'AA:BB', name: 'TICKR'),
+    );
+    await pumpEventQueue();
+    expect(c.read(heartRateControllerProvider).isConnected, isTrue);
+
+    final controller = c.read(liveRunControllerProvider.notifier);
+    await controller.start();
+    strap.emitReading(138);
+    await pumpEventQueue();
+    gps.emit(0);
+    await pumpEventQueue();
+    strap.emitReading(141);
+    await pumpEventQueue();
+    gps.emit(1);
+    await pumpEventQueue();
+
+    final active = c.read(liveRunControllerProvider) as LiveRunActive;
+    expect(active.metrics.heartRate, isNotNull);
+    expect(active.metrics.heartRate!.bpm, 141);
+
+    await controller.stop();
+    final finished = c.read(liveRunControllerProvider) as LiveRunFinished;
+    expect(finished.metrics.heartRate, isNull);
+
+    final record = (await c.read(runStoreProvider).listAll()).single;
+    final gpx = GpxReader().fromString(File(record.gpxPath).readAsStringSync());
+    final points = gpx.trks.single.trksegs.single.trkpts;
+    expect(
+      points.map((p) => p.typedExtensions?.garmin?.trackPointV1?.heartRate),
+      [138, 141],
+    );
+  });
+
+  test(
+    'the strap dropping mid-run hides the tile and stops recording HR',
+    () async {
+      final c = container(
+        paired: const PairedStrap(id: 'AA:BB', name: 'TICKR'),
+      );
+      await pumpEventQueue();
+      c.read(heartRateControllerProvider.notifier).retryDelays = const [
+        Duration(hours: 1),
+      ];
+
+      final controller = c.read(liveRunControllerProvider.notifier);
+      await controller.start();
+      strap.emitReading(150);
+      await pumpEventQueue();
+      gps.emit(0);
+      await pumpEventQueue();
+
+      strap.connectSucceeds = false;
+      strap.dropConnection();
+      await pumpEventQueue();
+      gps.emit(1);
+      await pumpEventQueue();
+
+      final active = c.read(liveRunControllerProvider) as LiveRunActive;
+      expect(active.metrics.heartRate, isNull);
+
+      await controller.stop();
+      final record = (await c.read(runStoreProvider).listAll()).single;
+      final gpx = GpxReader().fromString(
+        File(record.gpxPath).readAsStringSync(),
+      );
+      expect(
+        gpx.trks.single.trksegs.single.trkpts.map(
+          (p) => p.typedExtensions?.garmin?.trackPointV1?.heartRate,
+        ),
+        [150, null],
+      );
+    },
+  );
+}
