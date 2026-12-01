@@ -24,6 +24,11 @@ class TrackPoint {
   /// measured-but-null speed.
   final bool hasSpeed;
 
+  /// Heart rate from a connected strap when this fix arrived (issue #243),
+  /// null with no strap or no recent reading. Written to the GPX as the
+  /// standard Garmin `gpxtpx:hr`.
+  final int? heartRateBpm;
+
   const TrackPoint({
     required this.latitude,
     required this.longitude,
@@ -33,7 +38,20 @@ class TrackPoint {
     this.elevationMeters,
     this.speedMps,
     this.hasSpeed = false,
+    this.heartRateBpm,
   });
+
+  TrackPoint withHeartRate(int? bpm) => TrackPoint(
+        latitude: latitude,
+        longitude: longitude,
+        elevationMeters: elevationMeters,
+        timestamp: timestamp,
+        accuracyMeters: accuracyMeters,
+        hasAccuracy: hasAccuracy,
+        speedMps: speedMps,
+        hasSpeed: hasSpeed,
+        heartRateBpm: bpm,
+      );
 
   factory TrackPoint.fromSample(LocationSample sample) => TrackPoint(
         latitude: sample.latitude,

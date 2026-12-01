@@ -13,6 +13,7 @@ import '../../domain/tracking/split_plan.dart';
 import '../../domain/tracking/split_preference.dart' show SplitKind;
 import '../../domain/tracking/split_target.dart';
 import '../activity_history/activity_list_screen.dart';
+import '../devices/heart_rate_status_button.dart';
 import '../export_help/export_help_screen.dart';
 import '../settings/settings_screen.dart';
 import '../splits/splits_screen.dart';
@@ -278,10 +279,18 @@ class LiveRunScreen extends ConsumerWidget {
                         ),
                       ],
                     ),
-                    // Cycling never shows a unit toggle at all — pace isn't a
-                    // cycling concept, so there's nothing to switch to.
-                    showsReadout && !isCycling
-                        ? TextButton(
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        // Strap status + battery, and the way into
+                        // Connected devices (issue #243). On the right so
+                        // it never collides with the centred mode toggle.
+                        const HeartRateStatusButton(),
+                        // Cycling never shows a unit toggle at all — pace
+                        // isn't a cycling concept, so there's nothing to
+                        // switch to.
+                        if (showsReadout && !isCycling)
+                          TextButton(
                             onPressed: ref
                                 .read(_speedUnitProvider.notifier)
                                 .toggle,
@@ -289,10 +298,9 @@ class LiveRunScreen extends ConsumerWidget {
                             // current unit — e.g. while displaying km/h,
                             // this reads "min/km".
                             child: Text(effectiveUnit.toggled.suffix),
-                          )
-                        // Holds the row's height so the content below doesn't
-                        // shift up when the toggle appears on starting a run.
-                        : const SizedBox(height: 48),
+                          ),
+                      ],
+                    ),
                   ],
                 ),
                 if (canSwitchActivityMode) const _ActivityModeToggle(),
@@ -322,6 +330,20 @@ class LiveRunScreen extends ConsumerWidget {
                   // over from 2 digits).
                   final unit = constraints.maxHeight / 100;
 
+                  // A fourth row of tiles (running/walking with the heart
+                  // rate tile, issue #243) doesn't fit under the usual
+                  // split, so the big readout gives up some height (it
+                  // scales down to fit) rather than the last tile needing
+                  // a scroll to see.
+                  final gridRows = metrics == null
+                      ? 0
+                      : (visibleMetricSpecs(runActivityMode, metrics).length /
+                                2)
+                            .ceil();
+                  final (readoutFlex, gridFlex) = gridRows > 3
+                      ? (2, 6)
+                      : (3, 5);
+
                   return Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: Column(
@@ -330,7 +352,7 @@ class LiveRunScreen extends ConsumerWidget {
                           Expanded(
                             // With no grid to show, the readout takes the
                             // space the grid would have had.
-                            flex: metrics == null ? 5 : 3,
+                            flex: metrics == null ? 5 : readoutFlex,
                             child: _PrimarySpeedReadout(
                               state: state,
                               unit: effectiveUnit,
@@ -340,11 +362,13 @@ class LiveRunScreen extends ConsumerWidget {
                         else
                           const Spacer(),
                         _StatusLine(state: state, unit: unit),
+                        if (_inStrapHintWindow(state))
+                          StrapNotConnectedHint(fontSize: unit * 2.2),
                         if (state is LiveRunActive || state is LiveRunAcquiring)
                           LiveBadge(fontSize: unit * 2.4),
                         if (metrics != null)
                           Expanded(
-                            flex: 5,
+                            flex: gridFlex,
                             // Scrollable rather than a bare Column: a tile
                             // showing both a target and a settled delta (or
                             // two such tiles adjacent) can be taller than
@@ -394,6 +418,15 @@ class LiveRunScreen extends ConsumerWidget {
     );
   }
 }
+
+/// Whether an activity is just starting: the only time the subtle "strap
+/// not connected" hint may show (see [strapHintWindow]).
+bool _inStrapHintWindow(LiveRunState state) => switch (state) {
+  LiveRunAcquiring() => true,
+  LiveRunActive(:final metrics) =>
+    metrics.elapsedWallClock < strapHintWindow,
+  _ => false,
+};
 
 class _PrimarySpeedReadout extends StatelessWidget {
   final LiveRunState state;
@@ -518,7 +551,7 @@ class MetricGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final specs = metricSpecsFor(activityMode);
+    final specs = visibleMetricSpecs(activityMode, metrics);
 
     // Two per row, so each tile gets half the width to grow into. An odd
     // spec count leaves the last tile centred on its own row rather than
