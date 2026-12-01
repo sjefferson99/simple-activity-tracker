@@ -115,6 +115,24 @@ fieldset button:first-child { margin-top: 0; }
    their natural width. */
 .custom-split-row input[type="text"] { width: 8rem; flex: 0 0 auto; margin-bottom: 0; }
 .custom-split-row { margin-bottom: 0.75rem; }
+/* Buttons sharing a row with inputs (Remove, Delete repeat, Add split/Add
+   repeat) must not take the stacked-button margin above, or they sit lower
+   than their neighbours. A fixed-width label ("#1", "#17", "a") keeps every
+   row's inputs and Remove buttons in the same columns. */
+fieldset .toolbar button { margin-top: 0; }
+.custom-split-row > span:first-child { min-width: 2.25rem; }
+
+/* A repeat block (issue #233): its count and its own rows, boxed like the
+   phone's repeat card so it reads as one group. */
+.repeat-block {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.75rem;
+  margin: 0 0 0.75rem;
+}
+.repeat-block > .toolbar:first-child { margin-bottom: 0.75rem; }
+.repeat-block label { margin: 0; }
+.repeat-block input.repeat-count { width: 4.5rem; margin-bottom: 0; }
 
 .activity-list-controls {
   justify-content: space-between;
@@ -226,7 +244,7 @@ fieldset button:first-child { margin-top: 0; }
 
 label { display: block; margin-bottom: 0.3rem; color: var(--text-muted); font-size: 0.9rem; }
 
-input[type="text"], input[type="email"], input[type="password"], input[type="number"], input[type="search"], textarea, select {
+input[type="text"], input[type="email"], input[type="password"], input[type="number"], input[type="search"], input[type="url"], textarea, select {
   width: 100%;
   padding: 0.5rem 0.65rem;
   background: var(--bg);
@@ -274,11 +292,13 @@ button, .button {
   font-weight: 600;
   cursor: pointer;
 }
-button:hover, .button:hover { background: var(--accent-hover); }
+/* color too: a link styled as a button would otherwise pick up a:hover's
+   accent text colour, green on green. */
+button:hover, .button:hover { background: var(--accent-hover); color: #ffffff; }
 button.danger { background: var(--danger); }
 button.danger:hover { background: var(--danger-hover); }
 button.secondary, .button.secondary { background: transparent; border: 1px solid var(--border); color: var(--text); }
-button.secondary:hover, .button.secondary:hover { background: var(--bg); }
+button.secondary:hover, .button.secondary:hover { background: var(--bg); color: var(--text); }
 
 .link-button {
   background: none;
@@ -501,3 +521,14 @@ th[scope="row"] { color: var(--text); font-weight: 500; font-size: 0.95rem; }
 .badge.live-badge { background: var(--accent); color: #fff; }
 .live-last-update.stale { color: var(--danger); font-weight: 600; }
 .live-now-empty { margin: 0; }
+
+/* Split library (issue #143) */
+.split-group { margin-bottom: 1rem; }
+.split-group-header h2 { margin: 0; font-size: 1.1rem; }
+.split-group-header { margin-bottom: 0.5rem; }
+.plain-fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.library-source { margin-bottom: 1rem; }
+.library-source h2 { margin: 0; font-size: 1.1rem; }
+.library-folders { list-style: none; padding: 0; margin: 0.5rem 0; }
+.library-folders li { margin: 0.25rem 0; }
+.library-warnings { margin: 0.5rem 0 0; padding-left: 1.25rem; font-size: 0.9rem; }

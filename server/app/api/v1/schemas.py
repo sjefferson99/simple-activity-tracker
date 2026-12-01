@@ -212,6 +212,26 @@ class SplitPlanOut(BaseModel):
     targets_as: Literal["pace", "speed"]
 
 
+class SplitLayoutSplit(BaseModel):
+    """One single split in a saved config's editor layout (issue #233)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    split: tuple[float, float | None]
+
+
+class SplitLayoutRepeat(BaseModel):
+    """`repeat x [splits...]` in a saved config's editor layout (issue #233),
+    e.g. 5 x [3:00 @ 10 km/h, 2:00 @ 7 km/h]."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    repeat: int = Field(ge=1, le=SPLIT_CONFIG_MAX_CUSTOM_SPLITS)
+    splits: list[tuple[float, float | None]] = Field(
+        min_length=1, max_length=SPLIT_CONFIG_MAX_CUSTOM_SPLITS
+    )
+
+
 class SplitPlanIn(BaseModel):
     """A client-supplied split plan (issue #126) — the same five fields as
     SplitPlanOut/app.analysis.gpx_parser.SplitPlanData, but as an untrusted
@@ -232,6 +252,14 @@ class SplitPlanIn(BaseModel):
         default_factory=list, max_length=SPLIT_CONFIG_MAX_CUSTOM_SPLITS
     )
     targets_as: Literal["pace", "speed"] = "pace"
+    # How an editor groups custom_splits into repeat blocks (issue #233).
+    # custom_splits stays the expanded list that runs, so older apps and the
+    # analyzer never need this; when given it must expand to exactly
+    # custom_splits. A layout with no repeat block carries nothing the flat
+    # list doesn't, so it's normalised to None.
+    layout: list[SplitLayoutSplit | SplitLayoutRepeat] | None = Field(
+        default=None, max_length=SPLIT_CONFIG_MAX_CUSTOM_SPLITS
+    )
 
     @field_validator("custom_splits")
     @classmethod
@@ -257,6 +285,64 @@ class SplitPlanIn(BaseModel):
             raise ValueError("rolling_target_mps must not be set when custom_splits is non-empty")
         return self
 
+    @model_validator(mode="after")
+    def _validate_layout(self) -> "SplitPlanIn":
+        if self.layout is None:
+            return self
+        if not any(isinstance(e, SplitLayoutRepeat) for e in self.layout):
+            self.layout = None
+            return self
+        if not self.custom_splits:
+            raise ValueError("layout must not be set for a rolling plan")
+        # Check the size arithmetically before expanding, so a huge repeat
+        # count can't allocate a huge list.
+        expanded_length = sum(
+            e.repeat * len(e.splits) if isinstance(e, SplitLayoutRepeat) else 1 for e in self.layout
+        )
+        if expanded_length != len(self.custom_splits) or (
+            expand_layout(self.layout) != list(self.custom_splits)
+        ):
+            raise ValueError("layout must expand to exactly custom_splits")
+        return self
+
+
+def split_plan_in_to_json(plan: SplitPlanIn) -> dict[str, object]:
+    """The JSON stored in SplitConfig.plan. `layout` is only written when the
+    plan has repeat blocks, so a flat plan is stored exactly as before."""
+    stored: dict[str, object] = {
+        "split_type": plan.split_type,
+        "split_value": plan.split_value,
+        "rolling_target_mps": plan.rolling_target_mps,
+        "custom_splits": [[size, target] for size, target in plan.custom_splits],
+        "targets_as": plan.targets_as,
+    }
+    if plan.layout is not None:
+        stored["layout"] = [
+            {"repeat": e.repeat, "splits": [[size, target] for size, target in e.splits]}
+            if isinstance(e, SplitLayoutRepeat)
+            else {"split": [e.split[0], e.split[1]]}
+            for e in plan.layout
+        ]
+    return stored
+
+
+def expand_layout(
+    layout: list[SplitLayoutSplit | SplitLayoutRepeat],
+) -> list[tuple[float, float | None]]:
+    """The flat custom_splits a layout stands for, in run order."""
+    expanded: list[tuple[float, float | None]] = []
+    for entry in layout:
+        if isinstance(entry, SplitLayoutRepeat):
+            expanded.extend(list(entry.splits) * entry.repeat)
+        else:
+            expanded.append(entry.split)
+    return expanded
+
+
+class SplitConfigSourceRef(BaseModel):
+    id: str
+    name: str
+
 
 class SplitConfigOut(BaseModel):
     """A saved, named split plan (issue #126).
@@ -274,10 +360,26 @@ class SplitConfigOut(BaseModel):
     plan: SplitPlanIn
     created_at: datetime
     updated_at: datetime
+    # Split library (issue #143, API level 4). Absent from older servers, so
+    # apps read them as optional.
+    uid: str | None = None
+    # Own configs: the folder as typed. Templates: the folder's path in the
+    # repo ("" for the repo's top folder); show folder_name instead.
+    folder: str | None = None
+    folder_name: str | None = None
+    read_only: bool = False
+    source: SplitConfigSourceRef | None = None
 
 
 class SplitConfigListResponse(BaseModel):
     configs: list[SplitConfigOut]
+
+
+def _clean_folder_field(value: str | None) -> str | None:
+    if value is None:
+        return None
+    stripped = " ".join(value.split())
+    return stripped or None
 
 
 class SplitConfigCreateRequest(BaseModel):
@@ -289,6 +391,9 @@ class SplitConfigCreateRequest(BaseModel):
     # overwrite it in place (same id, bumped updated_at) instead of
     # rejecting with 409 — see docs/SPLIT-CONFIGS-PLAN.md §3.
     overwrite: bool = False
+    # Issue #143 (API level 4): the folder to file it in; blank = none. When
+    # overwriting, an omitted folder keeps the existing one.
+    folder: str | None = Field(default=None, max_length=SPLIT_CONFIG_NAME_MAX_LENGTH)
 
     @field_validator("name")
     @classmethod
@@ -298,12 +403,19 @@ class SplitConfigCreateRequest(BaseModel):
             raise ValueError("name must not be blank")
         return stripped
 
+    @field_validator("folder")
+    @classmethod
+    def _folder(cls, value: str | None) -> str | None:
+        return _clean_folder_field(value)
+
 
 class SplitConfigPatchRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     name: str | None = Field(default=None, min_length=1, max_length=SPLIT_CONFIG_NAME_MAX_LENGTH)
     plan: SplitPlanIn | None = None
+    # Issue #143 (API level 4): omitted = unchanged, "" = no folder.
+    folder: str | None = Field(default=None, max_length=SPLIT_CONFIG_NAME_MAX_LENGTH)
 
     @field_validator("name")
     @classmethod
@@ -314,6 +426,91 @@ class SplitConfigPatchRequest(BaseModel):
         if not stripped:
             raise ValueError("name must not be blank")
         return stripped
+
+
+class SplitConfigImportResponse(BaseModel):
+    """Result of importing a split config file (issue #143)."""
+
+    created: int
+    updated: int
+    # "Old name → new name" for each config renamed because its name was taken.
+    renamed: list[str]
+    # One message per entry that couldn't be imported.
+    errors: list[str]
+
+
+class SplitSourceFolderOut(BaseModel):
+    id: str
+    folder: str
+    name: str
+    description: str | None
+    enabled: bool
+    template_count: int
+
+
+class SplitSourceOut(BaseModel):
+    """A split template repo the user subscribes to (issue #143). The access
+    token is never returned, only whether one is set."""
+
+    id: str
+    name: str
+    url: str
+    host_kind: Literal["github", "gitlab", "gitea"]
+    ref: str
+    path: str
+    enabled: bool
+    is_default: bool
+    has_token: bool
+    last_synced_at: datetime | None
+    last_commit: str | None
+    last_error: str | None
+    warnings: list[str]
+    folders: list[SplitSourceFolderOut]
+
+
+class SplitSourceListResponse(BaseModel):
+    sources: list[SplitSourceOut]
+    # Whether this server lets users add their own repos.
+    can_add: bool
+
+
+class SplitSourceCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    url: str = Field(min_length=1, max_length=500)
+    # Omitted: github.com/gitlab.com by name, anything else Gitea/Forgejo.
+    host_kind: Literal["github", "gitlab", "gitea"] | None = None
+    ref: str = Field(default="main", max_length=200)
+    path: str = Field(default="splits", max_length=500)
+    name: str | None = Field(default=None, max_length=SPLIT_CONFIG_NAME_MAX_LENGTH)
+    token: str | None = Field(default=None, max_length=1000)
+
+
+class SplitSourcePatchRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    name: str | None = Field(default=None, max_length=SPLIT_CONFIG_NAME_MAX_LENGTH)
+    ref: str | None = Field(default=None, max_length=200)
+    path: str | None = Field(default=None, max_length=500)
+    # A new token replaces the stored one; clear_token removes it.
+    token: str | None = Field(default=None, max_length=1000)
+    clear_token: bool = False
+    enabled: bool | None = None
+
+
+class SplitSourceFolderPatchRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    enabled: bool
+
+
+class SplitSourceSyncResponse(BaseModel):
+    ok: bool
+    added: int
+    updated: int
+    removed: int
+    error: str | None
+    source: SplitSourceOut
 
 
 class ActivityOut(BaseModel):

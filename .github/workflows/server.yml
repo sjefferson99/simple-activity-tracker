@@ -22,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: "0.5.11"
 
@@ -52,7 +52,7 @@ jobs:
       - name: Detect breaking API changes (oasdiff)
         if: github.event_name == 'pull_request'
         id: oasdiff
-        uses: oasdiff/oasdiff-action/breaking@8a211b41745fcecdfa4a86531ffbf08934fb14f6 # v0.1.23
+        uses: oasdiff/oasdiff-action/breaking@14ca7009a63c417dfe27b7c44359c4bcccaf8eee # v0.2.1
         with:
           base: .api-base/openapi.json
           revision: server/openapi.json
@@ -79,6 +79,9 @@ jobs:
         run: |
           # pip-audit can't parse the "-e ." editable-install line uv export
           # emits for this package itself; strip it, third-party pins only.
+          # The export already pins every transitive dependency, so audit the
+          # list as-is (--disable-pip --no-deps) instead of having pip-audit
+          # build a venv with ensurepip, which fails on uv's managed CPython.
           uv export --no-dev --format requirements-txt --no-hashes | grep -v '^-e ' > /tmp/requirements.txt
-          uv run --with pip-audit pip-audit -r /tmp/requirements.txt --strict
+          uv run --with pip-audit pip-audit -r /tmp/requirements.txt --strict --disable-pip --no-deps
 

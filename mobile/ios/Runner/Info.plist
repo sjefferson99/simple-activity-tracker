@@ -70,11 +70,14 @@
 	<string>Simple Activity Tracker uses your location to measure your speed, distance, and splits while you run.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>Simple Activity Tracker uses your location to keep tracking your run when the screen is off or the app is in the background.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Simple Activity Tracker uses Bluetooth to connect to your heart rate strap.</string>
 	<key>NSMotionUsageDescription</key>
 	<string>Simple Activity Tracker uses your phone's barometer to measure height changes during an activity.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>
+		<string>bluetooth-central</string>
 	</array>
 	<!-- Exposes the app's Documents folder (where GPX runs are written) to
 	     the Files app under "On My iPhone", and to Finder/iTunes file

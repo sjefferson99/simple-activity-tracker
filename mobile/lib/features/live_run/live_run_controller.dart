@@ -13,6 +13,7 @@ import '../../core/audio/split_audio_settings_controller.dart';
 import '../../core/files/run_export_service.dart';
 import '../../core/files/run_file_paths.dart';
 import '../../core/files/run_gpx_log.dart';
+import '../../core/heart_rate/heart_rate_controller.dart';
 import '../../core/location/geolocator_location_service.dart';
 import '../../core/location/location_permission_state.dart';
 import '../../core/location/location_sample.dart';
@@ -217,6 +218,10 @@ class LiveRunController extends Notifier<LiveRunState> {
     // After _metricsEngine so the cue can read its freshly-constructed
     // initial split-1 state — see _playActivityStartedCue's own doc.
     _playActivityStartedCue();
+    // A paired strap that isn't connected gets an immediate attempt rather
+    // than waiting out its reconnect backoff: the user has probably just put
+    // it on.
+    ref.read(heartRateControllerProvider.notifier).reconnectNow();
     // Live upload (issue #130): a separate, best-effort stream of the same
     // points the GPX gets. It follows the Live upload setting on its own and
     // does nothing on a server too old for it.
@@ -459,6 +464,7 @@ class LiveRunController extends Notifier<LiveRunState> {
       pressureSdHpa: pressure?.sdHpa,
       motionRmsMps2: motion?.rmsMps2,
       cadenceHz: motion?.cadenceHz,
+      heartRateBpm: ref.read(heartRateControllerProvider).bpmAt(now),
     );
 
     // The engine discards low-accuracy fixes so they can't inflate distance,
@@ -513,7 +519,7 @@ class LiveRunController extends Notifier<LiveRunState> {
         ? (state as LiveRunActive).accuracyMeters
         : 0.0;
 
-    final metrics = _currentMetrics();
+    final metrics = _currentMetrics().withHeartRate(_liveHeartRate());
     state = LiveRunActive(
       phase: phase,
       speedMps: speedMps,
@@ -537,6 +543,15 @@ class LiveRunController extends Notifier<LiveRunState> {
       _processAudioCue(metrics);
     }
     _previousMetricsForAudio = metrics;
+  }
+
+  /// The heart rate tile's input: null (tile hidden) unless a strap is
+  /// connected. Only on the live screen: stop() builds the finished run's
+  /// metrics without it, so the summary never shows a heart rate tile.
+  LiveHeartRate? _liveHeartRate() {
+    final heartRate = ref.read(heartRateControllerProvider);
+    if (!heartRate.isConnected) return null;
+    return LiveHeartRate(bpm: heartRate.bpmAt(DateTime.now()));
   }
 
   /// A beep and/or target announcement the moment Start is tapped (issue

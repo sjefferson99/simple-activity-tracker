@@ -6,6 +6,7 @@ import '../../core/api/api_client.dart';
 import '../../core/api/api_exception.dart';
 import '../../core/auth/auth_state.dart';
 import '../../core/auth/auth_state_controller.dart';
+import '../../core/heart_rate/heart_rate_controller.dart';
 import '../../core/sync/file_run_store.dart';
 import '../../core/sync/sync_service.dart';
 import '../../core/tracking/split_plan_controller.dart';
@@ -13,6 +14,7 @@ import '../../core/units/units.dart' show formatDistanceKm;
 import '../../domain/models/run_record.dart';
 import '../../domain/models/sync_status.dart';
 import '../../domain/tracking/split_preference.dart' show SplitKind;
+import '../devices/connected_devices_screen.dart';
 import '../live_run/confirm_delete_run_record.dart';
 import '../live_run/reopened_run_screen.dart';
 import '../splits/splits_screen.dart';
@@ -63,6 +65,7 @@ class SettingsScreen extends ConsumerWidget {
             const Divider(),
             const SizedBox(height: 16),
             const _SplitsSettingsLink(),
+            const _ConnectedDevicesLink(),
             const SizedBox(height: 24),
             const Divider(),
             const SizedBox(height: 16),
@@ -424,6 +427,30 @@ class _SplitsSettingsLink extends ConsumerWidget {
     SplitKind.distanceMi => 'mi',
     SplitKind.timeMin => 'min',
   };
+}
+
+class _ConnectedDevicesLink extends ConsumerWidget {
+  const _ConnectedDevicesLink();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final heartRate = ref.watch(heartRateControllerProvider);
+    final strap = heartRate.strap;
+    final subtitle = strap == null
+        ? 'Heart rate strap: none paired'
+        : 'Heart rate strap: ${strap.name}'
+              '${heartRate.isConnected ? ', connected' : ''}';
+
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      title: const Text('Connected devices'),
+      subtitle: Text(subtitle),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const ConnectedDevicesScreen()),
+      ),
+    );
+  }
 }
 
 class _SyncQueueSection extends ConsumerWidget {

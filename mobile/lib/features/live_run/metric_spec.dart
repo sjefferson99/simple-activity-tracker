@@ -40,6 +40,10 @@ class MetricSpec {
   /// tile-level notion of a target at all, i.e. every non-split tile).
   final SplitVerdict? Function(LiveMetrics metrics)? verdict;
 
+  /// Whether the tile is shown at all for these metrics. Null means always.
+  /// The heart rate tile uses it to appear only while a strap is connected.
+  final bool Function(LiveMetrics metrics)? visibleWhen;
+
   const MetricSpec({
     required this.id,
     required this.label,
@@ -47,7 +51,10 @@ class MetricSpec {
     required this.valueOf,
     this.detail,
     this.verdict,
+    this.visibleWhen,
   });
+
+  bool isVisible(LiveMetrics metrics) => visibleWhen?.call(metrics) ?? true;
 }
 
 String Function(SpeedUnit unit) _staticLabel(String text) =>
@@ -262,6 +269,20 @@ final MetricSpec _elevationGainSpec = MetricSpec(
       : formatMeters(metrics.elevationGainMeters),
 );
 
+/// Only while a strap is connected (issue #243): with no strap, or once one
+/// drops out mid-activity, the tile simply isn't there.
+final MetricSpec _heartRateSpec = MetricSpec(
+  id: 'heart_rate',
+  label: _staticLabel('Heart rate (bpm)'),
+  description:
+      'Beats per minute from your Bluetooth heart rate strap. Shows "--" '
+      'while the strap is connected but not reading, e.g. if it has lost '
+      'skin contact.',
+  valueOf: (metrics, currentSpeedMps, unit) =>
+      metrics.heartRate?.bpm?.toString() ?? '--',
+  visibleWhen: (metrics) => metrics.heartRate != null,
+);
+
 /// The Phase 1 static layout, used for [ActivityMode.running]. `avg_speed`,
 /// `elapsed`, `distance` are shared with [_cyclingMetricSpecs] — only the two
 /// pace-oriented split tiles differ.
@@ -272,6 +293,7 @@ final List<MetricSpec> _runningMetricSpecs = [
   _remainingSpec,
   _currentSplitSpec,
   _lastSplitSpec,
+  _heartRateSpec,
 ];
 
 /// [ActivityMode.cycling] swaps the two split-pace tiles (which cycling mode
@@ -283,6 +305,7 @@ final List<MetricSpec> _cyclingMetricSpecs = [
   _distanceSpec,
   _maxSpeedSpec,
   _elevationGainSpec,
+  _heartRateSpec,
 ];
 
 /// Kept for callers that haven't migrated to [metricSpecsFor] yet — equal to
@@ -297,3 +320,10 @@ List<MetricSpec> metricSpecsFor(ActivityMode mode) => switch (mode) {
   ActivityMode.running || ActivityMode.walking => _runningMetricSpecs,
   ActivityMode.cycling => _cyclingMetricSpecs,
 };
+
+/// The tiles actually shown for [metrics]: [metricSpecsFor] minus any whose
+/// [MetricSpec.visibleWhen] says no (the heart rate tile with no strap).
+List<MetricSpec> visibleMetricSpecs(ActivityMode mode, LiveMetrics metrics) => [
+  for (final spec in metricSpecsFor(mode))
+    if (spec.isVisible(metrics)) spec,
+];

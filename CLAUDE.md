@@ -122,14 +122,14 @@ Applies to any server change of more than trivial size. One plan item (or tightl
 
 Check first (`Get-Command uv, gh, flutter, docker`); a fresh Windows machine typically has only Docker Desktop. The `python` on PATH may be just the Microsoft Store stub, so don't rely on it.
 
-- **uv** (server): `winget install --id astral-sh.uv -e` from a normal (non-admin) PowerShell, then restart the terminal/VS Code. uv is a standalone binary: no system Python needed. `uv sync` in `server/` creates `server/.venv` and downloads Python 3.12 itself.
+- **uv** (server): `winget install --id astral-sh.uv -e` from a normal (non-admin) PowerShell, then restart the terminal/VS Code. uv is a standalone binary: no system Python needed. `uv sync` in `server/` creates `server/.venv` and downloads Python 3.13 itself.
 - **gh** (PRs, Dependabot, CI status): `winget install --id GitHub.cli -e`, then `gh auth login`.
 - **Flutter** (mobile only): see docs/PLAN.md §1.
 - Agent-side installs may be blocked by the permission classifier; then give the user the commands above rather than retrying.
-- **Fallback without uv:** run the server suite in a throwaway container. Mount the **repo root**, not just `server/`: the contract tests read `../contract/`.
+- **Fallback without uv:** run the server suite in a throwaway container. Mount the **repo root**, not just `server/`: the contract and split-library tests read `../contract/` and `../splits/`.
   ```bash
-  MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W):/src:ro" -e UV_PROJECT_ENVIRONMENT=/venv -e UV_LINK_MODE=copy python:3.12-slim sh -c '
-  pip install -q --root-user-action=ignore uv==0.5.11; mkdir /w && cp -r /src/server /src/contract /w/ && cd /w/server && rm -rf .venv
+  MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W):/src:ro" -e UV_PROJECT_ENVIRONMENT=/venv -e UV_LINK_MODE=copy python:3.13-slim sh -c '
+  pip install -q --root-user-action=ignore uv==0.5.11; mkdir /w && cp -r /src/server /src/contract /src/splits /w/ && cd /w/server && rm -rf .venv
   uv sync --locked -q && uv run ruff check . && uv run ruff format --check . && uv run mypy app && uv run pytest -q'
   ```
 

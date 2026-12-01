@@ -17,6 +17,10 @@ const String _extensionsNamespaceUri =
     'https://simple-activity-tracker.local/gpx-extensions';
 const String _extensionsPrefix = 'sat';
 
+/// The prefix the `gpx` package writes Garmin TrackPointExtension elements
+/// with; it must be declared with exactly this name.
+const String _garminTrackPointPrefix = 'gpxtpx';
+
 /// Builds a GPX 1.1 track for one run and flushes it to disk incrementally.
 ///
 /// Crash safety: every [flush] serializes the *entire* accumulated track
@@ -35,6 +39,10 @@ class RunGpxLog {
   final RunClock? _clock;
   final Trk _track = Trk();
   Trkseg? _currentSegment;
+
+  /// Whether any point carries a heart rate, so the Garmin namespace is only
+  /// declared in files that use it (files without HR stay byte-identical).
+  bool _hasHeartRate = false;
 
   /// Chains flushes so a periodic flush and the final one can never write
   /// the same temp file concurrently and clobber each other's rename.
@@ -60,6 +68,8 @@ class RunGpxLog {
   }
 
   void addPoint(TrackPoint point) {
+    final heartRate = point.heartRateBpm;
+    if (heartRate != null) _hasHeartRate = true;
     _currentSegment!.trkpts.add(
       Wpt(
         lat: point.latitude,
@@ -97,6 +107,18 @@ class RunGpxLog {
               2,
             ),
         },
+        // Heart rate (issue #243) in the standard Garmin TrackPointExtension
+        // that Strava, Garmin Connect and most tools read, rather than a new
+        // sat: extension only this app's server would understand.
+        typedExtensions: heartRate == null
+            ? null
+            : WptTypedExtensions(
+                garmin: GarminWptExtensions(
+                  trackPointV1: GarminTrackPointExtensionV1(
+                    heartRate: heartRate,
+                  ),
+                ),
+              ),
       ),
     );
   }
@@ -149,7 +171,11 @@ class RunGpxLog {
       gpx,
       pretty: true,
       compatibility: GpxCompatibilityMode.gpx11,
-      namespaces: const {_extensionsPrefix: _extensionsNamespaceUri},
+      namespaces: {
+        _extensionsPrefix: _extensionsNamespaceUri,
+        if (_hasHeartRate)
+          _garminTrackPointPrefix: GpxNamespaces.garminTrackPointExtension,
+      },
     );
 
     final tempFile = File('${_targetFile.path}.tmp');

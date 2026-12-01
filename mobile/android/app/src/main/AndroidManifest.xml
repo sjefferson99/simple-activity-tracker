@@ -8,6 +8,16 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- Bluetooth heart rate straps (issue #243), Android 12+. Scan results
+         are never used to work out location (GPS does that), so
+         neverForLocation keeps BLUETOOTH_SCAN from needing location access.
+         Android 11 and older use BLUETOOTH/BLUETOOTH_ADMIN (merged in from
+         universal_ble, capped at API 30) plus the location permission the
+         app already has. -->
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
     <!-- Only exercised on API 24-29: media_store_plus writes exported GPX
          files via MediaStore (no permission needed) from API 30 onward, and
          falls back to a direct file write on older versions, which needs

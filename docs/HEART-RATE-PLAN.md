@@ -1,0 +1,52 @@
+# Heart rate strap support (mobile): plan
+
+Issue [#243](https://github.com/sjefferson99/simple-activity-tracker/issues/243). Server side is
+[#244](https://github.com/sjefferson99/simple-activity-tracker/issues/244), zones and max HR are
+[#245](https://github.com/sjefferson99/simple-activity-tracker/issues/245).
+
+## Scope
+
+Any Bluetooth Low Energy strap using the standard Heart Rate service (`0x180D`): Wahoo TICKR,
+Polar H9/H10, Garmin HRM-Dual/Pro, Coospo and others. Nothing is brand-specific. ANT+-only straps
+and brand extras (running dynamics, Polar ECG) are out of scope.
+
+## Decisions
+
+| # | Decision | Why |
+|---|---|---|
+| D1 | The app connects to the strap itself; it is never paired in Android's Bluetooth settings. | Heart rate straps aren't meant to be system-paired, and most don't show up there. |
+| D2 | `universal_ble` (BSD-3), behind `HeartRateService` in `core/heart_rate/`. | `flutter_blue_plus` moved to a non-open-source licence. Plugin types never leave `core/heart_rate/`, so swapping is one file. Pinned at 3.1.x: later versions clash with geolocator's Linux plugin over `dbus` (Linux-only, irrelevant to us, but blocks resolution). |
+| D3 | The `0x2A37` parser is pure Dart, unit tested from raw bytes. | Same rule as `core/units`. |
+| D4 | One paired strap, remembered in secure storage, reconnected automatically with a backoff (5 s, 15 s, 30 s, then every 60 s). Start nudges an immediate attempt. | The strap only advertises while worn, so it comes and goes. |
+| D5 | No Bluetooth permission prompt at launch. The prompt comes from tapping Scan. | Only people who use a strap should see it. |
+| D6 | The heart rate tile shows only while a strap is connected. A drop mid-activity hides it, with no alerts or sounds. | User decision. |
+| D7 | If a strap is paired but not connected, a small muted "Heart rate strap not connected" line shows under the status for the first 30 s of an activity (and while acquiring GPS). Nothing modal. | A subtle reminder at the moment it can be fixed; silent after that. |
+| D8 | A reading older than 5 s doesn't count: the tile shows `--` and no HR is recorded. | The strap sends about one reading a second. |
+| D9 | HR is recorded per GPS point in the GPX as the standard Garmin `gpxtpx:hr` (TrackPointExtension v1), and the namespace is declared only in files that have HR. | Strava, Garmin Connect and most tools read it. A new `sat:` extension would only be readable by our server. Files without HR are unchanged. |
+| D10 | Nothing HR-related is sent to the server's API (upload summary, live points). | No API level change. The server reads HR from the GPX in #244. |
+| D11 | Home screen: a heart icon on the right of the top bar is both the status (red heart + battery % connected, grey outline paired-not-connected, sensor icon when none) and the way into Connected devices. Also linked from Settings. | On the right so it can't collide with the centred Run/Walk/Cycle toggle. |
+| D12 | When the heart rate tile adds a fourth row (running/walking), the tile grid takes more of the screen and the big speed/pace readout shrinks to fit. | Checked on an S23: otherwise the tile needs a scroll to see. Cycling has five tiles, so heart rate only makes a third row. |
+
+## Layout
+
+- `core/heart_rate/`: `heart_rate_measurement.dart` (model + parser), `heart_rate_service.dart`
+  (interface), `universal_ble_heart_rate_service.dart` (plugin), `heart_rate_controller.dart`
+  (paired strap, connection, reconnect, latest reading, battery), `paired_strap_store.dart`.
+- `features/devices/`: Connected devices screen (scan and pick), strap detail screen (live bpm,
+  skin contact, R-R intervals, energy, battery, signal, Reconnect, Forget), home-screen status button
+  and start hint.
+- `LiveMetrics.heartRate` (null = not connected) and `TrackPoint.heartRateBpm`, stamped in by
+  `LiveRunController`, like the split verdict.
+
+## Verify on a device
+
+The emulator has no Bluetooth, so this needs a phone and a strap:
+
+1. Connected devices → Scan, with the strap worn: it's listed with its signal. Tap it: it connects,
+   and the home-screen heart turns red with a battery %.
+2. The strap screen shows live bpm, skin contact Yes, R-R intervals and battery.
+3. Start an activity: the HR tile appears. Take the strap off: within ~5 s it reads `--`, then
+   disappears when the strap disconnects. Put it back on: it reconnects and the tile returns.
+4. Start an activity with the strap off: the muted "not connected" line shows briefly, then goes.
+5. Screen off for a few minutes mid-activity: HR is still recorded (check the GPX's `gpxtpx:hr`).
+6. Kill and reopen the app with the strap on: it reconnects without prompting.
