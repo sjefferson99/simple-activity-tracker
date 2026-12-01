@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 import defusedxml.ElementTree as DefusedET
 from defusedxml.common import DefusedXmlException
 
-from app.analysis.track import Point, Segment, Track
+from app.analysis.track import Point, Segment, Track, plausible_hr
 
 
 class TcxParseError(Exception):
@@ -22,7 +22,8 @@ def parse_tcx(data: bytes) -> Track:
     parse_gpx's contract: points missing a usable time or position are
     dropped, and GpxParseError's TCX equivalent is raised if nothing usable
     remains. TCX only needs a handful of fields out of a much larger schema
-    (laps, HR, cadence, power — all discarded, per issue #61), so this is
+    (position, altitude and, since issue #244, HeartRateBpm; laps, cadence
+    and power are discarded, per issue #61), so this is
     hand-rolled against defusedxml's drop-in ElementTree replacement (guards
     against XXE/entity-expansion attacks structurally, not just via the
     DOCTYPE/ENTITY substring check below) rather than pulling in a
@@ -77,7 +78,8 @@ def parse_tcx(data: bytes) -> Track:
             if lat is None or lon is None:
                 continue
             ele = _parse_float(tp_el.findtext("{*}AltitudeMeters"))
-            points.append(Point(lat=lat, lon=lon, ele=ele, time=time))
+            hr = plausible_hr(_parse_float(tp_el.findtext("{*}HeartRateBpm/{*}Value")))
+            points.append(Point(lat=lat, lon=lon, ele=ele, time=time, hr_bpm=hr))
         if points:
             segments.append(Segment(points=points))
 

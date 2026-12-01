@@ -56,6 +56,10 @@ def _trend_json(stats: Any) -> list[dict[str, object]]:
             "speed_kmh": round(point.avg_speed_mps * 3.6, 2),
             "rolling_distance_km": round(point.rolling_distance_m / 1000, 3),
             "rolling_speed_kmh": round(point.rolling_speed_mps * 3.6, 2),
+            "hr_bpm": None if point.avg_hr_bpm is None else round(point.avg_hr_bpm, 1),
+            "rolling_hr_bpm": (
+                None if point.rolling_hr_bpm is None else round(point.rolling_hr_bpm, 1)
+            ),
         }
         for point in trend(stats)
     ]

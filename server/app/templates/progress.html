@@ -95,10 +95,13 @@
       <select id="trend_metric" aria-label="Trend metric">
         <option value="speed" selected>{% if show_pace %}Average pace{% else %}Average speed{% endif %}</option>
         <option value="distance">Distance</option>
+        {% if trend_points | selectattr("hr_bpm", "ne", none) | list | length > 1 %}
+        <option value="hr" data-testid="trend-hr-option">Average heart rate</option>
+        {% endif %}
       </select>
     </div>
   </div>
-  <p class="muted">Each dot is one outdoor activity (1 km or longer); the line is the average of the last {{ rolling_window }}. Virtual activities are left out.</p>
+  <p class="muted">Each dot is one outdoor activity (1 km or longer); the line is the average of the last {{ rolling_window }}. Virtual activities are left out, and so are activities without heart rate from the heart rate trend.</p>
   <div class="chart-container"><div id="trend-chart"></div></div>
   {% else %}
   <p class="muted">A trend needs at least two activities of 1 km or longer.</p>
@@ -241,13 +244,28 @@
     function buildTrendChart() {
       const metric = trendSelect.value;
       const isSpeed = metric === 'speed';
-      const xs = trendPoints.map((p) => p.t);
-      const dots = trendPoints.map((p) => (isSpeed ? p.speed_kmh : p.distance_km));
-      const line = trendPoints.map((p) => (isSpeed ? p.rolling_speed_kmh : p.rolling_distance_km));
+      const isHr = metric === 'hr';
+      // Heart rate (issue #244) only has the activities that recorded it.
+      const points = isHr ? trendPoints.filter((p) => p.hr_bpm != null) : trendPoints;
+      const xs = points.map((p) => p.t);
+      const dots = points.map((p) => (isHr ? p.hr_bpm : isSpeed ? p.speed_kmh : p.distance_km));
+      const line = points.map((p) =>
+        isHr ? p.rolling_hr_bpm : isSpeed ? p.rolling_speed_kmh : p.rolling_distance_km
+      );
       // Pace is plotted as speed (up is faster) with pace-formatted values,
       // so improvement always reads as the line going up.
-      const fmt = isSpeed && showPace ? formatPace : (v) => (v == null ? '--' : v.toFixed(isSpeed ? 1 : 2));
-      const unitLabel = isSpeed ? (showPace ? 'Pace (min/km)' : 'Speed (km/h)') : 'Distance (km)';
+      const fmt = isHr
+        ? (v) => (v == null ? '--' : Math.round(v))
+        : isSpeed && showPace
+          ? formatPace
+          : (v) => (v == null ? '--' : v.toFixed(isSpeed ? 1 : 2));
+      const unitLabel = isHr
+        ? 'Heart rate (bpm)'
+        : isSpeed
+          ? showPace
+            ? 'Pace (min/km)'
+            : 'Speed (km/h)'
+          : 'Distance (km)';
       if (trendChart) trendChart.destroy();
       trendChart = new uPlot(
         {

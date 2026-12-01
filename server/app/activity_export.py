@@ -13,13 +13,14 @@ per-entry import loop."""
 import json
 import zipfile
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from io import BytesIO
 from typing import Protocol
 
 from sqlalchemy.orm import Session
 
 from app.api.v1.schemas import ExportManifest, ExportManifestEntry, ImportResultItem
+from app.db import immediate_transaction
 from app.models.activity import Activity
 from app.repositories.activities import SqlAlchemyActivityRepository
 from app.storage.blob_store import BlobStore
@@ -188,6 +189,10 @@ class ImportSummary:
     skipped: int
     failed: int
     items: list[ImportResultItem]
+    # Strava re-import only (issue #244): existing activities whose GPX was
+    # replaced, and the replaced files to delete once the import commits.
+    updated: int = 0
+    replaced_blob_keys: list[str] = field(default_factory=list)
 
 
 def _import_entry(
@@ -231,7 +236,7 @@ def _import_entry(
 
     gpx_bytes = zip_archive.read(entry.gpx_filename)
     try:
-        with session.begin_nested():
+        with immediate_transaction(session):
             created = insert(session, user_id, entry, gpx_bytes)
     except Exception as exc:  # one bad entry must not abort the whole import batch
         return ImportResultItem(
@@ -259,10 +264,10 @@ def run_import(
     """Processes every manifest entry, inserting via `insert` (the race-safe
     _insert_activity_with_gpx from app.api.v1.activities). One bad entry must
     never abort the whole batch, but nor may a later failure roll back an
-    earlier entry's successful insert — the session (db_session, or the web
-    route's background job) only commits once, at the very end, so each
-    entry gets its own SAVEPOINT via
-    begin_nested() and only that savepoint is rolled back on failure.
+    earlier entry's successful insert, so each entry is its own transaction
+    (immediate_transaction), committed or rolled back on its own. That also
+    keeps a request writing at the same moment from failing the entry with
+    "database is locked".
 
     on_progress, when given, is called with (processed, total) after each
     entry — the web route's background job (app/activity_import_jobs.py)

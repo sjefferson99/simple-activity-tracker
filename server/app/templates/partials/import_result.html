@@ -1,7 +1,7 @@
 {% if error %}
 <div class="error-banner">{{ error }}</div>
 {% else %}
-<p style="color: var(--ok);">Imported {{ imported }}, skipped {{ skipped }}, failed {{ failed }}.</p>
+<p style="color: var(--ok);">Imported {{ imported }}, {% if updated %}updated {{ updated }}, {% endif %}skipped {{ skipped }}, failed {{ failed }}.</p>
 {% if items %}
 <table>
   <thead><tr><th>Activity</th><th>Result</th></tr></thead>

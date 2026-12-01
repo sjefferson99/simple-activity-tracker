@@ -47,7 +47,7 @@
 
 {% if activity.analysis.status == "done" %}
 <div class="card">
-  <h2>Pace &amp; elevation</h2>
+  <h2>{% if activity.analysis.result.get('heart_rate') %}Pace, elevation &amp; heart rate{% else %}Pace &amp; elevation{% endif %}</h2>
   <label for="chart_x_unit">X axis</label>
   <select id="chart_x_unit" aria-label="Chart X axis unit" style="width:auto; margin-bottom:0.75rem;">
     <option value="time" selected>Time</option>
@@ -94,6 +94,17 @@
       </div>
       <div class="label">Elevation loss</div>
     </div>
+    {% set heart_rate = result.get('heart_rate') %}
+    {% if heart_rate %}
+    <div class="stat" data-testid="avg-hr">
+      <div class="value">{{ heart_rate.avg_bpm | bpm }}</div>
+      <div class="label">Avg heart rate</div>
+    </div>
+    <div class="stat" data-testid="max-hr">
+      <div class="value">{{ heart_rate.max_bpm | bpm }}</div>
+      <div class="label">Max heart rate</div>
+    </div>
+    {% endif %}
   </div>
   {# Issue #5: say whether heights were corrected to the terrain model. #}
   {% set terrain = result.elevation.get('terrain') or {} %}
@@ -411,6 +422,10 @@
       const paceKmh = series.map((s) => (s.speed_mps != null ? s.speed_mps * 3.6 : null));
       const ele = series.map((s) => s.ele_m);
       const distM = series.map((s) => s.dist_m);
+      // Heart rate (issue #244): only activities that have it carry hr_bpm,
+      // and only those get the line and its axis.
+      const hasHr = series.some((s) => s.hr_bpm != null);
+      const hr = series.map((s) => (s.hr_bpm != null ? s.hr_bpm : null));
       // x-axis values and matching label/formatter/split-boundary accessor
       // per unit (issue #58) — 'time' is moving-time seconds (the original
       // axis), 'km'/'mi' are cumulative distance. Switching units rebuilds
@@ -489,26 +504,40 @@
         if (chartInstance) {
           chartInstance.destroy();
         }
+        const seriesOpts = [
+          unit === 'time'
+            ? { label: x.label, value: (u, v) => (v == null ? '--' : formatHms(v)) }
+            : { label: x.label },
+          { label: 'Speed (km/h)', stroke: '#0f766e', scale: 'kmh' },
+          { label: 'Elevation (m)', stroke: '#2563eb', scale: 'ele' },
+        ];
+        const axes = [
+          unit === 'time' ? { values: (u, ticks) => ticks.map(formatHms) } : {},
+          { scale: 'kmh', side: 3 },
+          { scale: 'ele', side: 1, stroke: '#2563eb' },
+        ];
+        const data = [x.data, paceKmh, ele];
+        if (hasHr) {
+          seriesOpts.push({
+            label: 'Heart rate (bpm)',
+            stroke: '#dc2626',
+            scale: 'bpm',
+            value: (u, v) => (v == null ? '--' : Math.round(v)),
+          });
+          // Second right-hand axis, so the elevation axis keeps its place.
+          axes.push({ scale: 'bpm', side: 1, stroke: '#dc2626', grid: { show: false } });
+          data.push(hr);
+        }
         chartInstance = new uPlot(
           {
             width: chartEl.clientWidth || 600,
             height: 260,
             scales: { x: { time: false } },
-            series: [
-              unit === 'time'
-                ? { label: x.label, value: (u, v) => (v == null ? '--' : formatHms(v)) }
-                : { label: x.label },
-              { label: 'Speed (km/h)', stroke: '#0f766e', scale: 'kmh' },
-              { label: 'Elevation (m)', stroke: '#c2410c', scale: 'ele' },
-            ],
-            axes: [
-              unit === 'time' ? { values: (u, ticks) => ticks.map(formatHms) } : {},
-              { scale: 'kmh', side: 3 },
-              { scale: 'ele', side: 1 },
-            ],
+            series: seriesOpts,
+            axes,
             hooks: { draw: [drawSplitLines], setCursor: [syncMapToCursor] },
           },
-          [x.data, paceKmh, ele],
+          data,
           chartEl
         );
       }

@@ -16,7 +16,7 @@ import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Protocol
+from typing import Literal, Protocol
 
 from sqlalchemy.orm import Session
 
@@ -26,6 +26,7 @@ from app.analysis.gpx_parser import GpxNoTrackPointsError, GpxParseError, parse_
 from app.analysis.gpx_writer import track_to_gpx_bytes
 from app.analysis.tcx_parser import TcxNoTrackPointsError, TcxParseError, parse_tcx
 from app.api.v1.schemas import ImportResultItem
+from app.db import immediate_transaction
 from app.validation import NOTES_MAX_LENGTH, TITLE_MAX_LENGTH
 
 ACTIVITIES_CSV_NAME = "activities.csv"
@@ -70,6 +71,17 @@ class StravaNoTrackDataError(StravaImportError):
     import for these rather than having encountered an error."""
 
 
+@dataclass(frozen=True)
+class StravaInsertOutcome:
+    """What the inserter did with one row. `replaced_blob_key` is the GPX an
+    update replaced (issue #244): the caller deletes it only once the import
+    has committed, so a rollback never leaves an activity without its file."""
+
+    status: Literal["imported", "updated", "skipped"]
+    reason: str | None = None
+    replaced_blob_key: str | None = None
+
+
 class StravaActivityInserter(Protocol):
     def __call__(
         self,
@@ -83,7 +95,8 @@ class StravaActivityInserter(Protocol):
         tags: list[str],
         gpx_bytes: bytes,
         is_virtual: bool = False,
-    ) -> bool: ...
+        update_existing: bool = False,
+    ) -> StravaInsertOutcome: ...
 
 
 def _map_activity_type(strava_type: str) -> tuple[str, str | None]:
@@ -230,19 +243,30 @@ def run_strava_import(
     max_activity_file_bytes: int,
     insert: StravaActivityInserter,
     on_progress: Callable[[int, int], None] | None = None,
+    update_existing: bool = False,
 ) -> ImportSummary:
     """Processes every activities.csv row the same way app.activity_export's
     run_import processes manifest entries: one bad row must never abort the
-    whole batch, and each row gets its own SAVEPOINT via begin_nested() so a
-    later failure can't roll back an earlier row's successful insert.
+    whole batch, and each row is its own transaction, so a later failure
+    can't roll back an earlier row's successful insert. immediate_transaction
+    also keeps a request writing at the same moment from failing the row
+    with "database is locked".
 
     on_progress, when given, is called with (processed, total) after each
     row — the background-job wrapper in app/activity_import_jobs.py uses it
     to update the polled status endpoint. Optional so existing callers/tests
     calling run_strava_import directly are unaffected (issue #61 follow-up:
-    moving the import off the request thread)."""
+    moving the import off the request thread).
+
+    update_existing (issue #244): an activity already imported from this
+    export has its GPX replaced and is reanalysed when the regenerated file
+    carries data the stored one lacks (heart rate, chiefly), and is reported
+    as "updated". Without it, or when there's nothing new, it's skipped as
+    before. The replaced files are listed in the summary's
+    replaced_blob_keys, for the caller to delete after committing."""
     total = len(csv_rows)
     items: list[ImportResultItem] = []
+    replaced_blob_keys: list[str] = []
     for index, row in enumerate(csv_rows):
         client_activity_id = f"strava:{row.activity_id}"
 
@@ -339,8 +363,8 @@ def run_strava_import(
         tags = [STRAVA_TAG_NAME] + ([type_tag] if type_tag else [])
 
         try:
-            with session.begin_nested():
-                created = insert(
+            with immediate_transaction(session):
+                outcome = insert(
                     session,
                     user_id,
                     client_activity_id,
@@ -351,6 +375,7 @@ def run_strava_import(
                     tags,
                     gpx_bytes,
                     is_virtual=row.activity_type in _VIRTUAL_TYPES,
+                    update_existing=update_existing,
                 )
         except Exception as exc:  # one bad row must not abort the whole import batch
             items.append(
@@ -364,11 +389,13 @@ def run_strava_import(
                 on_progress(index + 1, total)
             continue
 
+        if outcome.replaced_blob_key is not None:
+            replaced_blob_keys.append(outcome.replaced_blob_key)
         items.append(
             ImportResultItem(
                 client_activity_id=client_activity_id,
-                status="imported" if created else "skipped",
-                reason=None if created else "Activity already exists",
+                status=outcome.status,
+                reason=outcome.reason,
             )
         )
         if on_progress is not None:
@@ -379,4 +406,6 @@ def run_strava_import(
         skipped=sum(1 for item in items if item.status == "skipped"),
         failed=sum(1 for item in items if item.status == "failed"),
         items=items,
+        updated=sum(1 for item in items if item.status == "updated"),
+        replaced_blob_keys=replaced_blob_keys,
     )

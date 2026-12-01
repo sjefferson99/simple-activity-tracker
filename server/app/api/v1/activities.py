@@ -30,6 +30,7 @@ from app.activity_export import (
 from app.activity_import_jobs import create_job, get_job, run_strava_import_job
 from app.activity_import_strava import (
     StravaImportError,
+    StravaInsertOutcome,
     parse_activities_csv,
     read_strava_export_archive,
 )
@@ -39,6 +40,7 @@ from app.analysis.track_sampling import DEFAULT_MAX_POINTS, sample_track
 from app.analysis.v1 import (
     ANALYSIS_VERSION,
     AnalyzerV1,
+    avg_hr_from_result,
     distance_and_duration_from_result,
     elapsed_and_gain_from_result,
     endpoints_from_result,
@@ -221,6 +223,7 @@ def _build_analysis(
             end_lon=end_lon,
             elapsed_seconds=elapsed_seconds,
             elevation_gain_m=elevation_gain_m,
+            avg_hr_bpm=avg_hr_from_result(result),
             track=sample_track(track, max_points=DEFAULT_MAX_POINTS),
             computed_at=datetime.now(UTC),
         )
@@ -353,6 +356,11 @@ def _insert_activity_with_gpx(
         if winner is None:  # pragma: no cover - defensive, should be unreachable
             raise
         return winner, analyses.get_by_activity_id(winner.id), False  # type: ignore[return-value]
+    except Exception:
+        # Any other failure (e.g. "database is locked") rolls the row back,
+        # so the file just written would be orphaned.
+        blob_store.delete(blob_key)
+        raise
 
     analysis = _build_analysis(activity.id, track, split_plan, new_activity.activity_type)
     analyses.add(analysis)
@@ -408,14 +416,22 @@ def _insert_from_strava_row(
     tags: list[str],
     gpx_bytes: bytes,
     is_virtual: bool = False,
-) -> bool:
+    update_existing: bool = False,
+) -> StravaInsertOutcome:
     """Adapts _insert_activity_with_gpx to the StravaActivityInserter shape
     run_strava_import() expects — see app/activity_import_strava.py. Follows
     the same client_summary={}/source_platform convention as upload_gpx
     (app/web/activities.py) for a non-phone source: no phone-reported
     summary exists, so the activity list page's distance/time columns show
     0.0 for these rows the same way they already do for manual GPX
-    uploads — pre-existing, accepted behavior, not new to this feature."""
+    uploads — pre-existing, accepted behavior, not new to this feature.
+    update_existing: see _update_from_strava_row (issue #244)."""
+    if update_existing:
+        existing = SqlAlchemyActivityRepository(session).get_by_client_activity_id(
+            user_id, client_activity_id
+        )
+        if existing is not None:
+            return _update_from_strava_row(session, existing, gpx_bytes)
     _activity, _analysis, created = _insert_activity_with_gpx(
         session,
         user_id,
@@ -433,7 +449,72 @@ def _insert_from_strava_row(
         ),
         gpx_bytes,
     )
-    return created
+    if created:
+        return StravaInsertOutcome(status="imported")
+    return StravaInsertOutcome(status="skipped", reason="Activity already exists")
+
+
+def _point_data_counts(track: Track) -> tuple[int, int, int]:
+    """(points, points with heart rate, points with altitude): what a
+    re-import compares to decide whether a regenerated GPX is better."""
+    points = [p for segment in track.segments for p in segment.points]
+    return (
+        len(points),
+        sum(1 for p in points if p.hr_bpm is not None),
+        sum(1 for p in points if p.ele is not None),
+    )
+
+
+def _update_from_strava_row(
+    session: Session, activity: Activity, gpx_bytes: bytes
+) -> StravaInsertOutcome:
+    """Strava re-import (issue #244): replaces an already-imported activity's
+    GPX with the one regenerated from the export, and reanalyses it, but
+    only when the new file adds data the stored one lacks (heart rate,
+    chiefly, which TCX and FIT conversions used to drop) without losing any
+    points, so re-running an import never makes an activity worse. The
+    title, notes, tags, type, virtual flag and split fields stay as they
+    are. The old GPX is returned for the caller to delete after committing."""
+    if hashlib.sha256(gpx_bytes).hexdigest() == activity.gpx_sha256:
+        return StravaInsertOutcome(status="skipped", reason="Already up to date")
+    new_track = parse_gpx(gpx_bytes)
+    try:
+        old_counts = _point_data_counts(parse_gpx(_blob_store().get(activity.gpx_blob_key)))
+    except (GpxParseError, OSError):
+        old_counts = None  # the stored file is missing or broken: anything is better
+    new_counts = _point_data_counts(new_track)
+    if old_counts is not None and not (
+        new_counts[0] >= old_counts[0]
+        and (new_counts[1] > old_counts[1] or new_counts[2] > old_counts[2])
+    ):
+        return StravaInsertOutcome(status="skipped", reason="No new data")
+
+    old_blob_key = activity.gpx_blob_key
+    blob_store = _blob_store()
+    activity.gpx_blob_key = blob_store.put(activity.user_id, gpx_bytes)
+    activity.gpx_sha256 = hashlib.sha256(gpx_bytes).hexdigest()
+    activity.gpx_bytes = len(gpx_bytes)
+    activity.updated_at = datetime.now(UTC)
+    try:
+        analyses = SqlAlchemyActivityAnalysisRepository(session)
+        old_analysis = analyses.get_by_activity_id(activity.id)
+        if old_analysis is not None:
+            analyses.delete(old_analysis)
+            # No relationship() to order the delete before the insert of a
+            # row with the same primary key (see delete_activity).
+            session.flush()
+        analysis = _build_analysis(
+            activity.id, new_track, parse_split_plan(gpx_bytes), activity.activity_type
+        )
+        analyses.add(analysis)
+        session.flush()
+        replace_best_efforts(session, activity.id, analysis.result)
+    except Exception:
+        # The row's SAVEPOINT rolls back to the old GPX, so the new file
+        # would be orphaned.
+        blob_store.delete(activity.gpx_blob_key)
+        raise
+    return StravaInsertOutcome(status="updated", replaced_blob_key=old_blob_key)
 
 
 @router.post("", response_model=ActivityOut, status_code=201)
@@ -760,6 +841,7 @@ def import_strava(
     user: CurrentUser,
     background_tasks: BackgroundTasks,
     archive: Annotated[UploadFile, File()],
+    update_existing: Annotated[bool, Form()] = False,
 ) -> StravaImportJobCreated:
     """API equivalent of app/web/activities.py's import_strava — see
     app/activity_import_strava.py for the CSV-matching/format-conversion
@@ -775,7 +857,11 @@ def import_strava(
     here — the import doesn't touch the DB until the background task runs,
     well after this request's session would already be closed. Poll
     GET .../import/strava/{job_id}/status for progress and the final
-    ImportResult."""
+    ImportResult.
+
+    update_existing (API level 5, issue #244): also refresh activities
+    already imported from this export when the file now carries data the
+    stored one lacks, such as heart rate; see _update_from_strava_row."""
     settings = get_settings()
     data = archive.file.read(settings.max_strava_import_bytes + 1)
     if len(data) > settings.max_strava_import_bytes:
@@ -806,6 +892,7 @@ def import_strava(
         request.client.host if request.client else "unknown",
         csv_rows,
         zip_archive,
+        update_existing,
     )
 
     return StravaImportJobCreated(job_id=job.id, total=job.total)
@@ -840,6 +927,7 @@ def import_strava_status(job_id: str, user: CurrentUser) -> StravaImportJobStatu
         total=job.total,
         result=ImportResult(
             imported=summary.imported,
+            updated=summary.updated,
             skipped=summary.skipped,
             failed=summary.failed,
             items=summary.items,

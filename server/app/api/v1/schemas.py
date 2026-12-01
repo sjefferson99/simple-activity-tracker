@@ -584,7 +584,9 @@ class ExportManifest(BaseModel):
 
 class ImportResultItem(BaseModel):
     client_activity_id: str
-    status: Literal["imported", "skipped", "failed"]
+    # "updated" (API level 5, issue #244): only from a Strava import with
+    # update_existing, for an existing activity whose GPX was replaced.
+    status: Literal["imported", "updated", "skipped", "failed"]
     reason: str | None = None
 
 
@@ -593,6 +595,8 @@ class ImportResult(BaseModel):
     skipped: int
     failed: int
     items: list[ImportResultItem]
+    # API level 5 (issue #244): see ImportResultItem.status.
+    updated: int = 0
 
 
 class StravaImportJobCreated(BaseModel):

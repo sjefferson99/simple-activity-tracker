@@ -9,6 +9,13 @@ def format_kmh(speed_mps: float | None) -> str:
     return f"{speed_mps * 3.6:.1f} km/h"
 
 
+def format_bpm(bpm: float | None) -> str:
+    """A heart rate (issue #244), rounded to a whole beat: "142 bpm"."""
+    if bpm is None:
+        return "—"
+    return f"{bpm:.0f} bpm"
+
+
 def format_distance_km(meters: float | None) -> str:
     if meters is None:
         return "—"
