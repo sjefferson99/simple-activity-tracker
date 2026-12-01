@@ -510,7 +510,7 @@ def _update_from_strava_row(
         session.flush()
         replace_best_efforts(session, activity.id, analysis.result)
     except Exception:
-        # The row's SAVEPOINT rolls back to the old GPX, so the new file
+        # The row's transaction rolls back to the old GPX, so the new file
         # would be orphaned.
         blob_store.delete(activity.gpx_blob_key)
         raise

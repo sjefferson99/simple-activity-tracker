@@ -800,3 +800,33 @@ def test_a_failed_activity_insert_leaves_no_orphaned_gpx(
             raise AssertionError("expected the insert to fail")
 
     assert list(gpx_dir.rglob("*.gpx")) == []
+
+
+def test_immediate_transaction_rolls_back_when_the_write_lock_is_unavailable(
+    app_client, admin_token
+) -> None:
+    """If BEGIN IMMEDIATE itself times out (another writer holding the lock),
+    the session must be rolled back and usable for the next row."""
+    import sqlite3
+
+    import pytest
+    from sqlalchemy import text
+    from sqlalchemy.exc import OperationalError
+
+    from app.config import get_settings
+    from app.db import get_session_factory, immediate_transaction
+
+    db_path = get_settings().database_url.removeprefix("sqlite:///")
+    with get_session_factory()() as session:
+        session.connection().exec_driver_sql("PRAGMA busy_timeout=0")
+        holder = sqlite3.connect(db_path, isolation_level=None)
+        holder.execute("BEGIN IMMEDIATE")
+        try:
+            with pytest.raises(OperationalError), immediate_transaction(session):
+                pass  # pragma: no cover - never reached
+        finally:
+            holder.execute("ROLLBACK")
+            holder.close()
+        assert not session.in_transaction()
+        with immediate_transaction(session):
+            assert session.execute(text("SELECT 1")).scalar() == 1

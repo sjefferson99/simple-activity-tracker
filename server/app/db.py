@@ -68,9 +68,11 @@ def immediate_transaction(session: Session) -> Iterator[None]:
     for ordinary requests. Anything the session had pending is committed
     first."""
     session.commit()
-    if session.get_bind().dialect.name == "sqlite":
-        session.connection().exec_driver_sql("BEGIN IMMEDIATE")
     try:
+        # Inside the try: if another writer holds the lock past
+        # busy_timeout, this raises and the session still gets rolled back.
+        if session.get_bind().dialect.name == "sqlite":
+            session.connection().exec_driver_sql("BEGIN IMMEDIATE")
         yield
     except BaseException:
         session.rollback()
