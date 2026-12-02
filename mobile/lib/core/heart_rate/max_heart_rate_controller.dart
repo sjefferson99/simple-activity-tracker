@@ -104,9 +104,15 @@ class MaxHeartRateController extends Notifier<MaxHeartRateSettings> {
     return const MaxHeartRateSettings();
   }
 
+  /// Runs unawaited from [build], so nothing may escape it: unreadable
+  /// storage just leaves the defaults (no max HR, so no zones).
   Future<void> _load() async {
-    final stored = await _store.read();
-    if (!_userHasChanged) state = stored;
+    try {
+      final stored = await _store.read();
+      if (!_userHasChanged) state = stored;
+    } on Object {
+      // Keep the defaults.
+    }
     await refresh();
   }
 
@@ -146,6 +152,9 @@ class MaxHeartRateController extends Notifier<MaxHeartRateSettings> {
       await _store.write(state);
     } on ApiException {
       // Offline or unreachable: keep what we have.
+    } on Object {
+      // Unreadable auth or settings storage: the same, rather than an
+      // uncaught error from the startup load. Tried again on the next refresh.
     }
   }
 

@@ -34,6 +34,11 @@ class _RejectingPatchApi extends FakeApiClient {
   }) async => throw const ApiRejectedException('no', statusCode: 422);
 }
 
+class _BrokenStore extends MaxHeartRateStore {
+  @override
+  Future<MaxHeartRateSettings> read() async => throw Exception('keystore unavailable');
+}
+
 /// A container whose controller has finished its startup load and refresh.
 Future<ProviderContainer> _container(
   FakeApiClient api, {
@@ -166,6 +171,20 @@ void main() {
     await c.read(maxHeartRateControllerProvider.notifier).setMaxHeartRate(185);
     expect(c.read(maxHeartRateControllerProvider).effectiveBpm, 185);
     expect(api.getServerInfoCallCount, 0);
+  });
+
+  test('unreadable storage leaves the defaults instead of an uncaught error', () async {
+    FlutterSecureStoragePlatform.instance = TestFlutterSecureStoragePlatform({});
+    final c = ProviderContainer(
+      overrides: [
+        maxHeartRateStoreProvider.overrideWithValue(_BrokenStore()),
+        authStateControllerProvider.overrideWith(_SignedOut.new),
+      ],
+    );
+    addTearDown(c.dispose);
+    c.read(maxHeartRateControllerProvider);
+    await pumpEventQueue();
+    expect(c.read(maxHeartRateControllerProvider).effectiveBpm, isNull);
   });
 
   test('the settings response is read tolerantly', () {
