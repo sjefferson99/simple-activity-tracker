@@ -125,6 +125,7 @@ def _activity_list_view(
         "tags": activity.tags,
         "distance_meters": analysis.distance_meters if analysis is not None else 0.0,
         "moving_seconds": analysis.moving_seconds if analysis is not None else 0.0,
+        "avg_hr_bpm": analysis.avg_hr_bpm if analysis is not None else None,
         # Set only on the "Shared with me" tab (issue #130).
         "owner_name": owner_name,
     }
@@ -1003,6 +1004,7 @@ def import_strava(
     user: WebUser,
     background_tasks: BackgroundTasks,
     archive: Annotated[UploadFile, File()],
+    update_existing: Annotated[str | None, Form()] = None,
 ) -> Response:
     """Imports activities from a Strava account export .zip (issue #61) —
     see app/activity_import_strava.py for the CSV-matching/format-conversion
@@ -1016,7 +1018,11 @@ def import_strava(
     GET /import/strava/{job_id}/status (partials/import_progress.html)
     until it's done. No db_session dependency here (unlike every other route
     in this file) — the import doesn't touch the DB until the background task
-    runs, well after this request's session would already be closed."""
+    runs, well after this request's session would already be closed.
+
+    The update_existing checkbox (issue #244) also refreshes activities
+    already imported from this export, when the file now carries data the
+    stored one lacks (heart rate, which TCX/FIT imports used to drop)."""
     settings = get_settings()
     data = archive.file.read(settings.max_strava_import_bytes + 1)
     if len(data) > settings.max_strava_import_bytes:
@@ -1065,6 +1071,7 @@ def import_strava(
         request.client.host if request.client else "unknown",
         csv_rows,
         zip_archive,
+        update_existing is not None,
     )
 
     return _import_progress_response(
@@ -1154,6 +1161,7 @@ def _import_job_status_response(request: Request, user: User, job_id: str, route
         {
             "user": user,
             "imported": summary.imported,
+            "updated": summary.updated,
             "skipped": summary.skipped,
             "failed": summary.failed,
             "items": summary.items,

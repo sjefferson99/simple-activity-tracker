@@ -5,7 +5,7 @@ from typing import Literal
 import gpxpy
 import gpxpy.gpx
 
-from app.analysis.track import Point, Segment, Track
+from app.analysis.track import Point, Segment, Track, plausible_hr
 
 
 class GpxParseError(Exception):
@@ -73,6 +73,28 @@ def _point_speed_mps(gpx_point: gpxpy.gpx.GPXTrackPoint) -> float | None:
         return None
 
 
+def _local_name(tag: object) -> str:
+    """An ElementTree tag without its {namespace} prefix ("" for a comment
+    or processing instruction, whose tag isn't a string)."""
+    return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
+
+
+def _point_hr_bpm(gpx_point: gpxpy.gpx.GPXTrackPoint) -> float | None:
+    """Heart rate from the Garmin TrackPointExtension's <hr> (issue #244).
+    Matched by local name at any depth and in any namespace, since producers
+    use TrackPointExtension v1 (the phone, Strava) or v2 (newer Garmin), and
+    a few put <hr> directly under <extensions>. None when absent,
+    unparseable or implausible (see plausible_hr)."""
+    for element in gpx_point.extensions:
+        for child in element.iter():
+            if _local_name(child.tag) == "hr":
+                try:
+                    return plausible_hr(float((child.text or "").strip()))
+                except ValueError:
+                    return None
+    return None
+
+
 def parse_gpx(data: bytes) -> Track:
     """Parses GPX bytes into a Track. Points with no timestamp are dropped —
     a Track without complete timing can't support any of the analysis this
@@ -109,6 +131,7 @@ def parse_gpx(data: bytes) -> Track:
                     time=_as_utc(p.time),
                     accuracy_m=_point_accuracy_m(p),
                     speed_mps=_point_speed_mps(p),
+                    hr_bpm=_point_hr_bpm(p),
                 )
                 for p in gpx_segment.points
                 if p.time is not None

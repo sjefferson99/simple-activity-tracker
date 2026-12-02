@@ -35,6 +35,8 @@
   }
 </script>
 {% set has_targets = splits and splits | selectattr("target_speed_mps", "ne", none) | list | length > 0 %}
+{# Issue #244: analyses of activities with heart rate put avg_hr_bpm on every split. #}
+{% set has_hr = splits and splits | selectattr("avg_hr_bpm", "defined") | selectattr("avg_hr_bpm", "ne", none) | list | length > 0 %}
 {% if splits %}
 {# A custom plan's splits vary in size (see activity_detail.html's
    is_custom_plan comment) — "Splits (1 min)" would misstate that every
@@ -44,6 +46,7 @@
   <thead>
     <tr>
       <th>#</th><th>Distance</th><th>Time</th><th>Pace</th><th>Speed</th><th>Elevation</th>
+      {% if has_hr %}<th>Avg HR</th>{% endif %}
       {% if has_targets %}<th>Target</th>{% endif %}
     </tr>
   </thead>
@@ -64,6 +67,7 @@
       <td class="{{ verdict_class }}">{{ split.avg_speed_mps | pace }}</td>
       <td class="{{ verdict_class }}">{{ split.avg_speed_mps | kmh }}</td>
       <td>{{ "%+.0f"|format(split.elevation_delta_m) }} m</td>
+      {% if has_hr %}<td data-testid="split-hr">{{ split.get("avg_hr_bpm") | bpm }}</td>{% endif %}
       {% if has_targets %}
       <td>
         {% if split.target_speed_mps %}

@@ -1,5 +1,5 @@
 import itertools
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 
 from app.analysis.analyzer import AnalysisResult
@@ -56,10 +56,18 @@ from app.analysis.track import Point, Track, drop_inaccurate_points
 # marathon; cycling 1, 5, 10, 20, 40, 50 and 100 km. 1 km and 5 km stay in
 # both lists, since released apps look those two up by distance. The
 # per-window algorithm is unchanged.
+# 15: heart rate (issue #244), read from gpxtpx:hr. Activities with HR get
+# heart_rate {avg_bpm, max_bpm}, avg_hr_bpm on every split and hr_bpm on
+# every series sample (null where that stretch has none); activities without
+# HR have none of these keys. Averages are time-weighted on the elapsed
+# clock, so pauses don't count. Also, a fix with no altitude or HR gets one
+# interpolated from readings up to 30 s either side (_fill_sparse_readings):
+# devices that record them only every ~10 s drew a broken chart and lost
+# most of each split's elevation change.
 # Bump this whenever the result shape or algorithm changes, then run
 # `simple-activity-tracker-server reanalyze --all` on each deployment so
 # stored analyses catch up — the web UI reads stored results as-is.
-ANALYSIS_VERSION = 14
+ANALYSIS_VERSION = 15
 
 # Green within ±1.3% of target speed (about ±4 s/km at 5:00/km), red outside
 # in either direction — one relative band for pace and speed targets alike
@@ -87,6 +95,14 @@ _MAX_IMPLIED_SPEED_MPS_BY_ACTIVITY_TYPE: dict[str, float] = {
 _DEFAULT_MAX_IMPLIED_SPEED_MPS = 12.0
 
 _SERIES_MAX_SAMPLES = 300
+
+# Some devices record altitude and heart rate far less often than position:
+# a Samsung watch's export (via Strava's FIT) has them on about one fix in
+# ten. A fix without one gets a value interpolated between the readings on
+# either side when they're at most this far apart, so the chart draws a line
+# rather than scattered fragments and split elevation/HR count the whole
+# split. A longer gap (a strap off for minutes) stays a gap.
+_MAX_INTERPOLATION_GAP_S = 30.0
 _FOOT_BEST_EFFORT_DISTANCES_METERS = (
     400.0,
     1000.0,
@@ -170,6 +186,18 @@ def elapsed_and_gain_from_result(
     )
 
 
+def avg_hr_from_result(result: dict[str, object] | None) -> float | None:
+    """Extracts the denormalized ActivityAnalysis.avg_hr_bpm (issue #244, for
+    the activity list and the Progress page's HR trend), mirroring
+    distance_and_duration_from_result above. None for a missing/failed
+    analysis or an activity with no heart rate."""
+    if result is None:
+        return None
+    heart_rate = result.get("heart_rate")
+    avg = heart_rate.get("avg_bpm") if isinstance(heart_rate, dict) else None
+    return float(avg) if isinstance(avg, int | float) else None
+
+
 _DEFAULT_SPLIT_TYPE = "distance_km"
 _DEFAULT_SPLIT_VALUE = 1
 
@@ -204,12 +232,36 @@ class _Step:
 
 
 @dataclass
+class _HrAverage:
+    """A running time-weighted heart rate average (issue #244)."""
+
+    weighted_sum: float = 0.0
+    weight_s: float = 0.0
+
+    def add_step(self, step: "_Step") -> None:
+        """Weights the step's heart rate (the mean of its two ends' readings,
+        or whichever end has one) by its span on the elapsed timeline, so a
+        pause adds nothing and a sparse stretch counts for as long as it
+        lasted."""
+        readings = [hr for hr in (step.prev_point.hr_bpm, step.point.hr_bpm) if hr is not None]
+        span_s = step.elapsed_s - step.prev_elapsed_s
+        if readings and span_s > 0:
+            self.weighted_sum += sum(readings) / len(readings) * span_s
+            self.weight_s += span_s
+
+    @property
+    def value(self) -> float | None:
+        return self.weighted_sum / self.weight_s if self.weight_s > 0 else None
+
+
+@dataclass
 class _SplitBuilder:
     index: int
     start_distance_m: float
     start_time_s: float
     start_ele: float | None
     elevation_delta_m: float = 0.0
+    hr: _HrAverage = field(default_factory=_HrAverage)
 
 
 def _smoothed_elevations(points: list[Point]) -> list[float | None]:
@@ -415,10 +467,13 @@ def _compute_splits(
     split_value: int = _DEFAULT_SPLIT_VALUE,
     split_plan: SplitPlanData | None = None,
     elapsed_total_s: float | None = None,
+    include_hr: bool = False,
 ) -> list[dict[str, object]]:
     """Splits timed on the elapsed timeline (_Step.elapsed_s, issue #161).
     `elapsed_total_s` is where that timeline ends (Stop): a time split whose
-    boundary falls after the last fix but by then is still listed."""
+    boundary falls after the last fix but by then is still listed.
+    `include_hr` adds avg_hr_bpm to every split (issue #244), None for a
+    split with no heart rate; leave it False for an activity with none."""
     if not steps:
         return []
 
@@ -432,19 +487,23 @@ def _compute_splits(
             rolling_target_mps=rolling_target,
             custom_splits=custom_splits,
         )
-        return _compute_distance_splits(steps, first_point, sizing)
-    boundary_seconds = split_value * 60.0
-    sizing = _SplitSizing(
-        base_size=boundary_seconds,
-        rolling_target_mps=rolling_target,
-        custom_splits=custom_splits,
-    )
-    return _compute_time_splits(
-        steps,
-        first_point,
-        sizing,
-        steps[-1].elapsed_s if elapsed_total_s is None else elapsed_total_s,
-    )
+        splits = _compute_distance_splits(steps, first_point, sizing)
+    else:
+        sizing = _SplitSizing(
+            base_size=split_value * 60.0,
+            rolling_target_mps=rolling_target,
+            custom_splits=custom_splits,
+        )
+        splits = _compute_time_splits(
+            steps,
+            first_point,
+            sizing,
+            steps[-1].elapsed_s if elapsed_total_s is None else elapsed_total_s,
+        )
+    if not include_hr:
+        for split in splits:
+            del split["avg_hr_bpm"]
+    return splits
 
 
 def _compute_distance_splits(
@@ -459,6 +518,9 @@ def _compute_distance_splits(
 
     for step in steps:
         builder.elevation_delta_m += _elevation_delta(prev_ele, step.point.ele)
+        # A step that crosses a boundary counts towards the split it ends,
+        # like its elevation: one ~1 s step either side makes no difference.
+        builder.hr.add_step(step)
         prev_ele = step.point.ele
 
         # A while loop, not if: a single sparse step (a gap between fixes)
@@ -492,6 +554,7 @@ def _compute_distance_splits(
                     "distance_m": split_distance_m,
                     "target_speed_mps": target_speed_mps,
                     "verdict": _verdict(avg_speed, target_speed_mps),
+                    "avg_hr_bpm": builder.hr.value,
                     "boundary": {
                         "t_s": crossing_time_s,
                         "dist_m": next_boundary,
@@ -542,6 +605,7 @@ def _compute_time_splits(
                 "distance_m": split_distance_m,
                 "target_speed_mps": target_speed_mps,
                 "verdict": _verdict(avg_speed, target_speed_mps),
+                "avg_hr_bpm": builder.hr.value,
                 "boundary": {
                     "t_s": next_boundary,
                     "dist_m": crossing_distance_m,
@@ -560,6 +624,9 @@ def _compute_time_splits(
 
     for step in steps:
         builder.elevation_delta_m += _elevation_delta(prev_ele, step.point.ele)
+        # A step that crosses a boundary counts towards the split it ends,
+        # like its elevation: one ~1 s step either side makes no difference.
+        builder.hr.add_step(step)
         prev_ele = step.point.ele
         prev_cum_distance = step.cum_distance_m - step.distance_m
         span_s = step.elapsed_s - step.prev_elapsed_s
@@ -728,12 +795,15 @@ def _series(
     smoothed: list[float | None],
     windowed_speeds: list[float | None],
     first_point: Point,
+    include_hr: bool = False,
 ) -> list[dict[str, object]]:
     """t_s is on the elapsed timeline (_ElapsedClock, issue #161) — the same
     clock as elapsed_seconds and the split boundaries' t_s, so the chart's
     split markers land where the splits table says. Pauses are left out, so
     the chart doesn't stretch across them; standing still without pausing
-    shows, as it does in the splits."""
+    shows, as it does in the splits. `include_hr` adds hr_bpm to every
+    sample (issue #244): the mean reading over the steps that sample stands
+    for, so downsampling a long activity doesn't just pick every Nth beat."""
     if not steps:
         return []
 
@@ -750,28 +820,85 @@ def _series(
             "ele_m": first_point.ele,
         }
     ]
+    if include_hr:
+        samples[0]["hr_bpm"] = first_point.hr_bpm
     for i in range(0, n, stride):
         step = steps[i]
-        samples.append(
-            {
-                "t_s": step.elapsed_s,
-                "dist_m": step.cum_distance_m,
-                "speed_mps": windowed_speeds[i],
-                "ele_m": smoothed[i + 1] if i + 1 < len(smoothed) else step.point.ele,
-            }
-        )
+        sample: dict[str, object] = {
+            "t_s": step.elapsed_s,
+            "dist_m": step.cum_distance_m,
+            "speed_mps": windowed_speeds[i],
+            "ele_m": smoothed[i + 1] if i + 1 < len(smoothed) else step.point.ele,
+        }
+        if include_hr:
+            readings = [s.point.hr_bpm for s in steps[i : i + stride] if s.point.hr_bpm is not None]
+            sample["hr_bpm"] = sum(readings) / len(readings) if readings else None
+        samples.append(sample)
     if samples[-1]["t_s"] != steps[-1].elapsed_s:
         last_index = len(steps) - 1
         last = steps[last_index]
-        samples.append(
-            {
-                "t_s": last.elapsed_s,
-                "dist_m": last.cum_distance_m,
-                "speed_mps": windowed_speeds[last_index],
-                "ele_m": smoothed[-1] if smoothed else last.point.ele,
-            }
-        )
+        closing: dict[str, object] = {
+            "t_s": last.elapsed_s,
+            "dist_m": last.cum_distance_m,
+            "speed_mps": windowed_speeds[last_index],
+            "ele_m": smoothed[-1] if smoothed else last.point.ele,
+        }
+        if include_hr:
+            closing["hr_bpm"] = last.point.hr_bpm
+        samples.append(closing)
     return samples
+
+
+def _heart_rate(steps: list[_Step], points: list[Point]) -> dict[str, float] | None:
+    """Activity heart rate (issue #244): average time-weighted like the
+    splits' (_HrAverage), max the highest single reading. None when no point
+    has one. A track too short to weigh anything (one fix, or every step
+    dropped) falls back to the plain mean of its readings."""
+    readings = [p.hr_bpm for p in points if p.hr_bpm is not None]
+    if not readings:
+        return None
+    average = _HrAverage()
+    for step in steps:
+        average.add_step(step)
+    avg = average.value
+    return {
+        "avg_bpm": avg if avg is not None else sum(readings) / len(readings),
+        "max_bpm": max(readings),
+    }
+
+
+def _fill_sparse_readings(points: list[Point]) -> list[Point]:
+    """Fills a missing ele or hr_bpm by linear interpolation in time
+    between the nearest readings before and after it in the same segment,
+    when those are at most _MAX_INTERPOLATION_GAP_S apart (see there). Never
+    extrapolates past the first or last reading, so max HR and overall gain
+    and loss are unchanged. A track with every reading present is returned
+    as it was."""
+    filled = {"ele": [p.ele for p in points], "hr_bpm": [p.hr_bpm for p in points]}
+    changed = False
+    for attr, values in filled.items():
+        known = [i for i, v in enumerate(values) if v is not None]
+        for a, b in itertools.pairwise(known):
+            if b - a < 2:
+                continue
+            t_a, t_b = points[a].time, points[b].time
+            span_s = (t_b - t_a).total_seconds()
+            if span_s <= 0 or span_s > _MAX_INTERPOLATION_GAP_S:
+                continue
+            v_a, v_b = values[a], values[b]
+            if v_a is None or v_b is None:  # can't happen: both are known indexes
+                continue
+            for i in range(a + 1, b):
+                fraction = (points[i].time - t_a).total_seconds() / span_s
+                values[i] = v_a + fraction * (v_b - v_a)
+                changed = True
+        filled[attr] = values
+    if not changed:
+        return points
+    return [
+        replace(p, ele=ele, hr_bpm=hr)
+        for p, ele, hr in zip(points, filled["ele"], filled["hr_bpm"], strict=True)
+    ]
 
 
 def _bounds(segments: list[list[Point]]) -> dict[str, float] | None:
@@ -814,7 +941,8 @@ class AnalyzerV1:
         # original points instead (the implied-speed jump check in
         # _build_steps is still there as a second line of defense).
         filtered_segments = [
-            drop_inaccurate_points(segment.points) or segment.points for segment in track.segments
+            _fill_sparse_readings(drop_inaccurate_points(segment.points) or segment.points)
+            for segment in track.segments
         ]
         all_points = [p for points in filtered_segments for p in points]
 
@@ -852,8 +980,10 @@ class AnalyzerV1:
         # mismatch (issue #50).
         moving_s = steps[-1].cum_time_s if steps else 0.0
         avg_moving_speed_mps = total_distance_m / moving_s if moving_s > 0 else None
+        heart_rate = _heart_rate(steps, all_points)
+        has_hr = heart_rate is not None
 
-        return {
+        result: AnalysisResult = {
             "analysis_version": ANALYSIS_VERSION,
             "distance_meters": total_distance_m,
             "elapsed_seconds": elapsed_s,
@@ -864,13 +994,16 @@ class AnalyzerV1:
             "split_value": split_value,
             "split_targets_as": split_plan.targets_as if split_plan else None,
             "splits": _compute_splits(
-                steps, all_points[0], split_type, split_value, split_plan, elapsed_s
+                steps, all_points[0], split_type, split_value, split_plan, elapsed_s, has_hr
             ),
             "best_efforts": _best_efforts(steps, best_effort_distances(activity_type)),
-            "series": _series(steps, smoothed, windowed_speeds, all_points[0]),
+            "series": _series(steps, smoothed, windowed_speeds, all_points[0], has_hr),
             "bounds": _bounds(filtered_segments),
             "start": {"lat": all_points[0].lat, "lon": all_points[0].lon},
             "end": {"lat": all_points[-1].lat, "lon": all_points[-1].lon},
             "point_count": track.point_count,
             "segment_count": len(track.segments),
         }
+        if heart_rate is not None:
+            result["heart_rate"] = heart_rate
+        return result

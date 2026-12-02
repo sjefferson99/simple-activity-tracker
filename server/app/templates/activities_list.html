@@ -69,9 +69,13 @@
   Account &gt; Download or Delete Your Account). Every activity is imported and tagged "Strava"; rides
   get a "cycling" tag, runs get a "running" tag. Already-imported activities are skipped, so it's safe
   to re-upload the same export.</p>
+  <p class="muted">Imports from before heart rate support lost the heart rate in some activities. Tick
+  "Update existing activities" and import the same export again to bring it back: an activity's file is
+  replaced only if the new one has data the stored one lacks, and your title, notes and tags are kept.</p>
   <form id="import-strava-form" hx-post="/import/strava" hx-target="#import-strava-result" hx-encoding="multipart/form-data" style="margin-top:0.75rem;">
     <label for="import-strava-archive">Strava export .zip</label>
     <input type="file" id="import-strava-archive" name="archive" accept=".zip,application/zip" required>
+    <label class="checkbox-label"><input type="checkbox" name="update_existing" data-testid="strava-update-existing"> Update existing activities</label>
     <button type="submit">Import</button>
   </form>
   <div id="import-strava-result"></div>

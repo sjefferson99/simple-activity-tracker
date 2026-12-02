@@ -586,6 +586,11 @@ class ImportResultItem(BaseModel):
     client_activity_id: str
     status: Literal["imported", "skipped", "failed"]
     reason: str | None = None
+    # API level 5 (issue #244): true for an existing activity whose GPX a
+    # Strava import with update_existing replaced. Its status is "imported"
+    # rather than a new enum value, which a client written against the
+    # older contract might not handle (VERSIONING.md §5).
+    updated: bool = False
 
 
 class ImportResult(BaseModel):
@@ -593,6 +598,8 @@ class ImportResult(BaseModel):
     skipped: int
     failed: int
     items: list[ImportResultItem]
+    # API level 5 (issue #244): see ImportResultItem.status.
+    updated: int = 0
 
 
 class StravaImportJobCreated(BaseModel):

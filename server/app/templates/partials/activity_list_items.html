@@ -14,6 +14,7 @@
   <div class="text-right">
     <div>{{ activity.distance_meters | distance_km }}</div>
     <div class="muted">{{ activity.moving_seconds | duration }}</div>
+    {% if activity.avg_hr_bpm %}<div class="muted" data-testid="list-avg-hr" title="Average heart rate">♥ {{ activity.avg_hr_bpm | bpm }}</div>{% endif %}
   </div>
 </div>
 {% endfor %}

@@ -27,6 +27,7 @@ from app.analysis.track_sampling import DEFAULT_MAX_POINTS, sample_track
 from app.analysis.v1 import (
     ANALYSIS_VERSION,
     AnalyzerV1,
+    avg_hr_from_result,
     distance_and_duration_from_result,
     elapsed_and_gain_from_result,
     endpoints_from_result,
@@ -169,6 +170,7 @@ def _reanalyze_one(
             "end_lon": end_lon,
             "elapsed_seconds": elapsed_seconds,
             "elevation_gain_m": elevation_gain_m,
+            "avg_hr_bpm": avg_hr_from_result(result),
             "track": cached_track,
             "error": error,
             "computed_at": datetime.now(UTC),

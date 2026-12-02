@@ -20,6 +20,11 @@ class Point:
     # has_speed is what actually distinguishes the two (see mobile's
     # LocationSample.hasSpeed doc for why).
     speed_mps: float | None = None
+    # Heart rate at this fix (issue #244): a GPX's Garmin TrackPointExtension
+    # gpxtpx:hr (what the phone writes since #243, and what Strava and Garmin
+    # exports use), a TCX HeartRateBpm or a FIT record's heart_rate. None
+    # when the file has none for this point.
+    hr_bpm: float | None = None
 
 
 @dataclass(frozen=True)
@@ -57,6 +62,20 @@ class Track:
 # (an old recording, a non-mobile import) is unaffected: Point.accuracy_m is
 # None, which never triggers this filter.
 MAX_ACCEPTABLE_ACCURACY_M = 25.0
+
+# Readings outside this range are a sensor glitch (a strap losing skin
+# contact can report 0 or a spike), not a heart rate, and are dropped at
+# parse time by plausible_hr().
+_MIN_PLAUSIBLE_HR_BPM = 20.0
+_MAX_PLAUSIBLE_HR_BPM = 250.0
+
+
+def plausible_hr(value: float | None) -> float | None:
+    """`value` if it's a believable heart rate, else None. Shared by every
+    parser so GPX, TCX and FIT apply the same rule."""
+    if value is None or value != value:  # None or NaN
+        return None
+    return value if _MIN_PLAUSIBLE_HR_BPM <= value <= _MAX_PLAUSIBLE_HR_BPM else None
 
 
 def drop_inaccurate_points(points: list[Point]) -> list[Point]:

@@ -158,6 +158,7 @@ def test_reimporting_the_same_export_is_idempotent(
     body = _import_via_api(app_client, auth_headers, archive)
     assert body == {
         "imported": 0,
+        "updated": 0,
         "skipped": 3,
         "failed": 0,
         "items": [
@@ -165,16 +166,19 @@ def test_reimporting_the_same_export_is_idempotent(
                 "client_activity_id": "strava:111",
                 "status": "skipped",
                 "reason": "Activity already exists",
+                "updated": False,
             },
             {
                 "client_activity_id": "strava:222",
                 "status": "skipped",
                 "reason": "Activity already exists",
+                "updated": False,
             },
             {
                 "client_activity_id": "strava:333",
                 "status": "skipped",
                 "reason": "Activity already exists",
+                "updated": False,
             },
         ],
     }
@@ -686,3 +690,146 @@ def test_a_new_tags_flush_is_covered_by_its_own_insert_savepoint(
         # from a flush that happened outside any savepoint.
         tags = SqlAlchemyTagRepository(check_session).list_for_user(user_id)
         assert [t.name for t in tags] == ["Strava"]
+
+
+def test_a_concurrent_write_mid_row_waits_instead_of_failing_the_row(
+    app_client, admin_token, sample_gpx_bytes
+) -> None:
+    """Regression: rows failed with "database is locked" when another
+    request (a phone signing in) committed between a row's existence check
+    and its insert. Each row now holds the write lock from its start, so the
+    other writer is the one that waits; here, with no busy timeout, it fails
+    instead, proving the lock was held, and every row still imports."""
+    import sqlite3
+
+    from app.activity_import_strava import (
+        parse_activities_csv,
+        read_strava_export_archive,
+        run_strava_import,
+    )
+    from app.api.v1.activities import _insert_from_strava_row
+    from app.config import get_settings
+    from app.db import get_session_factory
+    from app.repositories.users import SqlAlchemyUserRepository
+
+    with get_session_factory()() as lookup_session:
+        admin_user = SqlAlchemyUserRepository(lookup_session).get_by_email("admin@example.com")
+        assert admin_user is not None
+        user_id = admin_user.id
+
+    db_path = get_settings().database_url.removeprefix("sqlite:///")
+    setup = sqlite3.connect(db_path)
+    setup.execute("CREATE TABLE other_request (x INTEGER)")
+    setup.commit()
+    setup.close()
+    other_writes: list[str] = []
+
+    def insert_with_a_concurrent_write(session, *args, **kwargs):
+        from sqlalchemy import text
+
+        session.execute(text("SELECT count(*) FROM activities")).scalar()  # read first
+        other = sqlite3.connect(db_path, timeout=0)
+        try:
+            other.execute("INSERT INTO other_request VALUES (1)")
+            other.commit()
+            other_writes.append("committed")
+        except sqlite3.OperationalError as exc:
+            other_writes.append(str(exc))
+        finally:
+            other.close()
+        return _insert_from_strava_row(session, *args, **kwargs)
+
+    zip_archive = read_strava_export_archive(_default_export(sample_gpx_bytes), 200_000_000)
+    with zip_archive:
+        csv_rows = parse_activities_csv(zip_archive.read("activities.csv"))
+        with get_session_factory()() as session:
+            summary = run_strava_import(
+                session,
+                user_id,
+                csv_rows,
+                zip_archive,
+                20_000_000,
+                insert_with_a_concurrent_write,
+            )
+
+    assert [item.reason for item in summary.items if item.status == "failed"] == []
+    assert summary.imported == 3
+    assert other_writes == ["database is locked"] * 3
+
+
+def test_a_failed_activity_insert_leaves_no_orphaned_gpx(
+    app_client, admin_token, sample_gpx_bytes, monkeypatch
+) -> None:
+    """A row whose activity INSERT fails (it was "database is locked") must
+    not leave its freshly written GPX file behind."""
+    from pathlib import Path
+
+    from sqlalchemy.exc import OperationalError
+
+    from app.api.v1.activities import _insert_activity_with_gpx, _NewActivity
+    from app.config import get_settings
+    from app.db import get_session_factory
+    from app.repositories.users import SqlAlchemyUserRepository
+
+    with get_session_factory()() as session:
+        user = SqlAlchemyUserRepository(session).get_by_email("admin@example.com")
+        assert user is not None
+        user_id = user.id
+        gpx_dir = Path(get_settings().data_dir) / "gpx"
+
+        def locked_flush(*_args, **_kwargs):
+            raise OperationalError("INSERT INTO activities", {}, Exception("database is locked"))
+
+        monkeypatch.setattr(session, "flush", locked_flush)
+        now = datetime(2026, 1, 1, tzinfo=UTC)
+        try:
+            _insert_activity_with_gpx(
+                session,
+                user_id,
+                _NewActivity(
+                    client_activity_id="locked-row",
+                    activity_type="running",
+                    started_at=now,
+                    ended_at=now,
+                    client_summary={},
+                    source_platform="strava_import",
+                    source_app_version="",
+                ),
+                sample_gpx_bytes,
+            )
+        except OperationalError:
+            pass
+        else:  # pragma: no cover
+            raise AssertionError("expected the insert to fail")
+
+    assert list(gpx_dir.rglob("*.gpx")) == []
+
+
+def test_immediate_transaction_rolls_back_when_the_write_lock_is_unavailable(
+    app_client, admin_token
+) -> None:
+    """If BEGIN IMMEDIATE itself times out (another writer holding the lock),
+    the session must be rolled back and usable for the next row."""
+    import sqlite3
+
+    import pytest
+    from sqlalchemy import text
+    from sqlalchemy.exc import OperationalError
+
+    from app.config import get_settings
+    from app.db import get_session_factory, immediate_transaction
+
+    db_path = get_settings().database_url.removeprefix("sqlite:///")
+    with get_session_factory()() as session:
+        session.connection().exec_driver_sql("PRAGMA busy_timeout=0")
+        holder = sqlite3.connect(db_path, isolation_level=None)
+        holder.execute("BEGIN IMMEDIATE")
+        try:
+            with pytest.raises(OperationalError), immediate_transaction(session):
+                pass  # pragma: no cover - never reached
+        finally:
+            holder.execute("ROLLBACK")
+            holder.close()
+        assert not session.in_transaction()
+        with immediate_transaction(session):
+            assert session.execute(text("SELECT 1")).scalar() == 1
