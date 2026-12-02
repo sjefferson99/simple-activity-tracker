@@ -11,6 +11,7 @@ from pydantic import (
     model_validator,
 )
 
+from app.analysis.hr_zones import MAX_HR_MAX_BPM, MAX_HR_MIN_BPM
 from app.validation import (
     EMAIL_MAX_LENGTH,
     LIVE_POINTS_MAX_PER_REQUEST,
@@ -728,6 +729,28 @@ class ShareOut(BaseModel):
 class MySharesResponse(BaseModel):
     live_sharing_paused: bool
     shares: list[ShareOut]
+
+
+class UserSettingsResponse(BaseModel):
+    """The caller's settings (issue #245, API level 6). Zones are 50/60/70/
+    80/90 % of the effective max HR: `max_hr_bpm` when set, otherwise
+    `observed_max_hr_bpm`."""
+
+    # Set by the user; null means "use the highest recorded".
+    max_hr_bpm: int | None
+    # Highest heart rate held for ~10 s in any activity in the past year
+    # (read-only); null when none has heart rate.
+    observed_max_hr_bpm: int | None
+
+
+class UserSettingsPatch(BaseModel):
+    """Only the fields present change, so an older app can never clear a
+    setting it doesn't know about. `max_hr_bpm: null` clears it (back to the
+    highest recorded)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    max_hr_bpm: int | None = Field(default=None, ge=MAX_HR_MIN_BPM, le=MAX_HR_MAX_BPM)
 
 
 class LiveSharingRequest(BaseModel):

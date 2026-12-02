@@ -9,7 +9,11 @@ import 'split.dart';
 class LiveHeartRate {
   final int? bpm;
 
-  const LiveHeartRate({this.bpm});
+  /// 0 (below zone 1) to 5 for [bpm] (issue #245); null with no reading or
+  /// no max heart rate to work zones out from.
+  final int? zone;
+
+  const LiveHeartRate({this.bpm, this.zone});
 }
 
 /// Snapshot of a run's metrics at a point in time. Produced by

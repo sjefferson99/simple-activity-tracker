@@ -43,6 +43,7 @@ from app.audit import log_audit_event
 from app.cascades import delete_activity_dependents
 from app.config import get_settings
 from app.deps import db_session
+from app.heart_rate_settings import activity_zone_context
 from app.models.activity import Activity
 from app.models.activity_analysis import ActivityAnalysis, AnalysisStatus
 from app.models.user import User, _new_uuid
@@ -551,6 +552,7 @@ def activity_detail(
             # Owner's page only: on a shared page the ranks would tell the
             # viewer about activities they can't open.
             "best_effort_ranks": best_effort_ranks(session, activity),
+            **activity_zone_context(session, user, analysis),
             **activity_share_context(session, user, activity.id),
         },
     )

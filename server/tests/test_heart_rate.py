@@ -213,7 +213,12 @@ def test_long_activity_series_averages_hr_over_each_downsampled_bucket() -> None
 
 def test_a_single_point_track_still_reports_hr() -> None:
     track = Track(segments=[Segment(points=[Point(51, 0, None, _T0, hr_bpm=99.0)])])
-    assert AnalyzerV1().analyze(track)["heart_rate"] == {"avg_bpm": 99.0, "max_bpm": 99.0}
+    assert AnalyzerV1().analyze(track)["heart_rate"] == {
+        "avg_bpm": 99.0,
+        "max_bpm": 99.0,
+        "peak_bpm": None,  # one reading is too few to call a peak (issue #245)
+        "seconds_by_bpm": [],
+    }
 
 
 # --- upload, API and web pages ---------------------------------------------

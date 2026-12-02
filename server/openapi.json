@@ -2115,6 +2115,59 @@
         "title": "UserOut",
         "type": "object"
       },
+      "UserSettingsPatch": {
+        "description": "Only the fields present change, so an older app can never clear a\nsetting it doesn't know about. `max_hr_bpm: null` clears it (back to the\nhighest recorded).",
+        "properties": {
+          "max_hr_bpm": {
+            "anyOf": [
+              {
+                "maximum": 240.0,
+                "minimum": 100.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Hr Bpm"
+          }
+        },
+        "title": "UserSettingsPatch",
+        "type": "object"
+      },
+      "UserSettingsResponse": {
+        "description": "The caller's settings (issue #245, API level 6). Zones are 50/60/70/\n80/90 % of the effective max HR: `max_hr_bpm` when set, otherwise\n`observed_max_hr_bpm`.",
+        "properties": {
+          "max_hr_bpm": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Hr Bpm"
+          },
+          "observed_max_hr_bpm": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed Max Hr Bpm"
+          }
+        },
+        "required": [
+          "max_hr_bpm",
+          "observed_max_hr_bpm"
+        ],
+        "title": "UserSettingsResponse",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -2159,7 +2212,7 @@
   },
   "info": {
     "title": "Simple Activity Tracker Server",
-    "version": "5"
+    "version": "6"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -3374,6 +3427,66 @@
           }
         },
         "summary": "Change Password",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/api/v1/me/settings": {
+      "get": {
+        "operationId": "get_my_settings_api_v1_me_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserSettingsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get My Settings",
+        "tags": [
+          "me"
+        ]
+      },
+      "patch": {
+        "operationId": "patch_my_settings_api_v1_me_settings_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserSettingsPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserSettingsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch My Settings",
         "tags": [
           "me"
         ]

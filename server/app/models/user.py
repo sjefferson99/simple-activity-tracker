@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, String
+from sqlalchemy import Boolean, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
@@ -28,3 +28,6 @@ class User(Base):
     # "Don't live share" (issue #130 D4): hides every live session from every
     # viewer while set, without forgetting who has a Live grant.
     live_sharing_paused: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Max heart rate the user set (issue #245), for heart rate zones. Null
+    # means "use the highest recorded": see app.heart_rate_settings.
+    max_hr_bpm: Mapped[int | None] = mapped_column(Integer, nullable=True)

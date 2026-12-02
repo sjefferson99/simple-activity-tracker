@@ -12,6 +12,7 @@ import 'package:package_info_plus_platform_interface/package_info_platform_inter
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:simple_activity_tracker/core/auth/auth_service.dart';
 import 'package:simple_activity_tracker/core/heart_rate/heart_rate_controller.dart';
+import 'package:simple_activity_tracker/core/heart_rate/max_heart_rate_controller.dart';
 import 'package:simple_activity_tracker/core/heart_rate/paired_strap_store.dart';
 import 'package:simple_activity_tracker/core/location/location_permission_state.dart';
 import 'package:simple_activity_tracker/core/location/location_sample.dart';
@@ -96,9 +97,12 @@ void main() {
   late FakeHeartRateService strap;
   late _ManualLocationService gps;
 
-  ProviderContainer container({PairedStrap? paired}) {
+  ProviderContainer container({
+    PairedStrap? paired,
+    Map<String, String> storage = const {},
+  }) {
     FlutterSecureStoragePlatform.instance = TestFlutterSecureStoragePlatform(
-      {},
+      {...storage},
     );
     final tempDir = Directory.systemTemp.createTempSync('live_run_hr_test');
     addTearDown(() => tempDir.deleteSync(recursive: true));
@@ -134,6 +138,44 @@ void main() {
   setUp(() {
     strap = FakeHeartRateService();
     gps = _ManualLocationService();
+  });
+
+  test('with a max heart rate, the live metrics carry the zone (issue #245)', () async {
+    final c = container(
+      paired: const PairedStrap(id: 'AA:BB', name: 'TICKR'),
+      storage: {'max_hr_set_bpm': '200'},
+    );
+    c.read(maxHeartRateControllerProvider);
+    await pumpEventQueue();
+    expect(c.read(maxHeartRateControllerProvider).effectiveBpm, 200);
+
+    final controller = c.read(liveRunControllerProvider.notifier);
+    await controller.start();
+    strap.emitReading(165);
+    await pumpEventQueue();
+    gps.emit(0);
+    await pumpEventQueue();
+
+    final active = c.read(liveRunControllerProvider) as LiveRunActive;
+    expect(active.metrics.heartRate!.bpm, 165);
+    expect(active.metrics.heartRate!.zone, 4); // 160-179 of 200
+    await controller.stop();
+  });
+
+  test('without a max heart rate there is no zone', () async {
+    final c = container(paired: const PairedStrap(id: 'AA:BB', name: 'TICKR'));
+    await pumpEventQueue();
+    final controller = c.read(liveRunControllerProvider.notifier);
+    await controller.start();
+    strap.emitReading(165);
+    await pumpEventQueue();
+    gps.emit(0);
+    await pumpEventQueue();
+
+    final active = c.read(liveRunControllerProvider) as LiveRunActive;
+    expect(active.metrics.heartRate!.bpm, 165);
+    expect(active.metrics.heartRate!.zone, isNull);
+    await controller.stop();
   });
 
   test('no strap: no heart rate in metrics or the GPX', () async {

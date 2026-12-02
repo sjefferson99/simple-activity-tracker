@@ -64,10 +64,15 @@ from app.analysis.track import Point, Track, drop_inaccurate_points
 # interpolated from readings up to 30 s either side (_fill_sparse_readings):
 # devices that record them only every ~10 s drew a broken chart and lost
 # most of each split's elevation change.
+# 16: heart rate zones (issue #245). heart_rate gains peak_bpm, the highest
+# heart rate held over a 10 s rolling median (so a strap's one-off spike
+# isn't a max HR), and seconds_by_bpm, [[bpm, seconds], ...] time-weighted
+# like the average, from which the web page works out time in each zone for
+# whatever max HR is set when it's viewed.
 # Bump this whenever the result shape or algorithm changes, then run
 # `simple-activity-tracker-server reanalyze --all` on each deployment so
 # stored analyses catch up — the web UI reads stored results as-is.
-ANALYSIS_VERSION = 15
+ANALYSIS_VERSION = 16
 
 # Green within ±1.3% of target speed (about ±4 s/km at 5:00/km), red outside
 # in either direction — one relative band for pace and speed targets alike
@@ -196,6 +201,18 @@ def avg_hr_from_result(result: dict[str, object] | None) -> float | None:
     heart_rate = result.get("heart_rate")
     avg = heart_rate.get("avg_bpm") if isinstance(heart_rate, dict) else None
     return float(avg) if isinstance(avg, int | float) else None
+
+
+def peak_hr_from_result(result: dict[str, object] | None) -> float | None:
+    """Extracts the denormalized ActivityAnalysis.peak_hr_bpm (issue #245):
+    heart_rate.peak_bpm, the source of the default max HR. None for a
+    missing/failed analysis, no heart rate, or one too sparse to have a
+    peak."""
+    if result is None:
+        return None
+    heart_rate = result.get("heart_rate")
+    peak = heart_rate.get("peak_bpm") if isinstance(heart_rate, dict) else None
+    return float(peak) if isinstance(peak, int | float) else None
 
 
 _DEFAULT_SPLIT_TYPE = "distance_km"
@@ -849,11 +866,12 @@ def _series(
     return samples
 
 
-def _heart_rate(steps: list[_Step], points: list[Point]) -> dict[str, float] | None:
+def _heart_rate(steps: list[_Step], points: list[Point]) -> dict[str, object] | None:
     """Activity heart rate (issue #244): average time-weighted like the
     splits' (_HrAverage), max the highest single reading. None when no point
     has one. A track too short to weigh anything (one fix, or every step
-    dropped) falls back to the plain mean of its readings."""
+    dropped) falls back to the plain mean of its readings. Issue #245 adds
+    peak_bpm (_peak_hr) and seconds_by_bpm (_seconds_by_bpm)."""
     readings = [p.hr_bpm for p in points if p.hr_bpm is not None]
     if not readings:
         return None
@@ -864,7 +882,54 @@ def _heart_rate(steps: list[_Step], points: list[Point]) -> dict[str, float] | N
     return {
         "avg_bpm": avg if avg is not None else sum(readings) / len(readings),
         "max_bpm": max(readings),
+        "peak_bpm": _peak_hr(points),
+        "seconds_by_bpm": _seconds_by_bpm(steps),
     }
+
+
+# _peak_hr's window, and how many readings it needs to count: a median of at
+# least three ignores a single spike.
+_PEAK_HR_WINDOW_S = 10.0
+_PEAK_HR_MIN_READINGS = 3
+
+
+def _peak_hr(points: list[Point]) -> float | None:
+    """The highest heart rate held for a while (issue #245): the maximum, over
+    every point, of the median reading in the 10 s up to and including it.
+    A strap's brief spike (poor contact, static) is under half the window,
+    so it never reaches the median, unlike max_bpm. None when no window has
+    enough readings (a very sparsely recorded track). Feeds the default max
+    HR, the highest of these over the past year."""
+    timed = [(p.time, p.hr_bpm) for p in points if p.hr_bpm is not None]
+    peak: float | None = None
+    start = 0
+    for end, (t_end, _) in enumerate(timed):
+        while (t_end - timed[start][0]).total_seconds() > _PEAK_HR_WINDOW_S:
+            start += 1
+        window = sorted(hr for _, hr in timed[start : end + 1])
+        if len(window) < _PEAK_HR_MIN_READINGS:
+            continue
+        mid = len(window) // 2
+        median = window[mid] if len(window) % 2 else (window[mid - 1] + window[mid]) / 2
+        if peak is None or median > peak:
+            peak = median
+    return peak
+
+
+def _seconds_by_bpm(steps: list[_Step]) -> list[list[float]]:
+    """Time at each whole bpm (issue #245), [[bpm, seconds], ...] in bpm
+    order: each step's heart rate (the mean of its ends' readings, as in
+    _HrAverage) rounded to the nearest bpm, for its span on the elapsed
+    timeline. Kept rather than zone totals so zones can be worked out for any
+    max HR, edited zone bands included."""
+    totals: dict[int, float] = {}
+    for step in steps:
+        readings = [hr for hr in (step.prev_point.hr_bpm, step.point.hr_bpm) if hr is not None]
+        span_s = step.elapsed_s - step.prev_elapsed_s
+        if readings and span_s > 0:
+            bpm = round(sum(readings) / len(readings))
+            totals[bpm] = totals.get(bpm, 0.0) + span_s
+    return [[bpm, round(seconds, 1)] for bpm, seconds in sorted(totals.items())]
 
 
 def _fill_sparse_readings(points: list[Point]) -> list[Point]:

@@ -4,10 +4,13 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Form, Request, Response
 from sqlalchemy.orm import Session
 
+from app.analysis.hr_zones import MAX_HR_MAX_BPM, MAX_HR_MIN_BPM, ZONE_LOWER_PCTS, zones
 from app.audit import log_audit_event
 from app.auth.passwords import hash_password, verify_password
 from app.auth.rate_limit import account_action_rate_limiter
 from app.deps import db_session
+from app.heart_rate_settings import max_heart_rate, zone_range_text
+from app.models.user import User
 from app.repositories.device_tokens import SqlAlchemyDeviceTokenRepository
 from app.repositories.web_sessions import SqlAlchemyWebSessionRepository
 from app.validation import ValidationFailedError, validate_password
@@ -39,8 +42,63 @@ def settings_page(
         "user": user,
         **_session_list_context(session, user.id, current_session_id),
         **settings_share_context(session, user),
+        **_heart_rate_context(session, user),
     }
     return templates.TemplateResponse(request, "settings.html", context)
+
+
+def _heart_rate_context(session: Session, user: User) -> dict[str, object]:
+    hr_max = max_heart_rate(session, user)
+    effective = hr_max.effective_bpm
+    return {
+        "hr_max": hr_max,
+        "hr_zones": zones(effective) if effective is not None else None,
+        "zone_pcts": ZONE_LOWER_PCTS,
+        "zone_range_text": zone_range_text,
+        "max_hr_min": MAX_HR_MIN_BPM,
+        "max_hr_max": MAX_HR_MAX_BPM,
+    }
+
+
+@router.put("/settings/heart-rate", dependencies=[Depends(require_htmx_header)])
+def set_max_heart_rate(
+    request: Request,
+    user: WebUser,
+    session: Annotated[Session, Depends(db_session)],
+    max_hr_bpm: Annotated[str, Form()] = "",
+) -> Response:
+    """Issue #245. Blank clears the setting, back to the highest recorded."""
+    text = max_hr_bpm.strip()
+    value: int | None = None
+    if text:
+        try:
+            value = int(text)
+        except ValueError:
+            value = -1
+        if not MAX_HR_MIN_BPM <= value <= MAX_HR_MAX_BPM:
+            return templates.TemplateResponse(
+                request,
+                "partials/heart_rate_form.html",
+                {
+                    **_heart_rate_context(session, user),
+                    "error": f"Max heart rate must be a whole number from {MAX_HR_MIN_BPM} "
+                    f"to {MAX_HR_MAX_BPM}, or blank",
+                },
+                status_code=400,
+            )
+    user.max_hr_bpm = value
+    log_audit_event(
+        "settings.updated",
+        actor_id=user.id,
+        target_id=user.id,
+        client_ip=request.client.host if request.client else "unknown",
+        fields="max_hr_bpm",
+    )
+    return templates.TemplateResponse(
+        request,
+        "partials/heart_rate_form.html",
+        {**_heart_rate_context(session, user), "success": True},
+    )
 
 
 @router.delete("/settings/sessions/{session_id}", dependencies=[Depends(require_htmx_header)])

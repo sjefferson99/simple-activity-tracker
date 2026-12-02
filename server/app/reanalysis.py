@@ -31,6 +31,7 @@ from app.analysis.v1 import (
     distance_and_duration_from_result,
     elapsed_and_gain_from_result,
     endpoints_from_result,
+    peak_hr_from_result,
 )
 from app.api.v1.activities import _split_plan_to_json
 from app.config import get_settings
@@ -171,6 +172,7 @@ def _reanalyze_one(
             "elapsed_seconds": elapsed_seconds,
             "elevation_gain_m": elevation_gain_m,
             "avg_hr_bpm": avg_hr_from_result(result),
+            "peak_hr_bpm": peak_hr_from_result(result),
             "track": cached_track,
             "error": error,
             "computed_at": datetime.now(UTC),

@@ -12,6 +12,7 @@ import 'package:simple_activity_tracker/core/api/dto/server_info_dto.dart';
 import 'package:simple_activity_tracker/core/api/dto/split_config_dto.dart';
 import 'package:simple_activity_tracker/core/api/dto/split_source_dto.dart';
 import 'package:simple_activity_tracker/core/api/dto/user_dto.dart';
+import 'package:simple_activity_tracker/core/api/dto/user_settings_dto.dart';
 import 'package:simple_activity_tracker/core/version/api_compat.dart';
 import 'package:simple_activity_tracker/domain/models/run_summary.dart';
 
@@ -569,5 +570,36 @@ class FakeApiClient implements ApiClient {
       ],
     );
     return myShares;
+  }
+
+  /// What `/me/settings` holds (issue #245). [settingsFailure], when set, is
+  /// thrown by both settings calls instead.
+  UserSettingsDto mySettings = const UserSettingsDto();
+  ApiException? settingsFailure;
+  final List<int?> maxHeartRatePatches = [];
+  int getMySettingsCallCount = 0;
+
+  @override
+  Future<UserSettingsDto> getMySettings({required String baseUrl, required String token}) async {
+    getMySettingsCallCount++;
+    final failure = settingsFailure;
+    if (failure != null) throw failure;
+    return mySettings;
+  }
+
+  @override
+  Future<UserSettingsDto> patchMyMaxHeartRate({
+    required String baseUrl,
+    required String token,
+    required int? maxHrBpm,
+  }) async {
+    final failure = settingsFailure;
+    if (failure != null) throw failure;
+    maxHeartRatePatches.add(maxHrBpm);
+    mySettings = UserSettingsDto(
+      maxHrBpm: maxHrBpm,
+      observedMaxHrBpm: mySettings.observedMaxHrBpm,
+    );
+    return mySettings;
   }
 }

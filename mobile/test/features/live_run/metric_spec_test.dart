@@ -718,6 +718,18 @@ void main() {
       }
     });
 
+    test('shows the zone and tints the tile once there is one (issue #245)', () {
+      final spec = _specFor('heart_rate', ActivityMode.running);
+      final inZone = zero.withHeartRate(const LiveHeartRate(bpm: 152, zone: 3));
+      expect(spec.detail!(inZone, SpeedUnit.kmh), 'Zone 3');
+      expect(spec.heartRateZone!(inZone), 3);
+      final below = zero.withHeartRate(const LiveHeartRate(bpm: 80, zone: 0));
+      expect(spec.detail!(below, SpeedUnit.kmh), 'Below zone 1');
+      final noMax = zero.withHeartRate(const LiveHeartRate(bpm: 152));
+      expect(spec.detail!(noMax, SpeedUnit.kmh), isNull);
+      expect(spec.heartRateZone!(noMax), isNull);
+    });
+
     test('heart rate survives the split-verdict stamp', () {
       final stamped = zero
           .withHeartRate(const LiveHeartRate(bpm: 120))
