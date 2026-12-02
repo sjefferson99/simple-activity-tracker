@@ -261,7 +261,8 @@ def run_strava_import(
     update_existing (issue #244): an activity already imported from this
     export has its GPX replaced and is reanalysed when the regenerated file
     carries data the stored one lacks (heart rate, chiefly), and is reported
-    as "updated". Without it, or when there's nothing new, it's skipped as
+    with updated=True (status "imported"; counted in `updated`, not
+    `imported`). Without it, or when there's nothing new, it's skipped as
     before. The replaced files are listed in the summary's
     replaced_blob_keys, for the caller to delete after committing."""
     total = len(csv_rows)
@@ -394,18 +395,19 @@ def run_strava_import(
         items.append(
             ImportResultItem(
                 client_activity_id=client_activity_id,
-                status=outcome.status,
+                status="skipped" if outcome.status == "skipped" else "imported",
                 reason=outcome.reason,
+                updated=outcome.status == "updated",
             )
         )
         if on_progress is not None:
             on_progress(index + 1, total)
 
     return ImportSummary(
-        imported=sum(1 for item in items if item.status == "imported"),
+        imported=sum(1 for item in items if item.status == "imported" and not item.updated),
         skipped=sum(1 for item in items if item.status == "skipped"),
         failed=sum(1 for item in items if item.status == "failed"),
         items=items,
-        updated=sum(1 for item in items if item.status == "updated"),
+        updated=sum(1 for item in items if item.updated),
         replaced_blob_keys=replaced_blob_keys,
     )

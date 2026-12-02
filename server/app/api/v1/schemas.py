@@ -584,10 +584,13 @@ class ExportManifest(BaseModel):
 
 class ImportResultItem(BaseModel):
     client_activity_id: str
-    # "updated" (API level 5, issue #244): only from a Strava import with
-    # update_existing, for an existing activity whose GPX was replaced.
-    status: Literal["imported", "updated", "skipped", "failed"]
+    status: Literal["imported", "skipped", "failed"]
     reason: str | None = None
+    # API level 5 (issue #244): true for an existing activity whose GPX a
+    # Strava import with update_existing replaced. Its status is "imported"
+    # rather than a new enum value, which a client written against the
+    # older contract might not handle (VERSIONING.md §5).
+    updated: bool = False
 
 
 class ImportResult(BaseModel):

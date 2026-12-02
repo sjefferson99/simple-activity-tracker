@@ -166,16 +166,19 @@ def test_reimporting_the_same_export_is_idempotent(
                 "client_activity_id": "strava:111",
                 "status": "skipped",
                 "reason": "Activity already exists",
+                "updated": False,
             },
             {
                 "client_activity_id": "strava:222",
                 "status": "skipped",
                 "reason": "Activity already exists",
+                "updated": False,
             },
             {
                 "client_activity_id": "strava:333",
                 "status": "skipped",
                 "reason": "Activity already exists",
+                "updated": False,
             },
         ],
     }

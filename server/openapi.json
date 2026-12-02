@@ -644,12 +644,16 @@
           "status": {
             "enum": [
               "imported",
-              "updated",
               "skipped",
               "failed"
             ],
             "title": "Status",
             "type": "string"
+          },
+          "updated": {
+            "default": false,
+            "title": "Updated",
+            "type": "boolean"
           }
         },
         "required": [

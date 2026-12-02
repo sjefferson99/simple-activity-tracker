@@ -388,7 +388,8 @@ def test_reimport_with_update_existing_recovers_hr_and_keeps_user_edits(
         update_existing=True,
     )
     assert (result["imported"], result["updated"], result["skipped"]) == (0, 1, 0)
-    assert result["items"][0]["status"] == "updated"
+    # A status released clients already know, flagged as an update.
+    assert (result["items"][0]["status"], result["items"][0]["updated"]) == ("imported", True)
 
     after = _strava_activity(app_client, auth_headers)
     assert after["id"] == activity["id"]
