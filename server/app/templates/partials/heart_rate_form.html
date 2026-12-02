@@ -1,0 +1,28 @@
+{% if success %}<p style="color: var(--ok);" role="status">Saved.</p>{% endif %}
+{% if error %}<div class="error-banner" role="alert">{{ error }}</div>{% endif %}
+<form hx-put="/settings/heart-rate" hx-target="#heart-rate-area">
+  <label for="max_hr_bpm">Max heart rate (bpm)</label>
+  <input type="number" id="max_hr_bpm" name="max_hr_bpm" min="{{ max_hr_min }}" max="{{ max_hr_max }}" step="1"
+         value="{{ hr_max.set_bpm if hr_max.set_bpm is not none else '' }}"
+         placeholder="{{ hr_max.observed_bpm if hr_max.observed_bpm is not none else '' }}"
+         style="width: 8rem;">
+  <button type="submit">Save</button>
+</form>
+<p class="muted" data-testid="observed-max-hr">
+  {% if hr_max.observed_bpm is not none %}Highest held in the past year: {{ hr_max.observed_bpm }} bpm.{% else %}No heart rate recorded in the past year.{% endif %}
+  Leave blank to use {% if hr_max.observed_bpm is not none %}that{% else %}the highest recorded once there is one{% endif %}.
+</p>
+{% if hr_zones %}
+<table data-testid="hr-zone-table">
+  <thead><tr><th>Zone</th><th>% of max</th><th>Heart rate</th></tr></thead>
+  <tbody>
+    {% for zone in hr_zones %}
+    <tr>
+      <td><span class="zone-swatch" style="background: {{ zone.colour }};"></span>Z{{ zone.number }}</td>
+      <td>{{ zone_pcts[loop.index0] }}{% if loop.last %}+{% else %}–{{ zone_pcts[loop.index] }}{% endif %}%</td>
+      <td>{{ zone_range_text(zone) }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}

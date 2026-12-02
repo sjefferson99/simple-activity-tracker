@@ -8,7 +8,7 @@ library;
 /// The server API level this app was built against. Always equal to the
 /// server's `API_LEVEL` in the same commit (`server/app/api_compat.py`) —
 /// test/core/version/api_compat_test.dart fails if they drift.
-const kAppApiLevel = 5;
+const kAppApiLevel = 6;
 
 /// The oldest server API level this app still supports. Raise it only when
 /// deliberately dropping support for older servers — every server release so
@@ -44,6 +44,11 @@ abstract final class ApiLevels {
   /// import results gain an `updated` status and count (issue #244). The
   /// app doesn't use the import endpoints.
   static const stravaReimport = 5;
+
+  /// `GET/PATCH /me/settings` (issue #245): the user's max heart rate,
+  /// synced between phone and web, and the highest recorded in the past
+  /// year, which is the default when none is set.
+  static const userSettings = 6;
 }
 
 enum ServerCompatibility {

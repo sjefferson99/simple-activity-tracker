@@ -204,6 +204,25 @@ fieldset .toolbar button { margin-top: 0; }
 .stat .value { font-size: 1.4rem; font-weight: 600; }
 .stat .label { color: var(--text-muted); font-size: 0.8rem; text-transform: uppercase; }
 
+/* Heart rate zones (issue #245): one bar, each zone's share of the time. */
+.zone-bar {
+  display: flex;
+  height: 14px;
+  border-radius: 7px;
+  overflow: hidden;
+  margin: 0.5rem 0 0.75rem;
+  background: var(--border);
+}
+.zone-bar span { display: block; height: 100%; }
+.zone-swatch {
+  display: inline-block;
+  width: 0.8em;
+  height: 0.8em;
+  border-radius: 2px;
+  margin-right: 0.4em;
+  vertical-align: baseline;
+}
+
 /* CSS-driven tooltip so the appear delay is ours to set (a native title=
    attribute's delay isn't configurable) — content comes from the
    data-tooltip attribute so it works with Jinja-escaped text with no JS.

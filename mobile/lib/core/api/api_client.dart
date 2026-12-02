@@ -15,6 +15,7 @@ import 'dto/server_info_dto.dart';
 import 'dto/split_config_dto.dart';
 import 'dto/split_source_dto.dart';
 import 'dto/user_dto.dart';
+import 'dto/user_settings_dto.dart';
 import 'http_api_client.dart';
 
 /// Shared with [apiClientProvider] so a certificate the user trusts from
@@ -216,5 +217,18 @@ abstract class ApiClient {
     required String baseUrl,
     required String token,
     required LiveSharingRequestDto request,
+  });
+
+  /// The caller's settings (API level 6, issue #245): the max heart rate
+  /// they set and the highest recorded in the past year. Only call when
+  /// `serverApiLevel >= ApiLevels.userSettings`.
+  Future<UserSettingsDto> getMySettings({required String baseUrl, required String token});
+
+  /// Sets (or, with null, clears) the max heart rate. Sent as a PATCH, so a
+  /// setting this app doesn't know about is never touched.
+  Future<UserSettingsDto> patchMyMaxHeartRate({
+    required String baseUrl,
+    required String token,
+    required int? maxHrBpm,
   });
 }

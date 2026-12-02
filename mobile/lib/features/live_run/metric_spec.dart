@@ -44,6 +44,10 @@ class MetricSpec {
   /// The heart rate tile uses it to appear only while a strap is connected.
   final bool Function(LiveMetrics metrics)? visibleWhen;
 
+  /// The heart rate zone (0–5) tinting the tile in that zone's colour
+  /// (issue #245). Null for no tint, and for every other tile.
+  final int? Function(LiveMetrics metrics)? heartRateZone;
+
   const MetricSpec({
     required this.id,
     required this.label,
@@ -52,6 +56,7 @@ class MetricSpec {
     this.detail,
     this.verdict,
     this.visibleWhen,
+    this.heartRateZone,
   });
 
   bool isVisible(LiveMetrics metrics) => visibleWhen?.call(metrics) ?? true;
@@ -277,10 +282,19 @@ final MetricSpec _heartRateSpec = MetricSpec(
   description:
       'Beats per minute from your Bluetooth heart rate strap. Shows "--" '
       'while the strap is connected but not reading, e.g. if it has lost '
-      'skin contact.',
+      'skin contact. With a max heart rate (set in Settings, or the highest '
+      'recorded in the past year) it also shows your zone, 1 to 5, in its '
+      'colour.',
   valueOf: (metrics, currentSpeedMps, unit) =>
       metrics.heartRate?.bpm?.toString() ?? '--',
+  // Issue #245: the zone under the bpm, once there's a max heart rate.
+  detail: (metrics, unit) => switch (metrics.heartRate?.zone) {
+    null => null,
+    0 => 'Below zone 1',
+    final zone => 'Zone $zone',
+  },
   visibleWhen: (metrics) => metrics.heartRate != null,
+  heartRateZone: (metrics) => metrics.heartRate?.zone,
 );
 
 /// The Phase 1 static layout, used for [ActivityMode.running]. `avg_speed`,
