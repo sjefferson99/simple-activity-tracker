@@ -20,7 +20,7 @@ Scope, from [issue #126](https://github.com/sjefferson99/simple-activity-tracker
 | O2 | Sync direction | **Full two-way.** Web and mobile can both create/edit/delete configs via the API; whichever side changes something pushes it to the server. |
 | O3 | Mobile caching | **No local library cache.** The "choose a saved config" list is fetched live from the server every time the picker opens (like the activity list already does). Only the *currently selected/active* plan (today's `SplitPlanController` state) stays cached on-device, for offline running — unchanged from today. |
 | O4 | Save entry point on mobile | **Splits screen only.** No "save this run's plan" prompt on the run-finished screen — out of scope here, could be a follow-up issue. |
-| O5 | Selection binding | **Copy on select, no live link.** Picking a saved config copies its contents into the local current plan (`SplitPlanController`), exactly like editing any other field on the Splits screen. Editing afterward does **not** silently update the saved config it came from — nothing remembers "this plan came from config X" across app restarts or after further edits. Saving back requires an explicit action (§5.4). |
+| O5 | Selection binding | **Copy on select, no live link.** Picking a saved config copies its contents into the local current plan (`SplitPlanController`), exactly like editing any other field on the Splits screen. Editing afterward does **not** silently update the saved config it came from — nothing remembers "this plan came from config X" across app restarts or after further edits. Saving back requires an explicit action (§5.4). **Since issue #256** the phone does remember the user's own config the plan was loaded from (`loadedSplitConfigProvider`, persisted) so an explicit **Save** can update it (`PATCH`, plan only); it is still never updated silently. |
 | O6 | Name uniqueness | **Unique per user, case-sensitive, overwrite with confirmation.** Saving under a name that already exists on that account asks "Replace existing config 'X'?" instead of silently creating a duplicate or erroring. |
 | O7 | Mobile delete | **Load + save only on mobile.** Delete/rename of a saved config is web-editor-only in this issue — the mobile Splits-screen addition is limited to §5.3 (load) and §5.4 (save-as), no delete/rename affordance. |
 | O8 | Config count limit | **Unbounded**, same as activities — no cap on the number of saved configs per user. |
@@ -295,7 +295,7 @@ convenience default for the text field) and calls `saveSplitConfig`:
   manages the list beyond save/select.
 - Offering "save this run's plan" from the run-finished screen (O4).
 - Any live link between "plan in use" and "the saved config it came from"
-  (O5).
+  (O5). (Issue #256 later added an explicit Save to the loaded config; see O5.)
 
 ## 6. Work items, in order (branch-per-item per CLAUDE.md's server workflow
 for server pieces; mobile as its own branch/PR after the server pieces are

@@ -141,6 +141,14 @@ class TestFolderField:
         assert '<option value="Club" selected>Club</option>' in edit
         assert 'name="folder_new"' not in edit
 
+    def test_no_folder_is_labelled_as_the_default(self, app_client, auth_headers):
+        # Issue #257: unfiled configs are listed under "My splits", so the
+        # empty choice says so. The stored value is still no folder.
+        client = _login(app_client)
+        page = client.get("/split-configs/new").text
+        assert '<option value="" selected>Default (My splits)</option>' in page
+        assert "No folder" not in page
+
     def test_folder_survives_row_rerender(self, app_client, auth_headers):
         client = _login(app_client)
         response = client.post(

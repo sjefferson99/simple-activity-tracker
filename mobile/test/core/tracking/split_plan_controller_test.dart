@@ -154,4 +154,58 @@ void main() {
       },
     );
   });
+  group('the saved config the plan was loaded from (issue #256)', () {
+    const tempo = SplitPlan(
+      base: SplitPreference.defaultPreference,
+      rollingTargetSpeedMps: 3.0,
+    );
+    const source = LoadedSplitConfig(id: 'c1', name: 'Tempo', folder: 'Club');
+
+    test('load sets the plan and remembers the config, persisted', () async {
+      final backing = <String, String>{};
+      final container = _container(backing);
+      await container
+          .read(splitPlanControllerProvider.notifier)
+          .load(tempo, source: source);
+
+      expect(container.read(splitPlanControllerProvider), tempo);
+      expect(container.read(loadedSplitConfigProvider), source);
+
+      // A fresh start reads it back.
+      final restarted = _container(backing);
+      restarted.read(loadedSplitConfigProvider);
+      await pumpEventQueue();
+      expect(restarted.read(loadedSplitConfigProvider), source);
+    });
+
+    test('an edit keeps it, so Save can update the config', () async {
+      final container = _container({});
+      final notifier = container.read(splitPlanControllerProvider.notifier);
+      await notifier.load(tempo, source: source);
+      await notifier.select(tempo.copyWith(rollingTargetSpeedMps: 3.2));
+
+      expect(container.read(loadedSplitConfigProvider), source);
+    });
+
+    test('loading something with no source forgets it, persisted', () async {
+      final backing = <String, String>{};
+      final container = _container(backing);
+      final notifier = container.read(splitPlanControllerProvider.notifier);
+      await notifier.load(tempo, source: source);
+      await notifier.load(SplitPlan.defaultPlan, source: null);
+
+      expect(container.read(loadedSplitConfigProvider), isNull);
+      final restarted = _container(backing);
+      restarted.read(loadedSplitConfigProvider);
+      await pumpEventQueue();
+      expect(restarted.read(loadedSplitConfigProvider), isNull);
+    });
+
+    test('an unreadable stored value means nothing is loaded', () async {
+      final container = _container({'split_plan_loaded_config': '{"id": 3}'});
+      container.read(loadedSplitConfigProvider);
+      await pumpEventQueue();
+      expect(container.read(loadedSplitConfigProvider), isNull);
+    });
+  });
 }

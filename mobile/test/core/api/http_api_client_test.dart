@@ -516,6 +516,51 @@ void main() {
     );
   });
 
+  test('updateSplitConfigPlan PATCHes only the plan to the config', () async {
+    late http.Request captured;
+    final client = HttpApiClient(
+      client: MockClient((request) async {
+        captured = request;
+        return http.Response(
+          jsonEncode({
+            'id': 'c1',
+            'name': 'Renamed on the web',
+            'plan': {
+              'split_type': 'distance_km',
+              'split_value': 1,
+              'rolling_target_mps': 3.0,
+              'custom_splits': <dynamic>[],
+              'targets_as': 'pace',
+            },
+            'created_at': '2026-01-01T00:00:00Z',
+            'updated_at': '2026-01-02T00:00:00Z',
+          }),
+          200,
+        );
+      }),
+    );
+
+    final result = await client.updateSplitConfigPlan(
+      baseUrl: _baseUrl,
+      token: 't',
+      configId: 'c1',
+      request: const SplitConfigSaveRequestDto(
+        name: 'Tempo',
+        plan: SplitPlan(base: SplitPreference.defaultPreference, rollingTargetSpeedMps: 3.0),
+        folder: 'Club',
+        serverApiLevel: ApiLevels.splitLibrary,
+      ),
+    );
+
+    expect(captured.method, 'PATCH');
+    expect(captured.url.path, '/api/v1/split-configs/c1');
+    final body = jsonDecode(captured.body) as Map<String, dynamic>;
+    // Name and folder stay as they are on the server (issue #256).
+    expect(body.keys, ['plan']);
+    expect((body['plan'] as Map<String, dynamic>)['rolling_target_mps'], 3.0);
+    expect(result.name, 'Renamed on the web');
+  });
+
   test('deleteSplitConfig sends a DELETE to the right path', () async {
     late Uri capturedUrl;
     late String capturedMethod;
