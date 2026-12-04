@@ -5,7 +5,7 @@ from datetime import datetime
 from app.analysis.analyzer import AnalysisResult
 from app.analysis.elevation import gain_and_loss, is_phone_gps_track, smooth_profile
 from app.analysis.geo_math import haversine_distance_meters, speed_mps_between
-from app.analysis.gpx_parser import SplitPlanData
+from app.analysis.gpx_parser import SplitPlanData, TargetMode
 from app.analysis.terrain import TerrainCorrection
 from app.analysis.track import Point, Track, drop_inaccurate_points
 
@@ -69,10 +69,14 @@ from app.analysis.track import Point, Track, drop_inaccurate_points
 # isn't a max HR), and seconds_by_bpm, [[bpm, seconds], ...] time-weighted
 # like the average, from which the web page works out time in each zone for
 # whatever max HR is set when it's viewed.
+# 17: per-split target modes (issue #226, sat:split_target_modes). A split
+# with a target gains target_mode ("exact", "no_faster" or "no_slower"; null
+# without a target), and its verdict is only off target in the direction the
+# mode cares about: a "no_faster" split is never "too_slow".
 # Bump this whenever the result shape or algorithm changes, then run
 # `simple-activity-tracker-server reanalyze --all` on each deployment so
 # stored analyses catch up — the web UI reads stored results as-is.
-ANALYSIS_VERSION = 16
+ANALYSIS_VERSION = 17
 
 # Green within ±1.3% of target speed (about ±4 s/km at 5:00/km), red outside
 # in either direction — one relative band for pace and speed targets alike
@@ -434,17 +438,21 @@ def _split_boundary_meters(split_type: str, split_value: int) -> float | None:
     return None
 
 
-def _verdict(avg_speed_mps: float, target_speed_mps: float | None) -> str | None:
+def _verdict(
+    avg_speed_mps: float, target_speed_mps: float | None, mode: TargetMode = "exact"
+) -> str | None:
     """ "on_target"/"too_fast"/"too_slow" against ±_SPLIT_TARGET_TOLERANCE of
     target_speed_mps, or None when there is no target — mirrors mobile's
     splitVerdict (domain/tracking/split_target.dart) with no grace period,
-    since a completed split's full-duration average is never "too early"."""
+    since a completed split's full-duration average is never "too early".
+    A bounded mode (issue #226) only judges one side: "no_faster" is never
+    too slow, "no_slower" never too fast."""
     if target_speed_mps is None:
         return None
     ratio = avg_speed_mps / target_speed_mps
-    if ratio > 1 + _SPLIT_TARGET_TOLERANCE:
+    if ratio > 1 + _SPLIT_TARGET_TOLERANCE and mode != "no_slower":
         return "too_fast"
-    if ratio < 1 - _SPLIT_TARGET_TOLERANCE:
+    if ratio < 1 - _SPLIT_TARGET_TOLERANCE and mode != "no_faster":
         return "too_slow"
     return "on_target"
 
@@ -462,6 +470,8 @@ class _SplitSizing:
     base_size: float
     rolling_target_mps: float | None
     custom_splits: tuple[tuple[float, float | None], ...] = ()
+    rolling_target_mode: TargetMode = "exact"
+    custom_target_modes: tuple[TargetMode, ...] = ()
 
     def size_of(self, index: int) -> float:
         """1-based split index."""
@@ -475,6 +485,16 @@ class _SplitSizing:
         if self.custom_splits:
             return None  # rolled on past a custom plan: no target (D5)
         return self.rolling_target_mps
+
+    def mode_of(self, index: int) -> TargetMode | None:
+        """The 1-based split's target mode, or None when it has no target."""
+        if self.target_of(index) is None:
+            return None
+        if self.custom_splits:
+            if index <= len(self.custom_target_modes):
+                return self.custom_target_modes[index - 1]
+            return "exact"
+        return self.rolling_target_mode
 
 
 def _compute_splits(
@@ -497,12 +517,16 @@ def _compute_splits(
     boundary_meters = _split_boundary_meters(split_type, split_value)
     custom_splits = tuple(split_plan.custom_splits) if split_plan else ()
     rolling_target = split_plan.rolling_target_mps if split_plan else None
+    rolling_mode: TargetMode = split_plan.rolling_target_mode if split_plan else "exact"
+    custom_modes = tuple(split_plan.custom_target_modes) if split_plan else ()
 
     if boundary_meters is not None:
         sizing = _SplitSizing(
             base_size=boundary_meters,
             rolling_target_mps=rolling_target,
             custom_splits=custom_splits,
+            rolling_target_mode=rolling_mode,
+            custom_target_modes=custom_modes,
         )
         splits = _compute_distance_splits(steps, first_point, sizing)
     else:
@@ -510,6 +534,8 @@ def _compute_splits(
             base_size=split_value * 60.0,
             rolling_target_mps=rolling_target,
             custom_splits=custom_splits,
+            rolling_target_mode=rolling_mode,
+            custom_target_modes=custom_modes,
         )
         splits = _compute_time_splits(
             steps,
@@ -561,6 +587,7 @@ def _compute_distance_splits(
             split_distance_m = next_boundary - builder.start_distance_m
             avg_speed = split_distance_m / duration_s if duration_s > 0 else 0.0
             target_speed_mps = sizing.target_of(builder.index)
+            target_mode = sizing.mode_of(builder.index)
             lat, lon = _interpolate_latlon(step, fraction)
             splits.append(
                 {
@@ -570,7 +597,8 @@ def _compute_distance_splits(
                     "elevation_delta_m": builder.elevation_delta_m,
                     "distance_m": split_distance_m,
                     "target_speed_mps": target_speed_mps,
-                    "verdict": _verdict(avg_speed, target_speed_mps),
+                    "target_mode": target_mode,
+                    "verdict": _verdict(avg_speed, target_speed_mps, target_mode or "exact"),
                     "avg_hr_bpm": builder.hr.value,
                     "boundary": {
                         "t_s": crossing_time_s,
@@ -613,6 +641,7 @@ def _compute_time_splits(
         split_distance_m = crossing_distance_m - builder.start_distance_m
         avg_speed = split_distance_m / duration_s if duration_s > 0 else 0.0
         target_speed_mps = sizing.target_of(builder.index)
+        target_mode = sizing.mode_of(builder.index)
         splits.append(
             {
                 "index": builder.index,
@@ -621,7 +650,8 @@ def _compute_time_splits(
                 "elevation_delta_m": builder.elevation_delta_m,
                 "distance_m": split_distance_m,
                 "target_speed_mps": target_speed_mps,
-                "verdict": _verdict(avg_speed, target_speed_mps),
+                "target_mode": target_mode,
+                "verdict": _verdict(avg_speed, target_speed_mps, target_mode or "exact"),
                 "avg_hr_bpm": builder.hr.value,
                 "boundary": {
                     "t_s": next_boundary,

@@ -17,12 +17,19 @@ Map<String, dynamic> buildUploadSummaryJson(
   required int serverApiLevel,
 }) {
   final json = summary.toJson();
+  final dropped = <String>[
+    if (serverApiLevel < ApiLevels.uploadExtendedStats) 'target_speed_mps',
+    if (serverApiLevel < ApiLevels.splitTargetModes) 'target_mode',
+  ];
   if (serverApiLevel < ApiLevels.uploadExtendedStats) {
     json.remove('max_speed_mps');
     json.remove('elevation_gain_meters');
+  }
+  if (dropped.isNotEmpty) {
     json['splits'] = [
       for (final split in json['splits'] as List<dynamic>)
-        Map<String, dynamic>.of(split as Map<String, dynamic>)..remove('target_speed_mps'),
+        Map<String, dynamic>.of(split as Map<String, dynamic>)
+          ..removeWhere((key, _) => dropped.contains(key)),
     ];
   }
   return json;

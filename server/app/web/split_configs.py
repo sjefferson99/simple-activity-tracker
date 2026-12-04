@@ -16,6 +16,7 @@ from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.analysis.gpx_parser import parse_target_mode
 from app.api.v1.split_configs import build_export, export_response, schedule_due_syncs
 from app.auth.rate_limit import account_action_rate_limiter
 from app.deps import db_session
@@ -48,6 +49,9 @@ _METERS_PER_MILE = 1609.344
 class _CustomRow:
     size: str
     target: str
+    # How the target is judged (issue #226): "exact", "no_faster" or
+    # "no_slower". A row in a repeat block applies it to every repetition.
+    mode: str = "exact"
     # Set by _number_entries for rendering: "#3" for a single split, "a",
     # "b", … inside a repeat block, and the row's flat position in the form.
     label: str = ""
@@ -122,12 +126,22 @@ def _entries_from_form(
     entry_kind: list[str] | None,
     entry_repeat: list[str] | None,
     entry_rows: list[str] | None,
+    modes: list[str] | None = None,
 ) -> list[_Entry]:
     """Rebuilds the editor's entries from the posted form. The rows arrive
     as one flat list (DOM order); entry_kind/entry_repeat/entry_rows say how
     many of them each entry takes. Anything inconsistent (or a form from
-    before issue #233) falls back to one single split per row."""
-    rows = [_CustomRow(size=s, target=t) for s, t in zip(sizes, targets, strict=False)]
+    before issue #233) falls back to one single split per row. A missing
+    target mode (a form from before issue #226) is "exact"."""
+    row_modes = modes or []
+    rows = [
+        _CustomRow(
+            size=s,
+            target=t,
+            mode=parse_target_mode(row_modes[i] if i < len(row_modes) else None),
+        )
+        for i, (s, t) in enumerate(zip(sizes, targets, strict=False))
+    ]
     kinds = entry_kind or []
     repeats = entry_repeat or []
     try:
@@ -155,28 +169,35 @@ def _entries_from_form(
 
 def _entries_from_plan(plan: dict[str, object]) -> list[_Entry]:
     """A saved plan's entries: its stored layout when it has one (issue
-    #233), else one single split per custom split."""
+    #233), else one single split per custom split. Target modes (issue
+    #226) are stored per expanded split; a repeat block's rows take theirs
+    from its first repetition."""
+    raw_modes = plan.get("custom_target_modes")
+    modes = raw_modes if isinstance(raw_modes, list) else []
 
-    def row(pair: object) -> _CustomRow:
+    def row(pair: object, position: int) -> _CustomRow:
         size, target = pair[0], pair[1]  # type: ignore[index]
         return _CustomRow(
             size=_display_size(plan, float(size)),
             target=_display_target(plan, float(target) if target is not None else None),
+            mode=parse_target_mode(modes[position] if position < len(modes) else None),
         )
 
     layout = plan.get("layout")
     if isinstance(layout, list) and layout:
         entries: list[_Entry] = []
+        position = 0
         for item in layout:
             if "repeat" in item:
-                entries.append(
-                    _Entry(rows=[row(p) for p in item["splits"]], repeat=str(item["repeat"]))
-                )
+                block_rows = [row(p, position + j) for j, p in enumerate(item["splits"])]
+                entries.append(_Entry(rows=block_rows, repeat=str(item["repeat"])))
+                position += len(block_rows) * int(item["repeat"])
             else:
-                entries.append(_Entry(rows=[row(item["split"])]))
+                entries.append(_Entry(rows=[row(item["split"], position)]))
+                position += 1
         return entries
     custom_splits: list[object] = plan.get("custom_splits") or []  # type: ignore[assignment]
-    return [_Entry(rows=[row(pair)]) for pair in custom_splits]
+    return [_Entry(rows=[row(pair, i)]) for i, pair in enumerate(custom_splits)]
 
 
 def _number_entries(entries: list[_Entry]) -> int:
@@ -466,6 +487,7 @@ def _default_form_context(user: object) -> dict[str, object]:
         "targets_as": "pace",
         "plan_kind": "rolling",
         "rolling_target": "",
+        "rolling_mode": "exact",
         "custom_entries": [_Entry(rows=[_CustomRow(size="", target="")])],
         "error": None,
         "name_conflict": None,
@@ -491,6 +513,7 @@ def _form_context_from_config(config: SplitConfig) -> dict[str, object]:
         "targets_as": plan.get("targets_as") or "pace",
         "plan_kind": "custom" if is_custom else "rolling",
         "rolling_target": rolling_target,
+        "rolling_mode": parse_target_mode(plan.get("rolling_target_mode")),
         "custom_entries": entries,
         "error": None,
         "name_conflict": None,
@@ -693,8 +716,10 @@ def add_custom_row(
     targets_as: Annotated[str, Form()] = "pace",
     plan_kind: Annotated[str, Form()] = "custom",
     rolling_target: Annotated[str, Form()] = "",
+    rolling_mode: Annotated[str, Form()] = "exact",
     split_size: Annotated[list[str] | None, Form()] = None,
     split_target: Annotated[list[str] | None, Form()] = None,
+    split_mode: Annotated[list[str] | None, Form()] = None,
     entry_kind: Annotated[list[str] | None, Form()] = None,
     entry_repeat: Annotated[list[str] | None, Form()] = None,
     entry_rows: Annotated[list[str] | None, Form()] = None,
@@ -724,7 +749,7 @@ def add_custom_row(
     plan over it."""
     chosen_folder, new_folder_mode = _folder_from_form(folder_choice, folder_new, folder)
     entries = _entries_from_form(
-        split_size or [], split_target or [], entry_kind, entry_repeat, entry_rows
+        split_size or [], split_target or [], entry_kind, entry_repeat, entry_rows, split_mode
     )
     if remove_row is not None:
         position = 0
@@ -792,6 +817,7 @@ def add_custom_row(
         "targets_as": targets_as,
         "plan_kind": plan_kind,
         "rolling_target": rolling_target,
+        "rolling_mode": parse_target_mode(rolling_mode),
         "custom_entries": entries,
         "error": None,
         "name_conflict": None,
@@ -813,8 +839,10 @@ def split_config_preview(
     targets_as: Annotated[str, Form()] = "pace",
     plan_kind: Annotated[str, Form()] = "rolling",
     rolling_target: Annotated[str, Form()] = "",
+    rolling_mode: Annotated[str, Form()] = "exact",
     split_size: Annotated[list[str] | None, Form()] = None,
     split_target: Annotated[list[str] | None, Form()] = None,
+    split_mode: Annotated[list[str] | None, Form()] = None,
     entry_kind: Annotated[list[str] | None, Form()] = None,
     entry_repeat: Annotated[list[str] | None, Form()] = None,
     entry_rows: Annotated[list[str] | None, Form()] = None,
@@ -829,7 +857,7 @@ def split_config_preview(
         plan_kind=plan_kind,
         rolling_target_raw=rolling_target,
         entries=_entries_from_form(
-            split_size or [], split_target or [], entry_kind, entry_repeat, entry_rows
+            split_size or [], split_target or [], entry_kind, entry_repeat, entry_rows, split_mode
         ),
     )
     return templates.TemplateResponse(
@@ -845,6 +873,7 @@ def _build_plan_json(
     plan_kind: str,
     rolling_target_raw: str,
     entries: list[_Entry],
+    rolling_mode: str = "exact",
 ) -> dict[str, object]:
     try:
         split_value = int(split_value_raw)
@@ -878,13 +907,16 @@ def _build_plan_json(
             "custom_rows", f"A plan can have at most {_MAX_SPLITS} splits after repeats"
         )
         custom_splits: list[list[float | None]] = []
+        custom_modes: list[str] = []
         layout: list[dict[str, object]] = []
         index = 0
         for e, entry in enumerate(entries):
             parsed = []
+            parsed_modes = []
             for r in entry.rows:
                 if r.size.strip():
                     parsed.append(parse_row(r, index))
+                    parsed_modes.append(parse_target_mode(r.mode))
                 index += 1
             if not parsed:
                 continue
@@ -892,6 +924,7 @@ def _build_plan_json(
                 for pair in parsed:
                     layout.append({"split": pair})
                     custom_splits.append(pair)
+                custom_modes.extend(parsed_modes)
                 continue
             count = _parse_repeat(entry.repeat)
             if count is None:
@@ -904,6 +937,7 @@ def _build_plan_json(
                 raise too_many
             layout.append({"repeat": count, "splits": parsed})
             custom_splits.extend(parsed * count)
+            custom_modes.extend(parsed_modes * count)
         if not custom_splits:
             raise SplitConfigFormError("custom_rows", "Add at least one custom split")
         if len(custom_splits) > _MAX_SPLITS:
@@ -914,6 +948,7 @@ def _build_plan_json(
             "rolling_target_mps": None,
             "custom_splits": custom_splits,
             "targets_as": targets_as,
+            "custom_target_modes": custom_modes,
         }
         if any("repeat" in item for item in layout):
             plan["layout"] = layout
@@ -933,6 +968,7 @@ def _build_plan_json(
         "rolling_target_mps": rolling_target_mps,
         "custom_splits": [],
         "targets_as": targets_as,
+        "rolling_target_mode": parse_target_mode(rolling_mode),
     }
 
 
@@ -951,8 +987,10 @@ def create_or_update_split_config(
     targets_as: Annotated[str, Form()] = "pace",
     plan_kind: Annotated[str, Form()] = "rolling",
     rolling_target: Annotated[str, Form()] = "",
+    rolling_mode: Annotated[str, Form()] = "exact",
     split_size: Annotated[list[str] | None, Form()] = None,
     split_target: Annotated[list[str] | None, Form()] = None,
+    split_mode: Annotated[list[str] | None, Form()] = None,
     entry_kind: Annotated[list[str] | None, Form()] = None,
     entry_repeat: Annotated[list[str] | None, Form()] = None,
     entry_rows: Annotated[list[str] | None, Form()] = None,
@@ -962,7 +1000,7 @@ def create_or_update_split_config(
 
     def form_entries() -> list[_Entry]:
         return _entries_from_form(
-            split_size or [], split_target or [], entry_kind, entry_repeat, entry_rows
+            split_size or [], split_target or [], entry_kind, entry_repeat, entry_rows, split_mode
         )
 
     def _rerender(
@@ -978,6 +1016,7 @@ def create_or_update_split_config(
             "targets_as": targets_as,
             "plan_kind": plan_kind,
             "rolling_target": rolling_target,
+            "rolling_mode": parse_target_mode(rolling_mode),
             "custom_entries": entries,
             "error": error,
             "name_conflict": name_conflict,
@@ -1013,6 +1052,7 @@ def create_or_update_split_config(
             plan_kind=plan_kind,
             rolling_target_raw=rolling_target,
             entries=form_entries(),
+            rolling_mode=rolling_mode,
         )
     except SplitConfigFormError as exc:
         return _rerender(str(exc))

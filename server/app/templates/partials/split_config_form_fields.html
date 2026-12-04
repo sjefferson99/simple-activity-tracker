@@ -6,6 +6,15 @@
   every round trip so re-rendering never loses what the user typed — same
   pattern as partials/activity_search_form.html's hidden filter fields.
 #}
+{# How a target is judged (issue #226): exact either way, or a one-sided
+   bound — e.g. an easy run's "no faster than". #}
+{% macro target_mode_select(name, value, label, id=None) %}
+<select name="{{ name }}" {% if id %}id="{{ id }}"{% endif %} aria-label="{{ label }}" class="target-mode">
+  <option value="exact" {% if value == "exact" %}selected{% endif %}>Exactly</option>
+  <option value="no_faster" {% if value == "no_faster" %}selected{% endif %}>No faster than</option>
+  <option value="no_slower" {% if value == "no_slower" %}selected{% endif %}>No slower than</option>
+</select>
+{% endmacro %}
 {% if error %}<div class="error-banner">{{ error }}</div>{% endif %}
 <form id="split-config-form"
       hx-post="/split-configs"
@@ -98,8 +107,11 @@
       Target {{ "pace (mm:ss per %s)" % ("mi" if split_type == "distance_mi" else "km") if targets_as == "pace" else "speed (km/h)" }}
       <span class="muted">(optional)</span>
     </label>
-    <input type="text" id="rolling_target" name="rolling_target" value="{{ rolling_target }}"
-           placeholder="{{ '5:00' if targets_as == 'pace' else '12.0' }}">
+    <div class="toolbar">
+      {{ target_mode_select("rolling_mode", rolling_mode or "exact", "Rolling target mode", "rolling_mode") }}
+      <input type="text" id="rolling_target" name="rolling_target" value="{{ rolling_target }}"
+             placeholder="{{ '5:00' if targets_as == 'pace' else '12.0' }}">
+    </div>
   </div>
   {% else %}
   <fieldset>
@@ -143,6 +155,7 @@
         <span class="muted">{{ row.label }}</span>
         <input type="text" name="split_size" value="{{ row.size }}"
                placeholder="{{ '1:30' if split_type == 'time_min' else '1.0' }}" aria-label="Repeat {{ entry_index + 1 }} split {{ row.label }} size">
+        {{ target_mode_select("split_mode", row.mode, "Repeat %d split %s target mode" % (entry_index + 1, row.label)) }}
         <input type="text" name="split_target" value="{{ row.target }}"
                placeholder="{{ '5:00' if targets_as == 'pace' else '12.0' }}" aria-label="Repeat {{ entry_index + 1 }} split {{ row.label }} target">
         {% if entry.rows | length > 1 %}
@@ -166,6 +179,7 @@
       <span class="muted">{{ row.label }}</span>
       <input type="text" name="split_size" value="{{ row.size }}"
              placeholder="{{ '1:30' if split_type == 'time_min' else '1.0' }}" aria-label="Split {{ row.label }} size">
+      {{ target_mode_select("split_mode", row.mode, "Split %s target mode" % row.label) }}
       <input type="text" name="split_target" value="{{ row.target }}"
              placeholder="{{ '5:00' if targets_as == 'pace' else '12.0' }}" aria-label="Split {{ row.label }} target">
       <button type="submit" name="remove_row" value="{{ row.index }}" formnovalidate

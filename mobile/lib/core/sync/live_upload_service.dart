@@ -355,6 +355,7 @@ class LiveUploadService {
             activityMode: run.activityMode,
             startedAt: run.startedAt,
             splitPlan: run.splitPlan,
+            serverApiLevel: level,
           ),
         );
         run.sessionCreated = true;

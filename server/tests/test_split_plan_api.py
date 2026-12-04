@@ -55,6 +55,8 @@ def test_upload_with_custom_split_plan_stores_and_returns_it(app_client, auth_he
         "rolling_target_mps": None,
         "custom_splits": [[100.0, 4.0], [200.0, 10.0]],
         "targets_as": "speed",
+        "rolling_target_mode": "exact",
+        "custom_target_modes": [],
     }
 
     splits = body["analysis"]["result"]["splits"]
@@ -88,6 +90,8 @@ def test_upload_with_rolling_target_stores_and_returns_it(app_client, auth_heade
         "rolling_target_mps": 4.0,
         "custom_splits": [],
         "targets_as": "pace",
+        "rolling_target_mode": "exact",
+        "custom_target_modes": [],
     }
     splits = body["analysis"]["result"]["splits"]
     assert splits

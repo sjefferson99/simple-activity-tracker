@@ -71,8 +71,8 @@
       {% if has_targets %}
       <td>
         {% if split.target_speed_mps %}
-          {{ split.target_speed_mps | split_target(split_targets_as) }}
-          {% set delta = split.avg_speed_mps | speed_delta(split.target_speed_mps, split_targets_as) %}
+          {{ split.target_speed_mps | split_target(split_targets_as, split.get("target_mode")) }}
+          {% set delta = split.avg_speed_mps | speed_delta(split.target_speed_mps, split_targets_as, split.get("target_mode")) %}
           {% if delta %}<br><span class="{{ verdict_class }}">{{ delta }}</span>{% endif %}
         {% else %}—{% endif %}
       </td>

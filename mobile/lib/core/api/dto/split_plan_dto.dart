@@ -1,3 +1,5 @@
+import '../../../domain/tracking/split_target.dart';
+
 /// Mirrors the server's SplitPlanOut schema (issue #100) — the split plan an
 /// activity was uploaded with. Null on [RunDto.splitPlan] for an activity
 /// with no plan at all (an old upload, or a plain rolling preference with no
@@ -11,10 +13,18 @@ class SplitPlanDto {
   final List<(double, double?)> customSplits;
   final String targetsAs;
 
+  /// How the targets were judged (issue #226): absent from servers before
+  /// API level 7, which means exact. [customTargetModes] is empty when every
+  /// custom target was exact.
+  final SplitTargetMode rollingTargetMode;
+  final List<SplitTargetMode> customTargetModes;
+
   const SplitPlanDto({
     required this.rollingTargetMps,
     required this.customSplits,
     required this.targetsAs,
+    this.rollingTargetMode = SplitTargetMode.exact,
+    this.customTargetModes = const [],
   });
 
   factory SplitPlanDto.fromJson(Map<String, dynamic> json) => SplitPlanDto(
@@ -28,5 +38,12 @@ class SplitPlanDto {
         )
         .toList(),
     targetsAs: json['targets_as'] as String,
+    rollingTargetMode: SplitTargetMode.fromWire(json['rolling_target_mode']),
+    customTargetModes: switch (json['custom_target_modes']) {
+      final List<dynamic> modes => [
+        for (final m in modes) SplitTargetMode.fromWire(m),
+      ],
+      _ => const [],
+    },
   );
 }

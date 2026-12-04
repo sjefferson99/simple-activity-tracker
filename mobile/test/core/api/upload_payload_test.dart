@@ -6,6 +6,7 @@ import 'package:simple_activity_tracker/core/api/upload_payload.dart';
 import 'package:simple_activity_tracker/core/version/api_compat.dart';
 import 'package:simple_activity_tracker/domain/models/run_summary.dart';
 import 'package:simple_activity_tracker/domain/tracking/activity_mode.dart';
+import 'package:simple_activity_tracker/domain/tracking/split_target.dart';
 
 /// Rewrite the golden files instead of comparing against them:
 /// `flutter test --dart-define=UPDATE_CONTRACT=true test/core/api/upload_payload_test.dart`
@@ -49,6 +50,7 @@ final _summary = RunSummary(
       avgSpeedMps: 3.33,
       distanceMeters: 1000,
       targetSpeedMps: 3.4,
+      targetMode: SplitTargetMode.noFaster,
     ),
   ],
   sourcePlatform: 'android',
