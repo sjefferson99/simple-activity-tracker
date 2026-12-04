@@ -11,6 +11,7 @@ from pydantic import (
     model_validator,
 )
 
+from app.analysis.gpx_parser import TargetMode
 from app.analysis.hr_zones import MAX_HR_MAX_BPM, MAX_HR_MIN_BPM
 from app.validation import (
     EMAIL_MAX_LENGTH,
@@ -51,6 +52,9 @@ class SplitSummary(BaseModel):
     # the split had no target (no split-targets feature in use, or a custom
     # plan's rolled-on split beyond the last planned one).
     target_speed_mps: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    # Optional (API level 7, issue #226): how the target was judged. Null
+    # when the split had no target, or from an app older than #226.
+    target_mode: TargetMode | None = None
 
 
 class ActivitySource(BaseModel):
@@ -211,6 +215,10 @@ class SplitPlanOut(BaseModel):
     # split_type; target is null for an untargeted custom split.
     custom_splits: list[tuple[float, float | None]]
     targets_as: Literal["pace", "speed"]
+    # Issue #226 (API level 7): how rolling_target_mps is judged, and one
+    # mode per custom split (empty when every target is "exact").
+    rolling_target_mode: TargetMode = "exact"
+    custom_target_modes: list[TargetMode] = Field(default_factory=list)
 
 
 class SplitLayoutSplit(BaseModel):
@@ -253,6 +261,13 @@ class SplitPlanIn(BaseModel):
         default_factory=list, max_length=SPLIT_CONFIG_MAX_CUSTOM_SPLITS
     )
     targets_as: Literal["pace", "speed"] = "pace"
+    # Issue #226 (API level 7): how the targets are judged. One mode per
+    # custom split when given (null = every target "exact"). Modes aren't
+    # part of `layout`, which carries sizes and targets only.
+    rolling_target_mode: TargetMode = "exact"
+    custom_target_modes: list[TargetMode] | None = Field(
+        default=None, max_length=SPLIT_CONFIG_MAX_CUSTOM_SPLITS
+    )
     # How an editor groups custom_splits into repeat blocks (issue #233).
     # custom_splits stays the expanded list that runs, so older apps and the
     # analyzer never need this; when given it must expand to exactly
@@ -287,6 +302,17 @@ class SplitPlanIn(BaseModel):
         return self
 
     @model_validator(mode="after")
+    def _validate_target_modes(self) -> "SplitPlanIn":
+        modes = self.custom_target_modes
+        if modes is not None and len(modes) != len(self.custom_splits):
+            raise ValueError("custom_target_modes must have one entry per custom split")
+        # Nothing but "exact" says nothing the plan didn't already; dropping
+        # it keeps such a plan stored exactly as before #226.
+        if modes is not None and all(m == "exact" for m in modes):
+            self.custom_target_modes = None
+        return self
+
+    @model_validator(mode="after")
     def _validate_layout(self) -> "SplitPlanIn":
         if self.layout is None:
             return self
@@ -317,6 +343,11 @@ def split_plan_in_to_json(plan: SplitPlanIn) -> dict[str, object]:
         "custom_splits": [[size, target] for size, target in plan.custom_splits],
         "targets_as": plan.targets_as,
     }
+    # Target modes (issue #226) only when some target isn't "exact".
+    if plan.rolling_target_mode != "exact" and plan.rolling_target_mps is not None:
+        stored["rolling_target_mode"] = plan.rolling_target_mode
+    if plan.custom_target_modes is not None:
+        stored["custom_target_modes"] = list(plan.custom_target_modes)
     if plan.layout is not None:
         stored["layout"] = [
             {"repeat": e.repeat, "splits": [[size, target] for size, target in e.splits]}

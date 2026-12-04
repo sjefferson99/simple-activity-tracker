@@ -113,7 +113,8 @@ class _SplitsSummaryRow extends ConsumerWidget {
         ? 'Splits: custom, ${plan.customSplits.length} splits'
         : plan.rollingTargetSpeedMps != null
         ? 'Splits: every ${_rollingSizeLabel(plan)} '
-              '@ ${formatTargetForEditing(plan.rollingTargetSpeedMps!, unit)} ${unit.suffix}'
+              '@ ${targetBoundSymbol(plan.rollingTargetMode, unit)}'
+              '${formatTargetForEditing(plan.rollingTargetSpeedMps!, unit)} ${unit.suffix}'
         : 'Splits: every ${_rollingSizeLabel(plan)}';
 
     return InkWell(
@@ -716,6 +717,7 @@ class SplitRow extends StatelessWidget {
             avgSpeedMps: split.avgSpeedMps,
             targetSpeedMps: target,
             elapsedInSplit: split.duration,
+            mode: split.targetMode,
           );
     final paceColor = switch (verdict) {
       SplitVerdict.onTarget => Colors.green.shade700,
@@ -754,7 +756,12 @@ class SplitRow extends StatelessWidget {
               ),
               if (target != null)
                 Text(
-                  formatSpeedDelta(split.avgSpeedMps, target, speedUnit),
+                  formatTargetDelta(
+                    split.avgSpeedMps,
+                    target,
+                    speedUnit,
+                    split.targetMode,
+                  ),
                   style: TextStyle(
                     fontSize: unit * 2.2,
                     color: paceColor,

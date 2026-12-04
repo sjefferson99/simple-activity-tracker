@@ -39,18 +39,21 @@ double liveVerdictExitMargin(double progress) {
 }
 
 /// [splitVerdict] with hysteresis against [previous], the verdict this same
-/// split had on the last tick.
+/// split had on the last tick. A bounded [mode] (issue #226) only ever goes
+/// off target on its judged side, so the exit margin only applies there.
 SplitVerdict? liveSplitVerdict({
   required double? avgSpeedMps,
   required double? targetSpeedMps,
   required Duration elapsedInSplit,
   required double progress,
   required SplitVerdict? previous,
+  SplitTargetMode mode = SplitTargetMode.exact,
 }) {
   final plain = splitVerdict(
     avgSpeedMps: avgSpeedMps,
     targetSpeedMps: targetSpeedMps,
     elapsedInSplit: elapsedInSplit,
+    mode: mode,
   );
   if (plain == null || plain == SplitVerdict.onTarget) return plain;
   if (previous != SplitVerdict.onTarget) return plain;
@@ -102,6 +105,7 @@ class LiveSplitVerdictTracker {
       elapsedInSplit: metrics.currentSplitElapsed,
       progress: currentSplitProgress(metrics),
       previous: _verdict,
+      mode: metrics.currentSplit.targetMode,
     );
     return _verdict;
   }

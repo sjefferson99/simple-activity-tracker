@@ -181,6 +181,17 @@ String formatSpeedOrPace(double? mps, SpeedUnit unit) {
 
 String _paceSuffix(SpeedUnit unit) => unit == SpeedUnit.minMi ? 'mi' : 'km';
 
+/// Whether a split's speed [ratio] (average ÷ target) counts as on target:
+/// within the band, or past it on a side that isn't judged. The tolerance
+/// mirrors splitTargetTolerance, duplicated to keep units.dart free of
+/// domain/tracking (see [formatSpeedDelta]).
+bool _withinTarget(double ratio, bool judgeFast, bool judgeSlow) {
+  const tolerance = 0.013;
+  if (judgeFast && ratio > 1 + tolerance) return false;
+  if (judgeSlow && ratio < 1 - tolerance) return false;
+  return true;
+}
+
 /// Formats how far off target [avgMps] is from [targetMps], as the
 /// correction the runner should make (issue #99 D7) — the arrow always
 /// points the direction to move the *value being displayed*, not "up" for
@@ -193,11 +204,19 @@ String _paceSuffix(SpeedUnit unit) => unit == SpeedUnit.minMi ? 'mi' : 'km';
 /// on/off-target boolean itself — see `splitVerdict` in
 /// `domain/tracking/split_target.dart`, which this deliberately does not
 /// depend on (units.dart has no dependents in `domain/`, only the reverse).
-String formatSpeedDelta(double avgMps, double targetMps, SpeedUnit unit) {
-  const tolerance = 0.013; // mirrors splitTargetTolerance; duplicated to keep
-  // units.dart dependency-free of domain/tracking — see doc above.
+///
+/// A bounded target (issue #226) only judges one side: [judgeFast] false
+/// (no slower than) or [judgeSlow] false (no faster than) makes everything
+/// on the other side "on target", matching that mode's verdict.
+String formatSpeedDelta(
+  double avgMps,
+  double targetMps,
+  SpeedUnit unit, {
+  bool judgeFast = true,
+  bool judgeSlow = true,
+}) {
   final ratio = avgMps / targetMps;
-  if (ratio >= 1 - tolerance && ratio <= 1 + tolerance) return 'on target';
+  if (_withinTarget(ratio, judgeFast, judgeSlow)) return 'on target';
 
   final tooFast = ratio > 1;
   if (unit.isPace) {
@@ -388,11 +407,17 @@ String? speakSpeedOrPace(double? mps, SpeedUnit unit) {
 /// e.g. "2 minutes 10 seconds per kilometre too slow" or "1 point 5 miles
 /// per hour too fast", or "back on target" within tolerance. Mirrors
 /// [formatSpeedDelta]'s direction/tolerance logic exactly, phrased for
-/// speech instead of a compact tile string.
-String speakSpeedDelta(double avgMps, double targetMps, SpeedUnit unit) {
-  const tolerance = 0.013; // mirrors splitTargetTolerance — see formatSpeedDelta.
+/// speech instead of a compact tile string, including [judgeFast] and
+/// [judgeSlow] for a bounded target (issue #226).
+String speakSpeedDelta(
+  double avgMps,
+  double targetMps,
+  SpeedUnit unit, {
+  bool judgeFast = true,
+  bool judgeSlow = true,
+}) {
   final ratio = avgMps / targetMps;
-  if (ratio >= 1 - tolerance && ratio <= 1 + tolerance) return 'back on target';
+  if (_withinTarget(ratio, judgeFast, judgeSlow)) return 'back on target';
 
   final tooFast = ratio > 1;
   final direction = tooFast ? 'too fast' : 'too slow';

@@ -61,6 +61,7 @@ in, but it always knows whether it changed the API.
 | 4 | from #143 | Split library ([SPLIT-LIBRARY-PLAN.md](SPLIT-LIBRARY-PLAN.md)): split configs gain optional `uid`, `folder`, `folder_name`, `read_only` and `source`, and create/patch take an optional `folder`. `GET /split-configs` also lists read-only templates from the user's split repos (enabled folders only), which PATCH/DELETE refuse with 403. New: `GET /split-configs/export`, `POST /split-configs/import`, and `/split-sources` (list, add, edit, remove, sync, folder on/off). Upload payload unchanged |
 | 5 | from #244 | `POST /activities/import/strava` takes an optional `update_existing` form field: activities already imported from the export get their GPX replaced and are reanalysed when the new file adds data (heart rate). Import results gain an `updated` count, and each item an optional `updated` flag (an updated activity keeps status `imported`, so no new enum value). Heart rate itself is read from the uploaded GPX (`gpxtpx:hr`), so the upload payload is unchanged |
 | 6 | from #245 | `GET/PATCH /me/settings`: the user's max heart rate (`max_hr_bpm`, null = use the highest recorded) and, read-only, `observed_max_hr_bpm`, the highest held over the past year. PATCH changes only the fields present. The app syncs its max HR setting through it; older servers keep it on the phone. Upload payload unchanged |
+| 7 | from #226 | Split target modes: each target is judged `exact`, `no_faster` or `no_slower`. Split plans (saved configs, live sessions) take optional `rolling_target_mode` and `custom_target_modes` (one per custom split; not part of `layout`), an activity's `split_plan` returns them, and uploaded splits take an optional `target_mode`. Analysed splits gain `target_mode`. The GPX carries the modes as the new `sat:split_target_modes` extension |
 
 Add a row here whenever `API_LEVEL` goes up.
 
@@ -163,8 +164,9 @@ mistake.
 5. **GPX `sat:` extensions are a contract too.** Never change an existing
    extension's value format (`split_plan`'s `size@target;…`, `split_value` as a
    whole number, the `split_type` names, `clock_spans`' `start/end;…` in ISO 8601
-   UTC with an empty last end for a span still open). Older servers parse them as they
-   are. New meaning gets a new extension name, which older servers ignore
+   UTC with an empty last end for a span still open, `split_target_modes`' one mode
+   name per `split_plan` entry, or one for the rolling target, joined by `;`). Older
+   servers parse them as they are. New meaning gets a new extension name, which older servers ignore
    (they have always ignored unknown extensions; verified against the v1.0.0
    parser).
 6. If something truly has to break, bump `MIN_APP_API_LEVEL`, and say so in the

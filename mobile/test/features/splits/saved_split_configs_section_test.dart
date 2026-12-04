@@ -13,6 +13,7 @@ import 'package:simple_activity_tracker/core/tracking/split_plan_controller.dart
 import 'package:simple_activity_tracker/core/version/api_compat.dart';
 import 'package:simple_activity_tracker/domain/tracking/split_plan.dart';
 import 'package:simple_activity_tracker/domain/tracking/split_preference.dart';
+import 'package:simple_activity_tracker/domain/tracking/split_target.dart';
 import 'package:simple_activity_tracker/features/splits/splits_screen.dart';
 
 import '../../fakes/fake_api_client.dart';
@@ -303,6 +304,70 @@ void main() {
       await loadThenSave(tester);
 
       expect(fake.saveSplitConfigCalls.single.sendsLayout, isFalse);
+    });
+  });
+
+  group('target modes (issue #226)', () {
+    const easy = SplitPlan(
+      base: SplitPreference.defaultPreference,
+      rollingTargetSpeedMps: 2.5,
+      rollingTargetMode: SplitTargetMode.noFaster,
+    );
+
+    Future<FakeApiClient> pumpThenSave(
+      WidgetTester tester, {
+      int? serverApiLevel,
+    }) async {
+      final fake = FakeApiClient();
+      if (serverApiLevel != null) {
+        fake.getServerInfoHandler = ({required baseUrl, required token}) async =>
+            ServerInfoDto(
+              version: '1.3.0',
+              apiLevel: serverApiLevel,
+              minAppApiLevel: 0,
+            );
+      }
+      await _pumpSignedIn(tester, fake);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(SplitsScreen)),
+      );
+      await container.read(splitPlanControllerProvider.notifier).select(easy);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save as…'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.widgetWithText(TextField, 'Name'),
+        ),
+        'Easy',
+      );
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      return fake;
+    }
+
+    testWidgets('Save as… keeps a one-sided target on a current server', (
+      tester,
+    ) async {
+      final fake = await pumpThenSave(tester);
+
+      final plan =
+          fake.saveSplitConfigCalls.single.toJson()['plan']
+              as Map<String, dynamic>;
+      expect(plan['rolling_target_mode'], 'no_faster');
+    });
+
+    testWidgets('an older server gets no target mode', (tester) async {
+      final fake = await pumpThenSave(
+        tester,
+        serverApiLevel: ApiLevels.userSettings,
+      );
+
+      final plan =
+          fake.saveSplitConfigCalls.single.toJson()['plan']
+              as Map<String, dynamic>;
+      expect(plan, isNot(contains('rolling_target_mode')));
     });
   });
 

@@ -85,14 +85,29 @@ def format_pace(speed_mps: float | None) -> str:
     return f"{minutes}:{secs:02d} /km"
 
 
-def format_split_target(target_speed_mps: float | None, targets_as: str | None) -> str:
+def target_bound_symbol(mode: str | None, targets_as: str | None) -> str:
+    """ "≤ "/"≥ " before a bounded target (issue #226), as the number shown
+    reads: "no faster than" caps a speed (≤ 10.0 km/h) but floors a pace
+    (≥ 6:00 /km), and "no slower than" the reverse. "" for an exact target.
+    Mirrors mobile's targetBoundSymbol (domain/tracking/split_target.dart)."""
+    if mode not in ("no_faster", "no_slower"):
+        return ""
+    caps_number = (mode == "no_faster") == (targets_as == "speed")
+    return "≤ " if caps_number else "≥ "
+
+
+def format_split_target(
+    target_speed_mps: float | None, targets_as: str | None, mode: str | None = None
+) -> str:
     """A split's target, in whichever unit the phone's Splits screen was set
     to (issue #100) — "speed" as km/h (format_kmh), anything else (including
     None, an older activity with no explicit preference) as pace, mirroring
-    mobile's own pace-first default (docs/SPLIT-TARGETS-PLAN.md D4)."""
+    mobile's own pace-first default (docs/SPLIT-TARGETS-PLAN.md D4). A
+    bounded target (issue #226) is prefixed with ≤/≥ (target_bound_symbol)."""
     if target_speed_mps is None:
         return "—"
-    return format_kmh(target_speed_mps) if targets_as == "speed" else format_pace(target_speed_mps)
+    value = format_kmh(target_speed_mps) if targets_as == "speed" else format_pace(target_speed_mps)
+    return target_bound_symbol(mode, targets_as) + value
 
 
 # Mirrors splitVerdict's tolerance (app/analysis/v1.py's
@@ -136,25 +151,33 @@ def format_split_plan_summary(plan: dict[str, object]) -> str:
         else float(str(rolling_target_mps_raw))
     )
     target_str = format_split_target(
-        float(rolling_target_mps), str(targets_as) if targets_as else None
+        float(rolling_target_mps),
+        str(targets_as) if targets_as else None,
+        str(plan.get("rolling_target_mode") or "exact"),
     )
     return f"{base} @ {target_str}"
 
 
 def format_speed_delta(
-    avg_speed_mps: float | None, target_speed_mps: float | None, targets_as: str | None
+    avg_speed_mps: float | None,
+    target_speed_mps: float | None,
+    targets_as: str | None,
+    mode: str | None = None,
 ) -> str:
     """The correction the runner must make to hit target_speed_mps, mirroring
     mobile's formatSpeedDelta (mobile/lib/core/units/units.dart) and issue
     #99 D7: the arrow points the way to go, not the way they were off — too
     fast means slow down (▼), too slow means speed up (▲). Empty string when
-    there's nothing to show (no target, or no avg yet)."""
+    there's nothing to show (no target, or no avg yet). A bounded target
+    (issue #226) is "on target" anywhere on its allowed side, the same as
+    the analyzer's verdict."""
     if target_speed_mps is None or avg_speed_mps is None or avg_speed_mps <= 0:
         return ""
     ratio = avg_speed_mps / target_speed_mps
-    if 1 - _SPEED_DELTA_TOLERANCE <= ratio <= 1 + _SPEED_DELTA_TOLERANCE:
+    too_fast = ratio > 1 + _SPEED_DELTA_TOLERANCE and mode != "no_slower"
+    too_slow = ratio < 1 - _SPEED_DELTA_TOLERANCE and mode != "no_faster"
+    if not too_fast and not too_slow:
         return "on target"
-    too_fast = ratio > 1
     if targets_as == "speed":
         delta_kmh = abs(avg_speed_mps - target_speed_mps) * 3.6
         arrow = "▼" if too_fast else "▲"

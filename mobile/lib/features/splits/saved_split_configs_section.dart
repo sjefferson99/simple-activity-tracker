@@ -411,12 +411,14 @@ class _SaveAsButtonState extends ConsumerState<_SaveAsButton> {
         name: name,
         plan: plan,
         overwrite: overwrite,
-        // A folder only ever comes from a dialog that knew the server has
-        // the library, so that level stands in for asking again.
-        serverApiLevel: folder != null
-            ? ApiLevels.splitLibrary
-            : plan.hasRepeatBlocks
+        // Repeat groups and target modes (issue #226) are only kept by a
+        // newer server, so ask it. Otherwise a folder only ever comes from
+        // a dialog that knew the server has the library, so that level
+        // stands in for asking again.
+        serverApiLevel: plan.hasRepeatBlocks || plan.hasBoundTargets
             ? await _serverApiLevel(api, baseUrl, token)
+            : folder != null
+            ? ApiLevels.splitLibrary
             : kLegacyServerApiLevel,
         folder: folder,
       );

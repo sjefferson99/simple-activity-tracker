@@ -25,6 +25,7 @@
     "duration_seconds": "number",
     "avg_speed_mps": "number|null",
     "target_speed_mps": "number|null|optional",
-    "verdict": "string|null|optional"
+    "verdict": "string|null|optional",
+    "target_mode": "string|null|optional"
   }
 }

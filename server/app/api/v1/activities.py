@@ -34,7 +34,13 @@ from app.activity_import_strava import (
     parse_activities_csv,
     read_strava_export_archive,
 )
-from app.analysis.gpx_parser import GpxParseError, SplitPlanData, parse_gpx, parse_split_plan
+from app.analysis.gpx_parser import (
+    GpxParseError,
+    SplitPlanData,
+    parse_gpx,
+    parse_split_plan,
+    parse_target_mode,
+)
 from app.analysis.track import Track
 from app.analysis.track_sampling import DEFAULT_MAX_POINTS, sample_track
 from app.analysis.v1 import (
@@ -100,6 +106,10 @@ def _split_plan_out(activity: Activity) -> SplitPlanOut | None:
         rolling_target_mps=activity.split_plan.get("rolling_target_mps"),
         custom_splits=[tuple(entry) for entry in activity.split_plan.get("custom_splits", [])],
         targets_as=activity.split_plan.get("targets_as", "pace"),
+        rolling_target_mode=parse_target_mode(activity.split_plan.get("rolling_target_mode")),
+        custom_target_modes=[
+            parse_target_mode(m) for m in activity.split_plan.get("custom_target_modes") or []
+        ],
     )
 
 
@@ -126,12 +136,19 @@ def _activity_out(activity: Activity, analysis: ActivityAnalysis | None) -> Acti
 
 def _split_plan_to_json(plan: SplitPlanData) -> dict[str, object]:
     """Serializes SplitPlanData for Activity.split_plan — see the column's
-    own docstring (app/models/activity.py) for the shape."""
-    return {
+    own docstring (app/models/activity.py) for the shape. Target modes
+    (issue #226) are only stored when some target isn't "exact", so a plan
+    without them is stored exactly as before."""
+    stored: dict[str, object] = {
         "rolling_target_mps": plan.rolling_target_mps,
         "custom_splits": [[size, target] for size, target in plan.custom_splits],
         "targets_as": plan.targets_as,
     }
+    if plan.rolling_target_mode != "exact":
+        stored["rolling_target_mode"] = plan.rolling_target_mode
+    if any(m != "exact" for m in plan.custom_target_modes):
+        stored["custom_target_modes"] = list(plan.custom_target_modes)
+    return stored
 
 
 def _analysis_out(analysis: ActivityAnalysis | None) -> AnalysisOut:

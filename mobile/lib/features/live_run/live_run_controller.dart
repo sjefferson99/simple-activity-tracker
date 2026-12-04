@@ -551,6 +551,7 @@ class LiveRunController extends Notifier<LiveRunState> {
         : SplitSizeKind.distanceMeters,
     size: plan.sizeOf(0),
     targetSpeedMps: plan.targetOf(0),
+    targetMode: plan.targetModeOf(0),
   );
 
   /// Detects and plays a split audio cue (issue #125) for this tick, if any

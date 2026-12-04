@@ -28,7 +28,12 @@ def _expected(gpx_path: Path) -> dict:
 
 
 def test_contract_gpx_files_exist() -> None:
-    assert {p.name for p in _CASES} >= {"custom-plan.gpx", "rolling-target.gpx"}
+    assert {p.name for p in _CASES} >= {
+        "custom-plan.gpx",
+        "rolling-target.gpx",
+        "custom-target-modes.gpx",
+        "rolling-target-mode.gpx",
+    }
 
 
 @pytest.mark.parametrize("gpx_path", _CASES, ids=lambda p: p.name)
@@ -43,6 +48,11 @@ def test_server_reads_what_the_app_means(gpx_path: Path) -> None:
     assert plan.rolling_target_mps == expected["rolling_target_mps"]
     assert [list(pair) for pair in plan.custom_splits] == expected["custom_splits"]
     assert plan.targets_as == expected["targets_as"]
+    # Issue #226: absent from the expected file means every target is exact.
+    assert plan.rolling_target_mode == expected.get("rolling_target_mode", "exact")
+    assert [plan.custom_target_mode(i) for i in range(len(plan.custom_splits))] == expected.get(
+        "custom_target_modes", ["exact"] * len(plan.custom_splits)
+    )
 
     track = parse_gpx(data)
     points = [p for segment in track.segments for p in segment.points]

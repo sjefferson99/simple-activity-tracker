@@ -1,3 +1,5 @@
+import '../tracking/split_target.dart';
+
 /// A completed split, sized per the run's [SplitPreference].
 class Split {
   final int index;
@@ -15,11 +17,15 @@ class Split {
   /// last planned one (see SplitPlan's roll-on behavior).
   final double? targetSpeedMps;
 
+  /// How [targetSpeedMps] was judged (issue #226); exact without a target.
+  final SplitTargetMode targetMode;
+
   const Split({
     required this.index,
     required this.duration,
     required this.avgSpeedMps,
     required this.distanceMeters,
     this.targetSpeedMps,
+    this.targetMode = SplitTargetMode.exact,
   });
 }

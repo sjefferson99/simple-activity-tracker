@@ -145,7 +145,9 @@ final MetricSpec _currentSplitSpec = MetricSpec(
     // start moving, leaving only "how far off" with no "off from what"
     // (found on-device: the header read "1.0 km/h slow" alone, with no way
     // to see the 5.0 km/h target that judgement was made against).
-    final targetText = formatTargetForEditing(target, unit);
+    final targetText =
+        '${targetBoundSymbol(split.targetMode, unit)}'
+        '${formatTargetForEditing(target, unit)}';
     final avg = _currentSplitAvgSpeedMps(metrics);
     if (avg == null) return '$header @ $targetText';
     // While hysteresis holds the split on target (issue #154), say so rather
@@ -153,7 +155,7 @@ final MetricSpec _currentSplitSpec = MetricSpec(
     // can't disagree: the live verdict only ever holds *on* target.
     final delta = metrics.currentSplitVerdict == SplitVerdict.onTarget
         ? 'on target'
-        : formatSpeedDelta(avg, target, unit);
+        : formatTargetDelta(avg, target, unit, split.targetMode);
     return '$header @ $targetText\n$delta';
   },
   // The controller's live verdict, with hysteresis (issue #154), so the
@@ -221,7 +223,7 @@ final MetricSpec _lastSplitSpec = MetricSpec(
     final last = metrics.lastCompletedSplit;
     final target = last?.targetSpeedMps;
     if (last == null || target == null) return null;
-    return formatSpeedDelta(last.avgSpeedMps, target, unit);
+    return formatTargetDelta(last.avgSpeedMps, target, unit, last.targetMode);
   },
   verdict: (metrics) {
     final last = metrics.lastCompletedSplit;
@@ -238,6 +240,7 @@ final MetricSpec _lastSplitSpec = MetricSpec(
       avgSpeedMps: last.avgSpeedMps,
       targetSpeedMps: last.targetSpeedMps,
       elapsedInSplit: last.duration,
+      mode: last.targetMode,
     );
   },
 );

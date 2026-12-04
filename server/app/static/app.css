@@ -115,6 +115,9 @@ fieldset button:first-child { margin-top: 0; }
    their natural width. */
 .custom-split-row input[type="text"] { width: 8rem; flex: 0 0 auto; margin-bottom: 0; }
 .custom-split-row { margin-bottom: 0.75rem; }
+/* The target mode select (issue #226) sits inline before its target, like
+   the inputs above, rather than taking the full row width. */
+select.target-mode { width: auto; flex: 0 0 auto; margin-bottom: 0; }
 /* Buttons sharing a row with inputs (Remove, Delete repeat, Add split/Add
    repeat) must not take the stacked-button margin above, or they sit lower
    than their neighbours. A fixed-width label ("#1", "#17", "a") keeps every

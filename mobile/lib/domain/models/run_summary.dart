@@ -1,4 +1,5 @@
 import '../tracking/activity_mode.dart';
+import '../tracking/split_target.dart';
 import 'live_metrics.dart';
 
 /// The phone's own numbers for a finished run — mirrors the server's
@@ -80,6 +81,10 @@ class RunSummary {
             avgSpeedMps: split.avgSpeedMps,
             distanceMeters: split.distanceMeters,
             targetSpeedMps: split.targetSpeedMps,
+            // Only a bounded mode is recorded: null already means exact.
+            targetMode: split.targetSpeedMps != null && split.targetMode.isBound
+                ? split.targetMode
+                : null,
           ),
       ],
       sourcePlatform: sourcePlatform,
@@ -137,12 +142,18 @@ class RunSummarySplit {
   /// field existed, indistinguishable from "genuinely no target".
   final double? targetSpeedMps;
 
+  /// How [targetSpeedMps] was judged (issue #226) when it wasn't exact;
+  /// null for an exact target or none. Sent to the server as `target_mode` only from API level 7 (see
+  /// buildUploadSummaryJson); missing from older sidecars, meaning exact.
+  final SplitTargetMode? targetMode;
+
   const RunSummarySplit({
     required this.index,
     required this.durationSeconds,
     required this.avgSpeedMps,
     required this.distanceMeters,
     this.targetSpeedMps,
+    this.targetMode,
   });
 
   factory RunSummarySplit.fromJson(Map<String, dynamic> json) =>
@@ -156,6 +167,10 @@ class RunSummarySplit {
         distanceMeters: (json['distance_m'] as num?)?.toDouble() ?? 1000.0,
         // Optional: sidecars/uploads written before #106 never sent this.
         targetSpeedMps: (json['target_speed_mps'] as num?)?.toDouble(),
+        // Optional: sidecars written before #226 never wrote this.
+        targetMode: json['target_mode'] == null
+            ? null
+            : SplitTargetMode.fromWire(json['target_mode']),
       );
 
   Map<String, dynamic> toJson() => {
@@ -164,5 +179,8 @@ class RunSummarySplit {
     'avg_speed_mps': avgSpeedMps,
     'distance_m': distanceMeters,
     'target_speed_mps': targetSpeedMps,
+    // Only when set (issue #226), so a split without one is written as
+    // before #226.
+    if (targetMode != null) 'target_mode': targetMode!.wireName,
   };
 }

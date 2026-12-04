@@ -1369,6 +1369,26 @@
             "title": "Custom Splits",
             "type": "array"
           },
+          "custom_target_modes": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "exact",
+                    "no_faster",
+                    "no_slower"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Target Modes"
+          },
           "layout": {
             "anyOf": [
               {
@@ -1390,6 +1410,16 @@
               }
             ],
             "title": "Layout"
+          },
+          "rolling_target_mode": {
+            "default": "exact",
+            "enum": [
+              "exact",
+              "no_faster",
+              "no_slower"
+            ],
+            "title": "Rolling Target Mode",
+            "type": "string"
           },
           "rolling_target_mps": {
             "anyOf": [
@@ -1460,6 +1490,28 @@
             },
             "title": "Custom Splits",
             "type": "array"
+          },
+          "custom_target_modes": {
+            "items": {
+              "enum": [
+                "exact",
+                "no_faster",
+                "no_slower"
+              ],
+              "type": "string"
+            },
+            "title": "Custom Target Modes",
+            "type": "array"
+          },
+          "rolling_target_mode": {
+            "default": "exact",
+            "enum": [
+              "exact",
+              "no_faster",
+              "no_slower"
+            ],
+            "title": "Rolling Target Mode",
+            "type": "string"
           },
           "rolling_target_mps": {
             "anyOf": [
@@ -1890,6 +1942,22 @@
             "title": "Index",
             "type": "integer"
           },
+          "target_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "exact",
+                  "no_faster",
+                  "no_slower"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Mode"
+          },
           "target_speed_mps": {
             "anyOf": [
               {
@@ -2212,7 +2280,7 @@
   },
   "info": {
     "title": "Simple Activity Tracker Server",
-    "version": "6"
+    "version": "7"
   },
   "openapi": "3.1.0",
   "paths": {

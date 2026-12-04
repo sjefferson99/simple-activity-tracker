@@ -260,6 +260,24 @@ def parse_split_preference(data: bytes) -> tuple[str, int] | None:
     return split_type, split_value
 
 
+TargetMode = Literal["exact", "no_faster", "no_slower"]
+"""How a split's target is judged (issue #226): "exact" is off target either
+way (the original ±tolerance band); "no_faster" only when too fast (an easy
+run's ceiling); "no_slower" only when too slow (a floor). Mirrors mobile's
+SplitTargetMode; the wire names are the same everywhere (GPX, API, analysis)."""
+
+TARGET_MODES: tuple[TargetMode, ...] = ("exact", "no_faster", "no_slower")
+
+
+def parse_target_mode(raw: object) -> TargetMode:
+    """A mode name, or "exact" for anything unknown or missing, so a mode a
+    future app adds degrades to today's judging rather than failing."""
+    for mode in TARGET_MODES:
+        if raw == mode:
+            return mode
+    return "exact"
+
+
 @dataclass(frozen=True)
 class SplitPlanData:
     """The phone's split plan (issue #99/#100), parsed from the GPX's
@@ -281,10 +299,28 @@ class SplitPlanData:
     # rolling plan (mirrors mobile's SplitPlan.customSplits).
     custom_splits: list[tuple[float, float | None]] = field(default_factory=list)
     targets_as: Literal["pace", "speed"] = "pace"
+    # Issue #226, from sat:split_target_modes: how rolling_target_mps is
+    # judged, and one mode per custom split (empty = every split "exact",
+    # which is also what a GPX from before #226 means).
+    rolling_target_mode: TargetMode = "exact"
+    custom_target_modes: list[TargetMode] = field(default_factory=list)
 
     @property
     def is_custom(self) -> bool:
         return bool(self.custom_splits)
+
+    def custom_target_mode(self, index: int) -> TargetMode:
+        """The 0-based custom split's mode ("exact" when none was given)."""
+        if index < len(self.custom_target_modes):
+            return self.custom_target_modes[index]
+        return "exact"
+
+    @property
+    def has_target_modes(self) -> bool:
+        """Whether any target is judged other than "exact"."""
+        return self.rolling_target_mode != "exact" or any(
+            m != "exact" for m in self.custom_target_modes
+        )
 
 
 def _parse_custom_splits(raw: str) -> list[tuple[float, float | None]] | None:
@@ -345,6 +381,7 @@ def parse_split_plan(data: bytes) -> SplitPlanData | None:
     target_raw: str | None = None
     plan_raw: str | None = None
     targets_as_raw: str | None = None
+    modes_raw: str | None = None
     for element in gpx.extensions:
         tag = getattr(element, "tag", None)
         if tag == f"{{{_SPLIT_EXTENSIONS_NS}}}split_target":
@@ -353,6 +390,8 @@ def parse_split_plan(data: bytes) -> SplitPlanData | None:
             plan_raw = (element.text or "").strip()
         elif tag == f"{{{_SPLIT_EXTENSIONS_NS}}}split_targets_as":
             targets_as_raw = (element.text or "").strip()
+        elif tag == f"{{{_SPLIT_EXTENSIONS_NS}}}split_target_modes":
+            modes_raw = (element.text or "").strip()
 
     custom_splits: list[tuple[float, float | None]] = []
     rolling_target_mps: float | None = None
@@ -370,10 +409,25 @@ def parse_split_plan(data: bytes) -> SplitPlanData | None:
 
     targets_as: Literal["pace", "speed"] = "speed" if targets_as_raw == "speed" else "pace"
 
+    # sat:split_target_modes (issue #226): one mode per sat:split_plan entry
+    # for a custom plan, or a single mode for the rolling target. A list that
+    # doesn't line up with the plan is ignored (every target "exact"), the
+    # same "partial is worse than none" rule as sat:split_plan itself.
+    modes = [parse_target_mode(m.strip()) for m in modes_raw.split(";")] if modes_raw else []
+    rolling_target_mode: TargetMode = "exact"
+    custom_target_modes: list[TargetMode] = []
+    if custom_splits:
+        if len(modes) == len(custom_splits) and any(m != "exact" for m in modes):
+            custom_target_modes = modes
+    elif rolling_target_mps is not None and len(modes) == 1:
+        rolling_target_mode = modes[0]
+
     return SplitPlanData(
         split_type=split_type,
         split_value=split_value,
         rolling_target_mps=rolling_target_mps,
         custom_splits=custom_splits,
         targets_as=targets_as,
+        rolling_target_mode=rolling_target_mode,
+        custom_target_modes=custom_target_modes,
     )

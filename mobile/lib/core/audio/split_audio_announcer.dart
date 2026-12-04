@@ -15,8 +15,15 @@ String targetAnnouncement(CurrentSplitInfo split, SpeedUnit unit) {
   final target = split.targetSpeedMps;
   if (target == null) return 'No target.';
   final speech = speakSpeedOrPace(target, unit);
-  return speech == null ? 'No target.' : 'Target $speech.';
+  return speech == null
+      ? 'No target.'
+      : 'Target ${_speakBound(split.targetMode)}$speech.';
 }
+
+/// "no faster than " / "no slower than " before a bounded target's speech
+/// (issue #226), or nothing for an exact one.
+String _speakBound(SplitTargetMode mode) =>
+    mode.isBound ? '${mode.label.toLowerCase()} ' : '';
 
 /// Speaks a split's size for the "now on rolling splits" announcement, e.g.
 /// "1 kilometre" or "1 minute 30 seconds".
@@ -62,8 +69,10 @@ String? splitVerdictAnnouncement(SplitAudioCue cue, SpeedUnit unit) {
   // source of truth for which case this is.
   if (cue.verdict == SplitVerdict.onTarget) return 'Back on target.';
 
-  final delta = speakSpeedDelta(avg, target, unit);
+  final mode = cue.split.targetMode;
+  final delta = speakTargetDelta(avg, target, unit, mode);
   final noun = unit.isPace ? 'Pace' : 'Speed';
   final targetSpeech = speakSpeedOrPace(target, unit);
-  return '$noun is $delta, target ${unit.isPace ? 'pace' : 'speed'} is $targetSpeech.';
+  return '$noun is $delta, target ${unit.isPace ? 'pace' : 'speed'} is '
+      '${_speakBound(mode)}$targetSpeech.';
 }

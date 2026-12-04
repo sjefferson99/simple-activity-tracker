@@ -8,6 +8,7 @@ import 'package:simple_activity_tracker/domain/tracking/activity_mode.dart';
 import 'package:simple_activity_tracker/domain/tracking/run_clock.dart';
 import 'package:simple_activity_tracker/domain/tracking/split_plan.dart';
 import 'package:simple_activity_tracker/domain/tracking/split_preference.dart';
+import 'package:simple_activity_tracker/domain/tracking/split_target.dart';
 
 /// The GPX the app uploads is a contract too (docs/VERSIONING.md §6): the
 /// server reads the `sat:` extensions for splits, targets and per-point
@@ -38,6 +39,30 @@ final _cases = <String, SplitPlan>{
     rollingTargetSpeedMps: 3.0,
     targetsAsPace: false,
   ),
+  // Issue #226: sat:split_target_modes, one mode per sat:split_plan entry.
+  // The untargeted split is written "exact" whatever mode it was left on.
+  'custom-target-modes': const SplitPlan(
+    base: SplitPreference.defaultPreference,
+    customSplits: [
+      PlannedSplit(
+        size: 400,
+        targetSpeedMps: 3.5,
+        targetMode: SplitTargetMode.noSlower,
+      ),
+      PlannedSplit(size: 200, targetMode: SplitTargetMode.noFaster),
+      PlannedSplit(
+        size: 400,
+        targetSpeedMps: 2.5,
+        targetMode: SplitTargetMode.noFaster,
+      ),
+    ],
+  ),
+  // An easy run: one rolling ceiling.
+  'rolling-target-mode': const SplitPlan(
+    base: SplitPreference.defaultPreference,
+    rollingTargetSpeedMps: 2.5,
+    rollingTargetMode: SplitTargetMode.noFaster,
+  ),
 };
 
 /// When each case's run clock ran (`sat:clock_spans`, issue #161): Start 8 s
@@ -50,6 +75,8 @@ final _stoppedAt = _at(1, 52);
 final _pauses = <String, List<(DateTime, DateTime)>>{
   'custom-plan': [(_at(0, 52), _at(0, 58))],
   'rolling-target': [],
+  'custom-target-modes': [],
+  'rolling-target-mode': [],
 };
 
 /// 12 fixes, 10 s apart, ~30 m apart heading north — a steady 3 m/s jog.
@@ -90,6 +117,16 @@ Map<String, dynamic> _expected(
     for (final split in plan.customSplits) [split.size, split.targetSpeedMps],
   ],
   'targets_as': plan.targetsAsPace ? 'pace' : 'speed',
+  // Only for plans with a bounded target, so older cases' files are as before.
+  if (plan.hasBoundTargets) ...{
+    'rolling_target_mode': plan.isCustom
+        ? 'exact'
+        : plan.rollingTargetMode.wireName,
+    'custom_target_modes': [
+      for (var i = 0; i < plan.customSplits.length; i++)
+        plan.targetModeOf(i).wireName,
+    ],
+  },
   'point_count': points.length,
   'first_point': {
     'accuracy_m': points.first.accuracyMeters,

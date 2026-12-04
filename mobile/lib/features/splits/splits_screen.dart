@@ -7,6 +7,7 @@ import '../../core/units/units.dart';
 import '../../domain/tracking/split_plan.dart';
 import '../../domain/tracking/split_plan_estimate.dart';
 import '../../domain/tracking/split_preference.dart';
+import '../../domain/tracking/split_target.dart';
 import 'saved_split_configs_section.dart';
 
 /// Configuration screen for the run's split plan (issue #99): split
@@ -418,6 +419,7 @@ class _PlanTypeSection extends StatelessWidget {
                         PlannedSplit(
                           size: _rollingSizeInPlanUnits(plan.base),
                           targetSpeedMps: plan.rollingTargetSpeedMps,
+                          targetMode: plan.rollingTargetMode,
                         ),
                       ],
                     )
@@ -453,7 +455,15 @@ class _RollingPlanSection extends StatelessWidget {
         Row(
           children: [
             const Text('Target'),
-            const SizedBox(width: 8),
+            const SizedBox(width: 4),
+            _TargetModeButton(
+              key: const ValueKey('rolling_target_mode'),
+              mode: plan.rollingTargetMode,
+              unit: unit,
+              onChanged: (mode) =>
+                  notifier.select(plan.copyWith(rollingTargetMode: mode)),
+            ),
+            const SizedBox(width: 4),
             SizedBox(
               width: 88,
               child: _CommittingTextField(
@@ -492,6 +502,11 @@ class _RollingPlanSection extends StatelessWidget {
             '= ${_equivalentHint(plan, target, unit)}',
             style: Theme.of(context).textTheme.bodySmall,
           ),
+          if (plan.rollingTargetMode.isBound)
+            Text(
+              _boundHint(plan.rollingTargetMode),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
         ],
       ],
     );
@@ -562,8 +577,10 @@ class _CustomPlanSection extends StatelessWidget {
         firstSplit.targetSpeedMps == null
         ? null
         : () {
-            PlannedSplit withTarget(PlannedSplit s) =>
-                s.copyWith(targetSpeedMps: firstSplit.targetSpeedMps);
+            PlannedSplit withTarget(PlannedSplit s) => s.copyWith(
+              targetSpeedMps: firstSplit.targetSpeedMps,
+              targetMode: firstSplit.targetMode,
+            );
             selectEntries([
               for (final entry in entries)
                 switch (entry) {
@@ -961,9 +978,14 @@ class _CustomSplitRow extends StatelessWidget {
                 ),
               ),
               Text(isTimeKind ? '' : plan.base.effectiveDistanceUnit.label),
-              const SizedBox(width: 12),
-              const Text('@'),
-              const SizedBox(width: 8),
+              const SizedBox(width: 4),
+              _TargetModeButton(
+                key: ValueKey('custom_target_mode-$id'),
+                mode: split.targetMode,
+                unit: unit,
+                onChanged: (mode) =>
+                    onChanged(split.copyWith(targetMode: mode)),
+              ),
               SizedBox(
                 width: 80,
                 child: _CommittingTextField(
@@ -998,7 +1020,8 @@ class _CustomSplitRow extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(left: 28),
               child: Text(
-                '= ${_formatEstimate(plan, estimateSplit(plan.base.kind, split.size, split.targetSpeedMps))}',
+                '= ${_formatEstimate(plan, estimateSplit(plan.base.kind, split.size, split.targetSpeedMps))}'
+                '${split.targetMode.isBound ? ' · ${_boundHint(split.targetMode)}' : ''}',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
@@ -1034,6 +1057,86 @@ class _CustomSplitRow extends StatelessWidget {
     final value = double.tryParse(text.trim());
     if (value == null || value <= 0) return null;
     return unit == DistanceUnit.mi ? value * metersPerMile : value * 1000;
+  }
+}
+
+/// What a bounded target (issue #226) means for the tile's colour.
+String _boundHint(SplitTargetMode mode) => switch (mode) {
+  SplitTargetMode.noFaster => 'red only when too fast',
+  SplitTargetMode.noSlower => 'red only when too slow',
+  SplitTargetMode.exact => '',
+};
+
+/// Picks how a target is judged (issue #226). Shows "@" for an exact target
+/// and "≤"/"≥" for a bounded one, as the number beside it reads in [unit]
+/// (see [targetBoundSymbol]), so the row still reads like "1 km ≥ 6:00".
+class _TargetModeButton extends StatelessWidget {
+  final SplitTargetMode mode;
+  final SpeedUnit unit;
+  final ValueChanged<SplitTargetMode> onChanged;
+
+  const _TargetModeButton({
+    super.key,
+    required this.mode,
+    required this.unit,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final symbol = mode.isBound ? targetBoundSymbol(mode, unit).trim() : '@';
+    final colors = Theme.of(context).colorScheme;
+    return PopupMenuButton<SplitTargetMode>(
+      tooltip: 'Target: ${mode.label.toLowerCase()}',
+      initialValue: mode,
+      onSelected: (selected) {
+        if (selected != mode) onChanged(selected);
+      },
+      itemBuilder: (context) => [
+        for (final option in SplitTargetMode.values)
+          PopupMenuItem(
+            value: option,
+            child: Text(
+              option.isBound
+                  ? '${option.label} (${targetBoundSymbol(option, unit).trim()})'
+                  : '${option.label} (@)',
+            ),
+          ),
+      ],
+      // Drawn as a small outlined dropdown (symbol + ▾) so it reads as
+      // something to tap, not as fixed punctuation before the target.
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border.all(
+              color: mode.isBound ? colors.primary : colors.outline,
+            ),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(8, 4, 2, 4),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  symbol,
+                  style: TextStyle(
+                    fontWeight: mode.isBound ? FontWeight.bold : null,
+                    color: mode.isBound ? colors.primary : null,
+                  ),
+                ),
+                Icon(
+                  Icons.arrow_drop_down,
+                  size: 20,
+                  color: mode.isBound ? colors.primary : colors.onSurfaceVariant,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 

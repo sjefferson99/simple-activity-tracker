@@ -1,5 +1,6 @@
 import '../../core/units/units.dart' show DistanceUnit;
 import '../tracking/split_plan.dart' show metersPerMile;
+import '../tracking/split_target.dart';
 import 'current_split_info.dart';
 import 'live_metrics.dart';
 import 'run_record.dart';
@@ -43,6 +44,7 @@ ReopenedRunSummary reopenedRunSummaryFrom(RunRecord record) {
         avgSpeedMps: split.avgSpeedMps,
         distanceMeters: split.distanceMeters,
         targetSpeedMps: split.targetSpeedMps,
+        targetMode: split.targetMode ?? SplitTargetMode.exact,
       ),
   ];
 

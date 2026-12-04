@@ -12,6 +12,7 @@ values are ever written into it; nothing here is user-supplied text.
 from datetime import UTC, datetime
 from typing import Any
 
+from app.analysis.gpx_parser import parse_target_mode
 from app.models.live import LivePoint, LiveSession
 
 _SAT_NS = "https://simple-activity-tracker.local/gpx-extensions"
@@ -54,6 +55,17 @@ def _split_extensions(live: LiveSession) -> list[str]:
         lines.append(f"    <sat:split_target>{_num(rolling_target)}</sat:split_target>")
     targets_as = "speed" if plan.get("targets_as") == "speed" else "pace"
     lines.append(f"    <sat:split_targets_as>{targets_as}</sat:split_targets_as>")
+    # Issue #226: written like the phone's RunGpxLog, only when some target
+    # isn't "exact".
+    modes: list[str] = []
+    if custom:
+        custom_modes = plan.get("custom_target_modes") or []
+        if len(custom_modes) == len(custom):
+            modes = [parse_target_mode(m) for m in custom_modes]
+    elif isinstance(rolling_target, int | float) and rolling_target > 0:
+        modes = [parse_target_mode(plan.get("rolling_target_mode"))]
+    if any(m != "exact" for m in modes):
+        lines.append(f"    <sat:split_target_modes>{';'.join(modes)}</sat:split_target_modes>")
     return lines
 
 
