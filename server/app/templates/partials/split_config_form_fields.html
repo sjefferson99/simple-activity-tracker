@@ -31,14 +31,16 @@
 
   {# Folder (issue #143): an existing folder, none, or "New folder…", which
      re-renders the form with a name box. A folder that isn't one of the
-     user's yet (a copied template's) starts out as a new one. #}
+     user's yet (a copied template's) starts out as a new one. "None" is
+     labelled as the default folder (issue #257): unfiled configs are listed
+     under "My splits". #}
   {% set options = folder_options or [] %}
   {% set new_mode = folder_new_mode or (folder and folder not in options) %}
   <label for="folder_choice">Folder <span class="muted">(optional)</span></label>
   <select id="folder_choice" name="folder_choice"
           hx-post="/split-configs/custom-rows" hx-target="#split-config-form-area"
           hx-include="#split-config-form" hx-trigger="change">
-    <option value="" {% if not new_mode and not folder %}selected{% endif %}>No folder</option>
+    <option value="" {% if not new_mode and not folder %}selected{% endif %}>Default (My splits)</option>
     {% for option in options %}
     <option value="{{ option }}" {% if not new_mode and folder == option %}selected{% endif %}>{{ option }}</option>
     {% endfor %}

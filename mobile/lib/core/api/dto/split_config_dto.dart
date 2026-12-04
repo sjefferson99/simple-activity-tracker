@@ -219,6 +219,10 @@ class SplitConfigSaveRequestDto {
     if (overwrite) 'overwrite': true,
     if (sendsFolder) 'folder': folder!.trim(),
   };
+
+  /// The PATCH body for Save (issue #256): only the plan, so a name or
+  /// folder changed elsewhere (the web) since loading isn't put back.
+  Map<String, dynamic> toPlanPatchJson() => {'plan': toJson()['plan']};
 }
 
 /// [plan] in the server's SplitPlanIn wire shape — shared by saved split

@@ -109,6 +109,18 @@ abstract class ApiClient {
     required SplitConfigSaveRequestDto request,
   });
 
+  /// Replaces the plan of the saved config [configId] (issue #256; PATCH
+  /// has been there since saved configs arrived, so any server). Only
+  /// [request]'s plan is sent: the config keeps its name and folder.
+  /// Throws [ApiRejectedException] with `statusCode == 404` when the config
+  /// no longer exists.
+  Future<SplitConfigDto> updateSplitConfigPlan({
+    required String baseUrl,
+    required String token,
+    required String configId,
+    required SplitConfigSaveRequestDto request,
+  });
+
   Future<void> deleteSplitConfig({
     required String baseUrl,
     required String token,

@@ -86,6 +86,16 @@ class FakeApiClient implements ApiClient {
   })?
   saveSplitConfigHandler;
 
+  final List<(String, SplitConfigSaveRequestDto)> updateSplitConfigPlanCalls = [];
+
+  Future<SplitConfigDto> Function({
+    required String baseUrl,
+    required String token,
+    required String configId,
+    required SplitConfigSaveRequestDto request,
+  })?
+  updateSplitConfigPlanHandler;
+
   Future<void> Function({required String baseUrl, required String token, required String configId})?
   deleteSplitConfigHandler;
 
@@ -272,6 +282,24 @@ class FakeApiClient implements ApiClient {
     final now = DateTime.utc(2026);
     return Future.value(
       SplitConfigDto(id: 'sc1', name: request.name, plan: request.plan, createdAt: now, updatedAt: now),
+    );
+  }
+
+  @override
+  Future<SplitConfigDto> updateSplitConfigPlan({
+    required String baseUrl,
+    required String token,
+    required String configId,
+    required SplitConfigSaveRequestDto request,
+  }) {
+    updateSplitConfigPlanCalls.add((configId, request));
+    final handler = updateSplitConfigPlanHandler;
+    if (handler != null) {
+      return handler(baseUrl: baseUrl, token: token, configId: configId, request: request);
+    }
+    final now = DateTime.utc(2026);
+    return Future.value(
+      SplitConfigDto(id: configId, name: request.name, plan: request.plan, createdAt: now, updatedAt: now),
     );
   }
 

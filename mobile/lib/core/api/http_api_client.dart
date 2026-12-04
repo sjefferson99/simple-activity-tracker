@@ -351,6 +351,25 @@ class HttpApiClient implements ApiClient {
   }
 
   @override
+  Future<SplitConfigDto> updateSplitConfigPlan({
+    required String baseUrl,
+    required String token,
+    required String configId,
+    required SplitConfigSaveRequestDto request,
+  }) async {
+    final response = await _send(
+      () => _client
+          .patch(
+            _uri(baseUrl, '/api/v1/split-configs/${Uri.encodeComponent(configId)}'),
+            headers: {..._authHeaders(token), 'Content-Type': 'application/json'},
+            body: jsonEncode(request.toPlanPatchJson()),
+          )
+          .timeout(_requestTimeout),
+    );
+    return SplitConfigDto.fromJson(_decodeJson(response));
+  }
+
+  @override
   Future<void> deleteSplitConfig({
     required String baseUrl,
     required String token,
