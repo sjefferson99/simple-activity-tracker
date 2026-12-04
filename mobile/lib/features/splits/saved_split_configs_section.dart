@@ -58,7 +58,10 @@ final _savedSplitConfigsProvider =
       final configs = await ref
           .read(apiClientProvider)
           .listSplitConfigs(baseUrl: baseUrl, token: token);
-      await _reconcileLoadedConfig(ref, configs);
+      // A fetch superseded meanwhile (invalidated, e.g. by a save) may
+      // predate a config that was just remembered: only the latest fetch
+      // reconciles. (Riverpod would also throw on this unmounted ref.)
+      if (ref.mounted) await _reconcileLoadedConfig(ref, configs);
       return configs;
     });
 
@@ -70,9 +73,9 @@ Future<void> _reconcileLoadedConfig(Ref ref, List<SplitConfigDto> configs) async
   final loaded = ref.read(loadedSplitConfigProvider);
   if (loaded == null) return;
   final match = configs.where((c) => c.id == loaded.id && !c.readOnly).firstOrNull;
-  await ref
-      .read(loadedSplitConfigProvider.notifier)
-      .set(match == null ? null : _loadedFrom(match));
+  final current = match == null ? null : _loadedFrom(match);
+  if (current == loaded) return;
+  await ref.read(loadedSplitConfigProvider.notifier).set(current);
 }
 
 LoadedSplitConfig _loadedFrom(SplitConfigDto config) =>

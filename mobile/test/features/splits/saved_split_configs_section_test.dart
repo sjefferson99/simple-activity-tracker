@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/test/test_flutter_secure_storage_platform.dart';
@@ -646,6 +648,51 @@ void main() {
         const LoadedSplitConfig(id: 'sc1', name: 'Mine'),
       );
       expect(sectionSave(), findsOneWidget);
+    });
+    testWidgets('a list fetch overtaken by a save doesn’t forget the saved config', (
+      tester,
+    ) async {
+      final firstFetch = Completer<List<SplitConfigDto>>();
+      var fetches = 0;
+      final fake = FakeApiClient();
+      fake.listSplitConfigsHandler = ({required baseUrl, required token}) {
+        fetches++;
+        return fetches == 1 ? firstFetch.future : Future.value([own('sc1', 'Mine')]);
+      };
+      FlutterSecureStoragePlatform.instance = TestFlutterSecureStoragePlatform({});
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authStateControllerProvider.overrideWith(_SignedInAuthController.new),
+            apiClientProvider.overrideWithValue(fake),
+          ],
+          child: const MaterialApp(home: SplitsScreen()),
+        ),
+      );
+      // The first fetch is still loading (its spinner never settles).
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 100));
+
+      await tester.tap(find.text('Save as…'));
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.widgetWithText(TextField, 'Name'),
+        ),
+        'Mine',
+      );
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      // The overtaken fetch now finishes, with a list from before the save.
+      firstFetch.complete([]);
+      await tester.pumpAndSettle();
+
+      expect(
+        containerOf(tester).read(loadedSplitConfigProvider),
+        const LoadedSplitConfig(id: 'sc1', name: 'Mine'),
+      );
     });
   });
 }
