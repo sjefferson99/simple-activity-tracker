@@ -59,6 +59,8 @@ class ActivityStat:
     gain_m: float | None
     # Counted in totals, but never in trends or records (issue #190).
     is_virtual: bool = False
+    # None for an activity with no heart rate (issue #244).
+    avg_hr_bpm: float | None = None
 
     @property
     def avg_speed_mps(self) -> float | None:
@@ -100,6 +102,7 @@ def load_activity_stats(
             ActivityAnalysis.elapsed_seconds,
             ActivityAnalysis.elevation_gain_m,
             Activity.is_virtual,
+            ActivityAnalysis.avg_hr_bpm,
         )
         .join(ActivityAnalysis, ActivityAnalysis.activity_id == Activity.id)
         .where(*conditions)
@@ -115,6 +118,7 @@ def load_activity_stats(
             elapsed_s=row[5],
             gain_m=row[6],
             is_virtual=row[7],
+            avg_hr_bpm=row[8],
         )
         for row in rows
     ]
@@ -274,6 +278,10 @@ class TrendPoint:
     avg_speed_mps: float
     rolling_distance_m: float
     rolling_speed_mps: float
+    # Issue #244: None when this activity has no heart rate. The rolling
+    # mean is over the last `window` activities that do.
+    avg_hr_bpm: float | None = None
+    rolling_hr_bpm: float | None = None
 
 
 def _rolling_mean(values: Sequence[float], window: int) -> list[float]:
@@ -285,8 +293,9 @@ def _rolling_mean(values: Sequence[float], window: int) -> list[float]:
 
 
 def trend(stats: Sequence[ActivityStat], window: int = TREND_ROLLING_WINDOW) -> list[TrendPoint]:
-    """Distance and average moving speed per activity, oldest first, each
-    with the mean of the last `window` activities (fewer at the start)."""
+    """Distance, average moving speed and (where recorded) average heart
+    rate per activity, oldest first, each with the mean of the last `window`
+    activities (fewer at the start)."""
     usable = [
         s
         for s in stats
@@ -298,6 +307,9 @@ def trend(stats: Sequence[ActivityStat], window: int = TREND_ROLLING_WINDOW) -> 
     speeds = [s.avg_speed_mps or 0.0 for s in usable]
     rolling_distances = _rolling_mean(distances, window)
     rolling_speeds = _rolling_mean(speeds, window)
+    heart_rates = [s.avg_hr_bpm for s in usable if s.avg_hr_bpm is not None]
+    rolling_hr_iter = iter(_rolling_mean(heart_rates, window))
+    rolling_hrs = [next(rolling_hr_iter) if s.avg_hr_bpm is not None else None for s in usable]
     return [
         TrendPoint(
             activity_id=s.id,
@@ -306,6 +318,8 @@ def trend(stats: Sequence[ActivityStat], window: int = TREND_ROLLING_WINDOW) -> 
             avg_speed_mps=speeds[i],
             rolling_distance_m=rolling_distances[i],
             rolling_speed_mps=rolling_speeds[i],
+            avg_hr_bpm=s.avg_hr_bpm,
+            rolling_hr_bpm=rolling_hrs[i],
         )
         for i, s in enumerate(usable)
     ]

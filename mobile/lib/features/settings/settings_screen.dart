@@ -20,6 +20,7 @@ import '../live_run/reopened_run_screen.dart';
 import '../splits/splits_screen.dart';
 import 'about_section.dart';
 import 'display_section.dart';
+import 'heart_rate_zones_section.dart';
 import 'live_tracking_section.dart';
 
 /// Re-fetches the run queue on every SyncService status change, so the
@@ -66,6 +67,10 @@ class SettingsScreen extends ConsumerWidget {
             const SizedBox(height: 16),
             const _SplitsSettingsLink(),
             const _ConnectedDevicesLink(),
+            const SizedBox(height: 24),
+            const Divider(),
+            const SizedBox(height: 16),
+            const HeartRateZonesSection(),
             const SizedBox(height: 24),
             const Divider(),
             const SizedBox(height: 16),

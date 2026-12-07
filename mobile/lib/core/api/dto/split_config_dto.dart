@@ -1,5 +1,6 @@
 import '../../../domain/tracking/split_plan.dart';
 import '../../../domain/tracking/split_preference.dart';
+import '../../../domain/tracking/split_target.dart';
 import '../../version/api_compat.dart';
 import '../tolerant_json.dart';
 
@@ -67,23 +68,69 @@ class SplitConfigDto {
         SplitPreference.defaultPreference;
     final customSplitsJson =
         json['custom_splits'] as List<dynamic>? ?? const [];
+    // Target modes (issue #226; API level 7+), one per custom split. Missing
+    // on older servers, and a list that doesn't line up is ignored: every
+    // target is then judged exactly, as before #226.
+    final modesJson = json['custom_target_modes'];
+    final modes = modesJson is List && modesJson.length == customSplitsJson.length
+        ? [for (final m in modesJson) SplitTargetMode.fromWire(m)]
+        : null;
     final customSplits = [
-      for (final entry in customSplitsJson)
+      for (var i = 0; i < customSplitsJson.length; i++)
         PlannedSplit(
-          size: (entry[0] as num).toDouble(),
-          targetSpeedMps: (entry[1] as num?)?.toDouble(),
+          size: (customSplitsJson[i][0] as num).toDouble(),
+          targetSpeedMps: (customSplitsJson[i][1] as num?)?.toDouble(),
+          targetMode: modes?[i] ?? SplitTargetMode.exact,
         ),
     ];
     return SplitPlan(
       base: base,
       rollingTargetSpeedMps: (json['rolling_target_mps'] as num?)?.toDouble(),
+      rollingTargetMode: SplitTargetMode.fromWire(json['rolling_target_mode']),
       customSplits: customSplits,
       customLayout: SplitPlan.validLayout(
-        _layoutFromWire(json['layout']),
+        _withModes(_layoutFromWire(json['layout']), customSplits),
         customSplits,
       ),
       targetsAsPace: (json['targets_as'] as String?) != 'speed',
     );
+  }
+
+  /// [layout] with each split's target mode filled in from [customSplits]
+  /// (the wire layout carries sizes and targets only): a single split takes
+  /// its own position's mode, a repeat block's splits their first
+  /// repetition's. [SplitPlan.validLayout] then drops the grouping if the
+  /// repetitions' modes disagree, never the plan.
+  static List<PlanEntry> _withModes(
+    List<PlanEntry> layout,
+    List<PlannedSplit> customSplits,
+  ) {
+    SplitTargetMode modeAt(int position) => position < customSplits.length
+        ? customSplits[position].targetMode
+        : SplitTargetMode.exact;
+    final result = <PlanEntry>[];
+    var position = 0;
+    for (final entry in layout) {
+      switch (entry) {
+        case SingleSplitEntry(:final split):
+          result.add(
+            SingleSplitEntry(split.copyWith(targetMode: modeAt(position))),
+          );
+          position += 1;
+        case RepeatBlock(:final count, :final splits):
+          result.add(
+            RepeatBlock(
+              count: count,
+              splits: [
+                for (var j = 0; j < splits.length; j++)
+                  splits[j].copyWith(targetMode: modeAt(position + j)),
+              ],
+            ),
+          );
+          position += count * splits.length;
+      }
+    }
+    return result;
   }
 
   /// The repeat-block layout (issue #233; API level 3+), read tolerantly:
@@ -157,21 +204,37 @@ class SplitConfigSaveRequestDto {
   /// Whether this save sends [folder].
   bool get sendsFolder => folder != null && serverApiLevel >= ApiLevels.splitLibrary;
 
+  /// Whether this save keeps [plan]'s target modes (issue #226) on the
+  /// server. An older server judges every target exactly.
+  bool get sendsTargetModes =>
+      plan.hasBoundTargets && serverApiLevel >= ApiLevels.splitTargetModes;
+
   Map<String, dynamic> toJson() => {
     'name': name,
-    'plan': splitPlanWireJson(plan, includeLayout: sendsLayout),
+    'plan': splitPlanWireJson(
+      plan,
+      includeLayout: sendsLayout,
+      includeTargetModes: sendsTargetModes,
+    ),
     if (overwrite) 'overwrite': true,
     if (sendsFolder) 'folder': folder!.trim(),
   };
+
+  /// The PATCH body for Save (issue #256): only the plan, so a name or
+  /// folder changed elsewhere (the web) since loading isn't put back.
+  Map<String, dynamic> toPlanPatchJson() => {'plan': toJson()['plan']};
 }
 
 /// [plan] in the server's SplitPlanIn wire shape — shared by saved split
 /// configs (issue #126) and a live session's metadata (issue #130). Only a
 /// saved config sends the repeat-block `layout` ([includeLayout]), and only
-/// to a server new enough for it.
+/// to a server new enough for it. Target modes (issue #226) are only sent
+/// with [includeTargetModes] (a server at [ApiLevels.splitTargetModes]+),
+/// and only when some target isn't exact.
 Map<String, dynamic> splitPlanWireJson(
   SplitPlan plan, {
   bool includeLayout = false,
+  bool includeTargetModes = false,
 }) => {
   'split_type': plan.base.gpxSplitType,
   'split_value': plan.base.value,
@@ -181,6 +244,15 @@ Map<String, dynamic> splitPlanWireJson(
     for (final split in plan.customSplits) [split.size, split.targetSpeedMps],
   ],
   'targets_as': plan.targetsAsPace ? 'pace' : 'speed',
+  if (includeTargetModes && plan.hasBoundTargets) ...{
+    if (plan.isCustom)
+      'custom_target_modes': [
+        for (var i = 0; i < plan.customSplits.length; i++)
+          plan.targetModeOf(i).wireName,
+      ]
+    else
+      'rolling_target_mode': plan.rollingTargetMode.wireName,
+  },
   if (includeLayout && plan.hasRepeatBlocks)
     'layout': [
       for (final entry in plan.customLayout)

@@ -540,6 +540,7 @@ class MetricsEngine {
         : 0,
     distanceMeters: distanceMeters,
     targetSpeedMps: _plan.targetOf(index - 1),
+    targetMode: _plan.targetModeOf(index - 1),
   );
 
   /// [_plan.sizeOf] returns seconds for a time-kind plan — converted here
@@ -577,6 +578,7 @@ class MetricsEngine {
             : SplitSizeKind.distanceMeters,
         size: _plan.sizeOf(splitIndex),
         targetSpeedMps: _plan.targetOf(splitIndex),
+        targetMode: _plan.targetModeOf(splitIndex),
       ),
       maxSpeedMps: _maxSpeedMps,
       elevationGainMeters: _elevation.gainMeters,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 
+import '../../core/heart_rate/max_heart_rate_controller.dart';
 import '../../core/tracking/activity_mode_controller.dart';
 import '../../core/tracking/split_plan_controller.dart';
 import '../../core/units/units.dart';
@@ -15,6 +16,7 @@ import '../../domain/tracking/split_target.dart';
 import '../activity_history/activity_list_screen.dart';
 import '../devices/heart_rate_status_button.dart';
 import '../export_help/export_help_screen.dart';
+import '../heart_rate/heart_rate_zone_colors.dart';
 import '../settings/settings_screen.dart';
 import '../splits/splits_screen.dart';
 import 'live_badge.dart';
@@ -111,7 +113,8 @@ class _SplitsSummaryRow extends ConsumerWidget {
         ? 'Splits: custom, ${plan.customSplits.length} splits'
         : plan.rollingTargetSpeedMps != null
         ? 'Splits: every ${_rollingSizeLabel(plan)} '
-              '@ ${formatTargetForEditing(plan.rollingTargetSpeedMps!, unit)} ${unit.suffix}'
+              '@ ${targetBoundSymbol(plan.rollingTargetMode, unit)}'
+              '${formatTargetForEditing(plan.rollingTargetSpeedMps!, unit)} ${unit.suffix}'
         : 'Splits: every ${_rollingSizeLabel(plan)}';
 
     return InkWell(
@@ -162,6 +165,11 @@ class LiveRunScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(liveRunControllerProvider);
     final controller = ref.read(liveRunControllerProvider.notifier);
+
+    // Loads max heart rate (and fetches the recorded max from the server) as
+    // the app opens, so the heart rate tile has its zone from the first
+    // reading (issue #245). Listened to, not watched: nothing here redraws.
+    ref.listen(maxHeartRateControllerProvider, (_, _) {});
 
     // The mode a run is actually recorded under — the source of truth once a
     // run has started/finished, since LiveRunController fixes it at start()
@@ -585,6 +593,7 @@ class MetricGrid extends StatelessWidget {
                     value: spec.valueOf(metrics, null, speedUnit),
                     detail: spec.detail?.call(metrics, speedUnit),
                     verdict: spec.verdict?.call(metrics),
+                    heartRateZone: spec.heartRateZone?.call(metrics),
                     unit: unit,
                   ),
                 ),
@@ -708,6 +717,7 @@ class SplitRow extends StatelessWidget {
             avgSpeedMps: split.avgSpeedMps,
             targetSpeedMps: target,
             elapsedInSplit: split.duration,
+            mode: split.targetMode,
           );
     final paceColor = switch (verdict) {
       SplitVerdict.onTarget => Colors.green.shade700,
@@ -746,7 +756,12 @@ class SplitRow extends StatelessWidget {
               ),
               if (target != null)
                 Text(
-                  formatSpeedDelta(split.avgSpeedMps, target, speedUnit),
+                  formatTargetDelta(
+                    split.avgSpeedMps,
+                    target,
+                    speedUnit,
+                    split.targetMode,
+                  ),
                   style: TextStyle(
                     fontSize: unit * 2.2,
                     color: paceColor,
@@ -775,6 +790,10 @@ class MetricTile extends StatelessWidget {
   /// background (issue #99) — null for no target/no tile-level target.
   final SplitVerdict? verdict;
 
+  /// The heart rate tile's zone (0–5, issue #245), tinting it in the zone's
+  /// colour. Null for no zone, and for every other tile.
+  final int? heartRateZone;
+
   const MetricTile({
     required this.label,
     required this.description,
@@ -782,6 +801,7 @@ class MetricTile extends StatelessWidget {
     required this.unit,
     this.detail,
     this.verdict,
+    this.heartRateZone,
     super.key,
   });
 
@@ -810,11 +830,15 @@ class MetricTile extends StatelessWidget {
     // isn't distinguishable from "too fast" vs "too slow" without also
     // conveying "good". Chosen at a fixed alpha over the surface so both
     // themes stay legible.
+    final zone = heartRateZone;
     final tintColor = switch (verdict) {
       SplitVerdict.onTarget => Colors.green,
       SplitVerdict.tooFast || SplitVerdict.tooSlow => theme.colorScheme.error,
-      null => null,
+      null => zone == null ? null : heartRateZoneColor(zone),
     };
+    // A zone's colour is the information itself, not a good/bad signal, so
+    // it's stronger than the verdict tint: readable at a glance mid-run.
+    final tintAlpha = zone != null && verdict == null ? 0.3 : 0.15;
 
     // Tap (not long-press, which is reserved for Stop) shows what the
     // number measures, then fades — no modal to dismiss mid-run.
@@ -831,7 +855,7 @@ class MetricTile extends StatelessWidget {
         decoration: tintColor == null
             ? null
             : BoxDecoration(
-                color: tintColor.withValues(alpha: 0.15),
+                color: tintColor.withValues(alpha: tintAlpha),
                 borderRadius: BorderRadius.circular(unit * 1.5),
               ),
         padding: EdgeInsets.symmetric(

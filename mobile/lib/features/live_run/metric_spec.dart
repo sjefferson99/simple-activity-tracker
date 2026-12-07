@@ -44,6 +44,10 @@ class MetricSpec {
   /// The heart rate tile uses it to appear only while a strap is connected.
   final bool Function(LiveMetrics metrics)? visibleWhen;
 
+  /// The heart rate zone (0–5) tinting the tile in that zone's colour
+  /// (issue #245). Null for no tint, and for every other tile.
+  final int? Function(LiveMetrics metrics)? heartRateZone;
+
   const MetricSpec({
     required this.id,
     required this.label,
@@ -52,6 +56,7 @@ class MetricSpec {
     this.detail,
     this.verdict,
     this.visibleWhen,
+    this.heartRateZone,
   });
 
   bool isVisible(LiveMetrics metrics) => visibleWhen?.call(metrics) ?? true;
@@ -140,7 +145,9 @@ final MetricSpec _currentSplitSpec = MetricSpec(
     // start moving, leaving only "how far off" with no "off from what"
     // (found on-device: the header read "1.0 km/h slow" alone, with no way
     // to see the 5.0 km/h target that judgement was made against).
-    final targetText = formatTargetForEditing(target, unit);
+    final targetText =
+        '${targetBoundSymbol(split.targetMode, unit)}'
+        '${formatTargetForEditing(target, unit)}';
     final avg = _currentSplitAvgSpeedMps(metrics);
     if (avg == null) return '$header @ $targetText';
     // While hysteresis holds the split on target (issue #154), say so rather
@@ -148,7 +155,7 @@ final MetricSpec _currentSplitSpec = MetricSpec(
     // can't disagree: the live verdict only ever holds *on* target.
     final delta = metrics.currentSplitVerdict == SplitVerdict.onTarget
         ? 'on target'
-        : formatSpeedDelta(avg, target, unit);
+        : formatTargetDelta(avg, target, unit, split.targetMode);
     return '$header @ $targetText\n$delta';
   },
   // The controller's live verdict, with hysteresis (issue #154), so the
@@ -216,7 +223,7 @@ final MetricSpec _lastSplitSpec = MetricSpec(
     final last = metrics.lastCompletedSplit;
     final target = last?.targetSpeedMps;
     if (last == null || target == null) return null;
-    return formatSpeedDelta(last.avgSpeedMps, target, unit);
+    return formatTargetDelta(last.avgSpeedMps, target, unit, last.targetMode);
   },
   verdict: (metrics) {
     final last = metrics.lastCompletedSplit;
@@ -233,6 +240,7 @@ final MetricSpec _lastSplitSpec = MetricSpec(
       avgSpeedMps: last.avgSpeedMps,
       targetSpeedMps: last.targetSpeedMps,
       elapsedInSplit: last.duration,
+      mode: last.targetMode,
     );
   },
 );
@@ -277,10 +285,19 @@ final MetricSpec _heartRateSpec = MetricSpec(
   description:
       'Beats per minute from your Bluetooth heart rate strap. Shows "--" '
       'while the strap is connected but not reading, e.g. if it has lost '
-      'skin contact.',
+      'skin contact. With a max heart rate (set in Settings, or the highest '
+      'recorded in the past year) it also shows your zone, 1 to 5, in its '
+      'colour.',
   valueOf: (metrics, currentSpeedMps, unit) =>
       metrics.heartRate?.bpm?.toString() ?? '--',
+  // Issue #245: the zone under the bpm, once there's a max heart rate.
+  detail: (metrics, unit) => switch (metrics.heartRate?.zone) {
+    null => null,
+    0 => 'Below zone 1',
+    final zone => 'Zone $zone',
+  },
   visibleWhen: (metrics) => metrics.heartRate != null,
+  heartRateZone: (metrics) => metrics.heartRate?.zone,
 );
 
 /// The Phase 1 static layout, used for [ActivityMode.running]. `avg_speed`,

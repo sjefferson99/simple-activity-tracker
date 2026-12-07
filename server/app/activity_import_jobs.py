@@ -20,6 +20,7 @@ import uuid
 import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal
 
 from sqlalchemy.orm import Session
@@ -30,6 +31,7 @@ from app.api.v1.schemas import ExportManifest
 from app.audit import log_audit_event
 from app.config import get_settings
 from app.db import get_session_factory
+from app.storage.blob_store import LocalFileBlobStore
 
 JobStatus = Literal["pending", "running", "done", "error"]
 
@@ -142,12 +144,20 @@ def _run_import_job(
     finally:
         session.close()
 
-    if summary.imported:
+    # Only now that the import has committed: a GPX an update replaced
+    # (issue #244) is no longer referenced by anything.
+    if summary.replaced_blob_keys:
+        blob_store = LocalFileBlobStore(Path(get_settings().data_dir))
+        for blob_key in summary.replaced_blob_keys:
+            blob_store.delete(blob_key)
+
+    if summary.imported or summary.updated:
         log_audit_event(
             "activity.imported",
             actor_id=user_id,
             client_ip=client_ip,
             count=str(summary.imported),
+            updated=str(summary.updated),
             **audit_extra,
         )
     mark_done(job_id, summary)
@@ -159,8 +169,10 @@ def run_strava_import_job(
     client_ip: str,
     csv_rows: list[StravaCsvRow],
     zip_archive: zipfile.ZipFile,
+    update_existing: bool = False,
 ) -> None:
-    """Background task for a Strava export import — see _run_import_job."""
+    """Background task for a Strava export import — see _run_import_job.
+    update_existing: see run_strava_import (issue #244)."""
     # Imported here, not at module level, to avoid a straight-line circular
     # import: app.api.v1.activities doesn't import this module today, but
     # keeping the dependency local (rather than adding a top-level import
@@ -181,6 +193,7 @@ def run_strava_import_job(
             get_settings().max_gpx_bytes,
             _insert_from_strava_row,
             on_progress=on_progress,
+            update_existing=update_existing,
         ),
         {"source": "strava"},
     )

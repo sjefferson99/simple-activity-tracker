@@ -2,6 +2,7 @@ import '../../../domain/models/live_metrics.dart';
 import '../../../domain/models/track_point.dart';
 import '../../../domain/tracking/activity_mode.dart';
 import '../../../domain/tracking/split_plan.dart';
+import '../../version/api_compat.dart';
 import '../tolerant_json.dart';
 import 'split_config_dto.dart';
 
@@ -30,10 +31,15 @@ class LiveSessionRequestDto {
   final DateTime startedAt;
   final SplitPlan? splitPlan;
 
+  /// The server's API level: target modes (issue #226) are only sent to a
+  /// server at [ApiLevels.splitTargetModes] or later.
+  final int serverApiLevel;
+
   const LiveSessionRequestDto({
     required this.activityMode,
     required this.startedAt,
     this.splitPlan,
+    this.serverApiLevel = kLegacyServerApiLevel,
   });
 
   Map<String, dynamic> toJson() => {
@@ -42,7 +48,10 @@ class LiveSessionRequestDto {
     // Same rule as the GPX: a split plan only belongs to an activity that
     // has splits (issue #99 D8 / #109).
     if (splitPlan != null && activityMode.supportsSplits)
-      'split_plan': splitPlanWireJson(splitPlan!),
+      'split_plan': splitPlanWireJson(
+        splitPlan!,
+        includeTargetModes: serverApiLevel >= ApiLevels.splitTargetModes,
+      ),
   };
 }
 

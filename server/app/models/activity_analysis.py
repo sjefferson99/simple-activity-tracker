@@ -50,6 +50,15 @@ class ActivityAnalysis(Base):
     # Kept in sync by app.analysis.v1.elapsed_and_gain_from_result().
     elapsed_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
     elevation_gain_m: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # Denormalized copy of result["heart_rate"]["avg_bpm"] (issue #244) for
+    # the activity list and the Progress page's HR trend. Null for an
+    # activity with no heart rate, or a pending/failed analysis. Kept in sync
+    # by app.analysis.v1.avg_hr_from_result().
+    avg_hr_bpm: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # Denormalized copy of result["heart_rate"]["peak_bpm"] (issue #245), so
+    # the default max HR (the highest over the past year) is one MAX() over
+    # a column. Kept in sync by app.analysis.v1.peak_hr_from_result().
+    peak_hr_bpm: Mapped[float | None] = mapped_column(Float, nullable=True)
     computed_at: Mapped[datetime] = mapped_column(TZDateTime, nullable=False)
     # Cached output of sample_track() at DEFAULT_MAX_POINTS, computed once at
     # upload/reanalyze time instead of re-parsing the full GPX blob on every

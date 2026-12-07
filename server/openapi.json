@@ -467,6 +467,11 @@
             "contentMediaType": "application/octet-stream",
             "title": "Archive",
             "type": "string"
+          },
+          "update_existing": {
+            "default": false,
+            "title": "Update Existing",
+            "type": "boolean"
           }
         },
         "required": [
@@ -603,6 +608,11 @@
           "skipped": {
             "title": "Skipped",
             "type": "integer"
+          },
+          "updated": {
+            "default": 0,
+            "title": "Updated",
+            "type": "integer"
           }
         },
         "required": [
@@ -639,6 +649,11 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "updated": {
+            "default": false,
+            "title": "Updated",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1354,6 +1369,26 @@
             "title": "Custom Splits",
             "type": "array"
           },
+          "custom_target_modes": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "exact",
+                    "no_faster",
+                    "no_slower"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Target Modes"
+          },
           "layout": {
             "anyOf": [
               {
@@ -1375,6 +1410,16 @@
               }
             ],
             "title": "Layout"
+          },
+          "rolling_target_mode": {
+            "default": "exact",
+            "enum": [
+              "exact",
+              "no_faster",
+              "no_slower"
+            ],
+            "title": "Rolling Target Mode",
+            "type": "string"
           },
           "rolling_target_mps": {
             "anyOf": [
@@ -1445,6 +1490,28 @@
             },
             "title": "Custom Splits",
             "type": "array"
+          },
+          "custom_target_modes": {
+            "items": {
+              "enum": [
+                "exact",
+                "no_faster",
+                "no_slower"
+              ],
+              "type": "string"
+            },
+            "title": "Custom Target Modes",
+            "type": "array"
+          },
+          "rolling_target_mode": {
+            "default": "exact",
+            "enum": [
+              "exact",
+              "no_faster",
+              "no_slower"
+            ],
+            "title": "Rolling Target Mode",
+            "type": "string"
           },
           "rolling_target_mps": {
             "anyOf": [
@@ -1875,6 +1942,22 @@
             "title": "Index",
             "type": "integer"
           },
+          "target_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "exact",
+                  "no_faster",
+                  "no_slower"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Mode"
+          },
           "target_speed_mps": {
             "anyOf": [
               {
@@ -2100,6 +2183,59 @@
         "title": "UserOut",
         "type": "object"
       },
+      "UserSettingsPatch": {
+        "description": "Only the fields present change, so an older app can never clear a\nsetting it doesn't know about. `max_hr_bpm: null` clears it (back to the\nhighest recorded).",
+        "properties": {
+          "max_hr_bpm": {
+            "anyOf": [
+              {
+                "maximum": 240.0,
+                "minimum": 100.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Hr Bpm"
+          }
+        },
+        "title": "UserSettingsPatch",
+        "type": "object"
+      },
+      "UserSettingsResponse": {
+        "description": "The caller's settings (issue #245, API level 6). Zones are 50/60/70/\n80/90 % of the effective max HR: `max_hr_bpm` when set, otherwise\n`observed_max_hr_bpm`.",
+        "properties": {
+          "max_hr_bpm": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Hr Bpm"
+          },
+          "observed_max_hr_bpm": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed Max Hr Bpm"
+          }
+        },
+        "required": [
+          "max_hr_bpm",
+          "observed_max_hr_bpm"
+        ],
+        "title": "UserSettingsResponse",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -2144,7 +2280,7 @@
   },
   "info": {
     "title": "Simple Activity Tracker Server",
-    "version": "4"
+    "version": "7"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -2330,7 +2466,7 @@
     },
     "/api/v1/activities/import/strava": {
       "post": {
-        "description": "API equivalent of app/web/activities.py's import_strava \u2014 see\napp/activity_import_strava.py for the CSV-matching/format-conversion\nlogic shared by both. The upfront validation (size check,\nread_strava_export_archive, parse_activities_csv) is fast/cheap and\nstays synchronous so a malformed upload still 400/413s immediately.\nOnce validated, the actual per-row import is handed to a BackgroundTask\n(app/activity_import_jobs.py) the same way the web route already does,\nrather than running inline on this request \u2014 a real export runs to\nhundreds of activities and would otherwise blow past nginx's\nproxy_read_timeout (see deploy/standalone-tls/nginx.conf) for API\nclients exactly as it used to for the browser. No db_session dependency\nhere \u2014 the import doesn't touch the DB until the background task runs,\nwell after this request's session would already be closed. Poll\nGET .../import/strava/{job_id}/status for progress and the final\nImportResult.",
+        "description": "API equivalent of app/web/activities.py's import_strava \u2014 see\napp/activity_import_strava.py for the CSV-matching/format-conversion\nlogic shared by both. The upfront validation (size check,\nread_strava_export_archive, parse_activities_csv) is fast/cheap and\nstays synchronous so a malformed upload still 400/413s immediately.\nOnce validated, the actual per-row import is handed to a BackgroundTask\n(app/activity_import_jobs.py) the same way the web route already does,\nrather than running inline on this request \u2014 a real export runs to\nhundreds of activities and would otherwise blow past nginx's\nproxy_read_timeout (see deploy/standalone-tls/nginx.conf) for API\nclients exactly as it used to for the browser. No db_session dependency\nhere \u2014 the import doesn't touch the DB until the background task runs,\nwell after this request's session would already be closed. Poll\nGET .../import/strava/{job_id}/status for progress and the final\nImportResult.\n\nupdate_existing (API level 5, issue #244): also refresh activities\nalready imported from this export when the file now carries data the\nstored one lacks, such as heart rate; see _update_from_strava_row.",
         "operationId": "import_strava_api_v1_activities_import_strava_post",
         "requestBody": {
           "content": {
@@ -3359,6 +3495,66 @@
           }
         },
         "summary": "Change Password",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/api/v1/me/settings": {
+      "get": {
+        "operationId": "get_my_settings_api_v1_me_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserSettingsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get My Settings",
+        "tags": [
+          "me"
+        ]
+      },
+      "patch": {
+        "operationId": "patch_my_settings_api_v1_me_settings_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserSettingsPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserSettingsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch My Settings",
         "tags": [
           "me"
         ]

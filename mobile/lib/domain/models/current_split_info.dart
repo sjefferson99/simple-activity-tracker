@@ -1,3 +1,5 @@
+import '../tracking/split_target.dart';
+
 /// Whether a split's [CurrentSplitInfo.size] is a distance (metres) or a
 /// duration (seconds) — mirrors [SplitPreference.kind] being either a
 /// distance kind or [SplitKind.timeMin], but named independently here since
@@ -28,12 +30,16 @@ class CurrentSplitInfo {
   /// Target average speed for this split in m/s, or null for no target.
   final double? targetSpeedMps;
 
+  /// How [targetSpeedMps] is judged (issue #226); exact without a target.
+  final SplitTargetMode targetMode;
+
   const CurrentSplitInfo({
     required this.index,
     required this.plannedCount,
     required this.sizeKind,
     required this.size,
     required this.targetSpeedMps,
+    this.targetMode = SplitTargetMode.exact,
   });
 
   @override
@@ -43,9 +49,16 @@ class CurrentSplitInfo {
       other.plannedCount == plannedCount &&
       other.sizeKind == sizeKind &&
       other.size == size &&
-      other.targetSpeedMps == targetSpeedMps;
+      other.targetSpeedMps == targetSpeedMps &&
+      other.targetMode == targetMode;
 
   @override
-  int get hashCode =>
-      Object.hash(index, plannedCount, sizeKind, size, targetSpeedMps);
+  int get hashCode => Object.hash(
+    index,
+    plannedCount,
+    sizeKind,
+    size,
+    targetSpeedMps,
+    targetMode,
+  );
 }

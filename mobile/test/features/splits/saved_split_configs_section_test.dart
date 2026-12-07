@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/test/test_flutter_secure_storage_platform.dart';
@@ -13,6 +15,7 @@ import 'package:simple_activity_tracker/core/tracking/split_plan_controller.dart
 import 'package:simple_activity_tracker/core/version/api_compat.dart';
 import 'package:simple_activity_tracker/domain/tracking/split_plan.dart';
 import 'package:simple_activity_tracker/domain/tracking/split_preference.dart';
+import 'package:simple_activity_tracker/domain/tracking/split_target.dart';
 import 'package:simple_activity_tracker/features/splits/splits_screen.dart';
 
 import '../../fakes/fake_api_client.dart';
@@ -243,7 +246,9 @@ void main() {
         ),
         'Copy',
       );
-      await tester.tap(find.text('Save'));
+      await tester.tap(
+        find.descendant(of: find.byType(AlertDialog), matching: find.text('Save')),
+      );
       await tester.pumpAndSettle();
     }
 
@@ -303,6 +308,70 @@ void main() {
       await loadThenSave(tester);
 
       expect(fake.saveSplitConfigCalls.single.sendsLayout, isFalse);
+    });
+  });
+
+  group('target modes (issue #226)', () {
+    const easy = SplitPlan(
+      base: SplitPreference.defaultPreference,
+      rollingTargetSpeedMps: 2.5,
+      rollingTargetMode: SplitTargetMode.noFaster,
+    );
+
+    Future<FakeApiClient> pumpThenSave(
+      WidgetTester tester, {
+      int? serverApiLevel,
+    }) async {
+      final fake = FakeApiClient();
+      if (serverApiLevel != null) {
+        fake.getServerInfoHandler = ({required baseUrl, required token}) async =>
+            ServerInfoDto(
+              version: '1.3.0',
+              apiLevel: serverApiLevel,
+              minAppApiLevel: 0,
+            );
+      }
+      await _pumpSignedIn(tester, fake);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(SplitsScreen)),
+      );
+      await container.read(splitPlanControllerProvider.notifier).select(easy);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save as…'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.widgetWithText(TextField, 'Name'),
+        ),
+        'Easy',
+      );
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      return fake;
+    }
+
+    testWidgets('Save as… keeps a one-sided target on a current server', (
+      tester,
+    ) async {
+      final fake = await pumpThenSave(tester);
+
+      final plan =
+          fake.saveSplitConfigCalls.single.toJson()['plan']
+              as Map<String, dynamic>;
+      expect(plan['rolling_target_mode'], 'no_faster');
+    });
+
+    testWidgets('an older server gets no target mode', (tester) async {
+      final fake = await pumpThenSave(
+        tester,
+        serverApiLevel: ApiLevels.userSettings,
+      );
+
+      final plan =
+          fake.saveSplitConfigCalls.single.toJson()['plan']
+              as Map<String, dynamic>;
+      expect(plan, isNot(contains('rolling_target_mode')));
     });
   });
 
@@ -427,5 +496,203 @@ void main() {
 
     expect(fake.saveSplitConfigCalls, hasLength(1));
     expect(find.textContaining('Saved "My plan"'), findsNothing);
+  });
+  group('Save updates the loaded config (issue #256)', () {
+    SplitConfigDto own(String id, String name, {String? folder, bool readOnly = false}) =>
+        SplitConfigDto(
+          id: id,
+          name: name,
+          plan: const SplitPlan(
+            base: SplitPreference.defaultPreference,
+            rollingTargetSpeedMps: 2.5,
+          ),
+          createdAt: DateTime.utc(2026),
+          updatedAt: DateTime.utc(2026),
+          folderName: folder,
+          readOnly: readOnly,
+          sourceName: readOnly ? 'SAT' : null,
+        );
+
+    Finder sectionSave() => find.widgetWithText(FilledButton, 'Save');
+
+    ProviderContainer containerOf(WidgetTester tester) =>
+        ProviderScope.containerOf(tester.element(find.byType(SplitsScreen)));
+
+    Future<void> load(WidgetTester tester, String name) async {
+      await tester.tap(find.text(name));
+      await tester.pumpAndSettle();
+      tester
+          .state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger))
+          .removeCurrentSnackBar();
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> pullToRefresh(WidgetTester tester) async {
+      await tester.fling(find.byType(ListView), const Offset(0, 300), 1000);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('not offered until a config is loaded', (tester) async {
+      final fake = FakeApiClient()
+        ..listSplitConfigsHandler = ({required baseUrl, required token}) async => [
+          own('c1', 'Tempo'),
+        ];
+      await _pumpSignedIn(tester, fake);
+
+      expect(sectionSave(), findsNothing);
+      expect(find.text('Save as…'), findsOneWidget);
+    });
+
+    testWidgets('after loading and tweaking, Save PATCHes that config', (tester) async {
+      final fake = FakeApiClient()
+        ..listSplitConfigsHandler = ({required baseUrl, required token}) async => [
+          own('c1', 'Tempo', folder: 'Club'),
+        ];
+      await _pumpSignedIn(tester, fake);
+      await load(tester, 'Tempo');
+
+      expect(find.text('Loaded from "Tempo" in Club'), findsOneWidget);
+      final container = containerOf(tester);
+      final tweaked = container
+          .read(splitPlanControllerProvider)
+          .copyWith(rollingTargetSpeedMps: 3.1);
+      await container.read(splitPlanControllerProvider.notifier).select(tweaked);
+      await tester.pumpAndSettle();
+
+      await tester.tap(sectionSave());
+      await tester.pumpAndSettle();
+
+      final (id, request) = fake.updateSplitConfigPlanCalls.single;
+      expect(id, 'c1');
+      expect(request.plan.rollingTargetSpeedMps, 3.1);
+      expect(fake.saveSplitConfigCalls, isEmpty);
+      expect(find.text('Saved "Tempo"'), findsOneWidget);
+      // Still loaded from the same config.
+      expect(sectionSave(), findsOneWidget);
+    });
+
+    testWidgets('a template is load-only: no Save', (tester) async {
+      final fake = FakeApiClient()
+        ..listSplitConfigsHandler = ({required baseUrl, required token}) async => [
+          own('t1', 'Week 1', folder: 'C25K', readOnly: true),
+        ];
+      await _pumpSignedIn(tester, fake);
+      await tester.tap(find.text('C25K'));
+      await tester.pumpAndSettle();
+      await load(tester, 'Week 1');
+
+      expect(sectionSave(), findsNothing);
+      expect(containerOf(tester).read(loadedSplitConfigProvider), isNull);
+    });
+
+    testWidgets('a config deleted since loading: Save forgets it and says so', (tester) async {
+      final fake = FakeApiClient()
+        ..listSplitConfigsHandler = ({required baseUrl, required token}) async => [
+          own('c1', 'Tempo'),
+        ];
+      fake.updateSplitConfigPlanHandler =
+          ({required baseUrl, required token, required configId, required request}) async =>
+              throw const ApiRejectedException('Split config not found', statusCode: 404);
+      await _pumpSignedIn(tester, fake);
+      await load(tester, 'Tempo');
+
+      await tester.tap(sectionSave());
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('"Tempo" no longer exists'), findsOneWidget);
+      expect(sectionSave(), findsNothing);
+    });
+
+    testWidgets('the list refreshing picks up a rename, and a deletion', (tester) async {
+      var configs = [own('c1', 'Tempo')];
+      final fake = FakeApiClient()
+        ..listSplitConfigsHandler = ({required baseUrl, required token}) async => configs;
+      await _pumpSignedIn(tester, fake);
+      await load(tester, 'Tempo');
+
+      configs = [own('c1', 'Tempo run', folder: 'Club')];
+      await pullToRefresh(tester);
+      expect(find.text('Loaded from "Tempo run" in Club'), findsOneWidget);
+
+      configs = [own('c2', 'Other')];
+      await pullToRefresh(tester);
+      expect(sectionSave(), findsNothing);
+      expect(find.textContaining('Loaded from'), findsNothing);
+    });
+
+    testWidgets('Save as… remembers the new config, so Save updates it next', (
+      tester,
+    ) async {
+      final fake = FakeApiClient();
+      fake.listSplitConfigsHandler = ({required baseUrl, required token}) async => [
+        if (fake.saveSplitConfigCalls.isNotEmpty) own('sc1', 'Mine'),
+      ];
+      await _pumpSignedIn(tester, fake);
+
+      await tester.tap(find.text('Save as…'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.widgetWithText(TextField, 'Name'),
+        ),
+        'Mine',
+      );
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      expect(
+        containerOf(tester).read(loadedSplitConfigProvider),
+        const LoadedSplitConfig(id: 'sc1', name: 'Mine'),
+      );
+      expect(sectionSave(), findsOneWidget);
+    });
+    testWidgets('a list fetch overtaken by a save doesn’t forget the saved config', (
+      tester,
+    ) async {
+      final firstFetch = Completer<List<SplitConfigDto>>();
+      var fetches = 0;
+      final fake = FakeApiClient();
+      fake.listSplitConfigsHandler = ({required baseUrl, required token}) {
+        fetches++;
+        return fetches == 1 ? firstFetch.future : Future.value([own('sc1', 'Mine')]);
+      };
+      FlutterSecureStoragePlatform.instance = TestFlutterSecureStoragePlatform({});
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authStateControllerProvider.overrideWith(_SignedInAuthController.new),
+            apiClientProvider.overrideWithValue(fake),
+          ],
+          child: const MaterialApp(home: SplitsScreen()),
+        ),
+      );
+      // The first fetch is still loading (its spinner never settles).
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 100));
+
+      await tester.tap(find.text('Save as…'));
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.widgetWithText(TextField, 'Name'),
+        ),
+        'Mine',
+      );
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      // The overtaken fetch now finishes, with a list from before the save.
+      firstFetch.complete([]);
+      await tester.pumpAndSettle();
+
+      expect(
+        containerOf(tester).read(loadedSplitConfigProvider),
+        const LoadedSplitConfig(id: 'sc1', name: 'Mine'),
+      );
+    });
   });
 }

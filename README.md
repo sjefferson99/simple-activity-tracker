@@ -54,6 +54,11 @@ without pausing still counts toward the split. The rules (issues #99, #152, #154
   average is roughly (metres of error ÷ distance covered), which is itself a
   percentage. A fixed ±4 s/km would be 1.7% at 4:00/km but 0.95% at 7:00/km, stricter
   on slower runs than the measurement can support.
+- **A target can be one-sided** (issue #226). Each target is judged **exactly** (red
+  when too fast or too slow), **no faster than** (red only when too fast: an easy run's
+  ceiling, where going slower is fine) or **no slower than** (red only when too slow).
+  A bounded target shows as ≤ or ≥ before the number, which way round depending on
+  whether the number is a pace or a speed. The ±1.3% band still applies at the bound.
 - **No verdict for the first 10 s** of each split, while the average
   is meaningless.
 - **Hysteresis while a split is in progress.** Once a split reads on target, it stays

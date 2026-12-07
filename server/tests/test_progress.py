@@ -31,6 +31,7 @@ def _stat(
     moving_s: float = 1500.0,
     gain_m: float | None = 10.0,
     activity_id: str | None = None,
+    avg_hr_bpm: float | None = None,
 ) -> ActivityStat:
     return ActivityStat(
         id=activity_id or started_at.isoformat(),
@@ -40,6 +41,7 @@ def _stat(
         moving_s=moving_s,
         elapsed_s=moving_s,
         gain_m=gain_m,
+        avg_hr_bpm=avg_hr_bpm,
     )
 
 
@@ -173,6 +175,21 @@ def test_trend_rolls_the_mean_of_the_last_n_and_skips_short_activities() -> None
     assert [p.avg_speed_mps for p in points] == [2.0, 4.0, 6.0]
     assert [p.rolling_speed_mps for p in points] == [2.0, 3.0, 5.0]
     assert [p.rolling_distance_m for p in points] == [2000, 3000, 5000]
+
+
+def test_trend_rolls_hr_over_only_the_activities_that_have_it() -> None:
+    """Issue #244: an activity without heart rate has none in the trend and
+    doesn't dilute the rolling mean of those that do."""
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    stats = [
+        _stat(start, avg_hr_bpm=150.0),
+        _stat(start + timedelta(days=1)),
+        _stat(start + timedelta(days=2), avg_hr_bpm=140.0),
+        _stat(start + timedelta(days=3), avg_hr_bpm=130.0),
+    ]
+    points = trend(stats, window=2)
+    assert [p.avg_hr_bpm for p in points] == [150.0, None, 140.0, 130.0]
+    assert [p.rolling_hr_bpm for p in points] == [150.0, None, 145.0, 135.0]
 
 
 def test_trend_skips_activities_with_no_moving_time() -> None:

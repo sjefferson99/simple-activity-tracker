@@ -50,3 +50,45 @@ The emulator has no Bluetooth, so this needs a phone and a strap:
 4. Start an activity with the strap off: the muted "not connected" line shows briefly, then goes.
 5. Screen off for a few minutes mid-activity: HR is still recorded (check the GPX's `gpxtpx:hr`).
 6. Kill and reopen the app with the strap on: it reconnects without prompting.
+
+## Server (#244)
+
+- HR is read per point from GPX `gpxtpx:hr` (TrackPointExtension v1 or v2), TCX `HeartRateBpm` and
+  FIT `heart_rate`. Readings outside 20–250 bpm are dropped. TCX/FIT imports now keep HR when
+  converted to GPX.
+- `analysis.result` (`ANALYSIS_VERSION` 15) gains `heart_rate {avg_bpm, max_bpm}`, `avg_hr_bpm` on
+  every split and `hr_bpm` on every series sample, all only for activities with HR. Averages are
+  time-weighted on the elapsed clock, so pauses don't count. `activity_analyses.avg_hr_bpm`
+  copies the average for the activity list and the Progress trend.
+- Strava re-import (`update_existing`, API level 5): an activity already imported gets its GPX
+  replaced and is reanalysed only if the new file has at least as many points and more HR or
+  altitude readings. Title, notes, tags and type are kept, and the replaced file is deleted after
+  the import commits.
+- Web: avg/max HR tiles, an HR line on its own axis on the chart, an Avg HR splits column, avg HR
+  in the activity list, and an "Average heart rate" option on the Progress trend.
+
+## Zones and max HR (#245)
+
+- **Zones**: the standard five, as % of max HR: Z1 50–60, Z2 60–70, Z3 70–80, Z4 80–90, Z5 90+.
+  A reading is in the highest zone whose floor (`max × pct / 100`) it reaches; below Z1 is
+  "zone 0". Whole-bpm ranges round each floor up, so they never overlap. Pure code on both sides,
+  kept in step: `mobile/lib/domain/tracking/heart_rate_zones.dart` and
+  `server/app/analysis/hr_zones.py` (same test cases), same colours (grey, blue, green, amber, red).
+- **Max HR**: optional. Unset, it defaults to the highest heart rate *held* in the past year:
+  each activity's `heart_rate.peak_bpm` is the maximum of a 10 s rolling median (at least 3
+  readings), so a strap's brief spike (poor contact, static) never becomes a max HR the way
+  `max_bpm` can. Max HR doesn't change with fitness and only declines slowly, so a year is long
+  enough to include a real maximal effort and short enough to follow age.
+  `activity_analyses.peak_hr_bpm` copies it, so the default is one `MAX()`.
+- **Sync**: `GET/PATCH /api/v1/me/settings` (API level 6). The app keeps its value on the phone
+  first and sends it (queued while offline, like the live-sharing setting); the server's value
+  wins on a refresh unless a phone change is waiting. Older servers: kept on the phone, no
+  recorded max. Editable on the web too (Settings → Heart rate zones).
+- **Time in zone is worked out when an activity is viewed**, not stored: `ANALYSIS_VERSION` 16
+  adds `heart_rate.seconds_by_bpm` (time at each whole bpm, on the elapsed clock), which zones are
+  summed from for whatever max HR is set now. Changing max HR re-zones every activity at once, and
+  editable zone bands (#248) need no re-analysis. A shared activity shows the owner's zones.
+- **App**: the HR tile shows "Zone n" under the bpm and is tinted the zone's colour (stronger than
+  the split verdict tint, since here the colour is the information). No zone without a max HR.
+- **Web**: activity page, a time-in-zone bar and table, and the chart's HR line coloured by zone
+  (a uPlot gradient with hard stops at the zone floors); Progress → Records, the past-year max.

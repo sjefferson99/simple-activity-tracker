@@ -158,25 +158,101 @@ void main() {
       await tester.ensureVisible(find.text('Save as…'));
       await tester.tap(find.text('Save as…'));
       await tester.pumpAndSettle();
-      expect(find.widgetWithText(TextField, 'Folder (optional)'), findsNothing);
+      expect(find.byKey(const ValueKey('save-as-folder')), findsNothing);
       await tester.enterText(find.widgetWithText(TextField, 'Name'), 'Mine');
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
       expect(fake.saveSplitConfigCalls.single.toJson().containsKey('folder'), isFalse);
     });
 
-    testWidgets('Save as on a level-4 server sends the folder', (tester) async {
-      final fake = _fakeAtLevel(ApiLevels.splitLibrary);
-      await _pump(tester, fake);
+    group('Save as… folder dropdown (issue #257)', () {
+      FakeApiClient fakeWithFolders() => _fakeAtLevel(ApiLevels.splitLibrary)
+        ..listSplitConfigsHandler = ({required baseUrl, required token}) async => [
+          _config('Unfiled'),
+          _config('Hill reps', folder: 'Hills'),
+          _config('Track 400s', folder: 'Club'),
+          _config('Week 1', folder: 'Couch to 5K', readOnly: true, source: 'SAT'),
+        ];
 
-      await tester.ensureVisible(find.text('Save as…'));
-      await tester.tap(find.text('Save as…'));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.widgetWithText(TextField, 'Name'), 'Hills');
-      await tester.enterText(find.widgetWithText(TextField, 'Folder (optional)'), ' Club ');
-      await tester.tap(find.text('Save'));
-      await tester.pumpAndSettle();
-      expect(fake.saveSplitConfigCalls.single.toJson()['folder'], 'Club');
+      Future<void> openSaveAs(WidgetTester tester, String name) async {
+        await tester.ensureVisible(find.text('Save as…'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Save as…'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.widgetWithText(TextField, 'Name'), name);
+      }
+
+      Future<void> choose(WidgetTester tester, String option) async {
+        await tester.tap(find.byKey(const ValueKey('save-as-folder')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(option).last);
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> save(WidgetTester tester) async {
+        await tester.tap(
+          find.descendant(of: find.byType(AlertDialog), matching: find.text('Save')),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('offers the default, own folders and New folder…', (tester) async {
+        await _pump(tester, fakeWithFolders());
+        await openSaveAs(tester, 'Mine');
+
+        expect(find.text('Default (My splits)'), findsOneWidget);
+        expect(find.text('No folder'), findsNothing);
+        await tester.tap(find.byKey(const ValueKey('save-as-folder')));
+        await tester.pumpAndSettle();
+        // Own folders only, in order: no template folders.
+        final items = tester
+            .widgetList<DropdownMenuItem<String>>(find.byType(DropdownMenuItem<String>))
+            .map((item) => ((item.child as Text).data))
+            .toSet();
+        expect(items, {'Default (My splits)', 'Club', 'Hills', 'New folder…'});
+      });
+
+      testWidgets('the default sends no folder', (tester) async {
+        final fake = fakeWithFolders();
+        await _pump(tester, fake);
+        await openSaveAs(tester, 'Mine');
+        await save(tester);
+
+        expect(fake.saveSplitConfigCalls.single.toJson()['folder'], '');
+      });
+
+      testWidgets('an existing folder is sent as chosen', (tester) async {
+        final fake = fakeWithFolders();
+        await _pump(tester, fake);
+        await openSaveAs(tester, 'Mine');
+        await choose(tester, 'Hills');
+        await save(tester);
+
+        expect(fake.saveSplitConfigCalls.single.toJson()['folder'], 'Hills');
+      });
+
+      testWidgets('New folder… shows a name box and sends what is typed', (tester) async {
+        final fake = fakeWithFolders();
+        await _pump(tester, fake);
+        await openSaveAs(tester, 'Mine');
+        expect(find.widgetWithText(TextField, 'New folder name'), findsNothing);
+        await choose(tester, 'New folder…');
+        await tester.enterText(find.widgetWithText(TextField, 'New folder name'), ' Track ');
+        await save(tester);
+
+        expect(fake.saveSplitConfigCalls.single.toJson()['folder'], 'Track');
+      });
+
+      testWidgets("starts in the loaded config's folder", (tester) async {
+        final fake = fakeWithFolders();
+        await _pump(tester, fake);
+        await tester.tap(find.text('Track 400s'));
+        await tester.pumpAndSettle();
+        await openSaveAs(tester, 'Track copy');
+        await save(tester);
+
+        expect(fake.saveSplitConfigCalls.single.toJson()['folder'], 'Club');
+      });
     });
 
     testWidgets('a server-info failure falls back to no library', (tester) async {

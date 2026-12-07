@@ -161,6 +161,11 @@ class RunGpxLog {
           '$_extensionsPrefix:split_targets_as': _splitPlan.targetsAsPace
               ? 'pace'
               : 'speed',
+          // How each target is judged (issue #226), only when one isn't
+          // exact — a new extension, so sat:split_plan's format is unchanged
+          // and older servers simply judge every target exactly.
+          '$_extensionsPrefix:split_target_modes':
+              ?_splitPlan.gpxTargetModesValue,
         },
         // When the run's clock ran (issue #161): splits are timed on this
         // clock — since Start, stopped only by Pause — and the fixes alone

@@ -20,6 +20,7 @@ import 'dto/server_info_dto.dart';
 import 'dto/split_config_dto.dart';
 import 'dto/split_source_dto.dart';
 import 'dto/user_dto.dart';
+import 'dto/user_settings_dto.dart';
 import 'upload_payload.dart';
 
 const _requestTimeout = Duration(seconds: 30);
@@ -350,6 +351,25 @@ class HttpApiClient implements ApiClient {
   }
 
   @override
+  Future<SplitConfigDto> updateSplitConfigPlan({
+    required String baseUrl,
+    required String token,
+    required String configId,
+    required SplitConfigSaveRequestDto request,
+  }) async {
+    final response = await _send(
+      () => _client
+          .patch(
+            _uri(baseUrl, '/api/v1/split-configs/${Uri.encodeComponent(configId)}'),
+            headers: {..._authHeaders(token), 'Content-Type': 'application/json'},
+            body: jsonEncode(request.toPlanPatchJson()),
+          )
+          .timeout(_requestTimeout),
+    );
+    return SplitConfigDto.fromJson(_decodeJson(response));
+  }
+
+  @override
   Future<void> deleteSplitConfig({
     required String baseUrl,
     required String token,
@@ -610,6 +630,34 @@ class HttpApiClient implements ApiClient {
           .timeout(_requestTimeout),
     );
     return MySharesDto.fromJson(_decodeJson(response));
+  }
+
+  @override
+  Future<UserSettingsDto> getMySettings({required String baseUrl, required String token}) async {
+    final response = await _send(
+      () => _client
+          .get(_uri(baseUrl, '/api/v1/me/settings'), headers: _authHeaders(token))
+          .timeout(_requestTimeout),
+    );
+    return UserSettingsDto.fromJson(_decodeJson(response));
+  }
+
+  @override
+  Future<UserSettingsDto> patchMyMaxHeartRate({
+    required String baseUrl,
+    required String token,
+    required int? maxHrBpm,
+  }) async {
+    final response = await _send(
+      () => _client
+          .patch(
+            _uri(baseUrl, '/api/v1/me/settings'),
+            headers: {..._authHeaders(token), 'Content-Type': 'application/json'},
+            body: jsonEncode({'max_hr_bpm': maxHrBpm}),
+          )
+          .timeout(_requestTimeout),
+    );
+    return UserSettingsDto.fromJson(_decodeJson(response));
   }
 
   Map<String, dynamic> _decodeJson(http.Response response) =>

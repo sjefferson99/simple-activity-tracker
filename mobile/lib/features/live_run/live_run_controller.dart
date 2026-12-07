@@ -14,6 +14,7 @@ import '../../core/files/run_export_service.dart';
 import '../../core/files/run_file_paths.dart';
 import '../../core/files/run_gpx_log.dart';
 import '../../core/heart_rate/heart_rate_controller.dart';
+import '../../core/heart_rate/max_heart_rate_controller.dart';
 import '../../core/location/geolocator_location_service.dart';
 import '../../core/location/location_permission_state.dart';
 import '../../core/location/location_sample.dart';
@@ -39,6 +40,7 @@ import '../../domain/tracking/metrics_engine.dart';
 import '../../domain/tracking/calibrated_display_speed.dart';
 import '../../domain/tracking/motion_window.dart';
 import '../../domain/tracking/pressure_window.dart';
+import '../../domain/tracking/heart_rate_zones.dart';
 import '../../domain/tracking/run_clock.dart';
 import '../../domain/tracking/run_phase.dart';
 import '../../domain/tracking/live_split_verdict.dart';
@@ -551,7 +553,13 @@ class LiveRunController extends Notifier<LiveRunState> {
   LiveHeartRate? _liveHeartRate() {
     final heartRate = ref.read(heartRateControllerProvider);
     if (!heartRate.isConnected) return null;
-    return LiveHeartRate(bpm: heartRate.bpmAt(DateTime.now()));
+    final bpm = heartRate.bpmAt(DateTime.now());
+    // Issue #245: the zone, once there's a max HR (set, or recorded).
+    final maxHr = ref.read(maxHeartRateControllerProvider).effectiveBpm;
+    return LiveHeartRate(
+      bpm: bpm,
+      zone: bpm != null && maxHr != null ? heartRateZoneFor(bpm, maxHr) : null,
+    );
   }
 
   /// A beep and/or target announcement the moment Start is tapped (issue
@@ -597,6 +605,7 @@ class LiveRunController extends Notifier<LiveRunState> {
         : SplitSizeKind.distanceMeters,
     size: plan.sizeOf(0),
     targetSpeedMps: plan.targetOf(0),
+    targetMode: plan.targetModeOf(0),
   );
 
   /// Detects and plays a split audio cue (issue #125) for this tick, if any

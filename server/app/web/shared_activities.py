@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.activities import track_out
 from app.deps import db_session
+from app.heart_rate_settings import activity_zone_context
 from app.repositories.activity_analyses import SqlAlchemyActivityAnalysisRepository
 from app.repositories.users import SqlAlchemyUserRepository
 from app.sharing import get_history_visible_activity
@@ -46,6 +47,7 @@ def shared_activity_detail(
             "activity": _activity_view(activity, analysis),
             "read_only": True,
             "owner_name": owner.display_name if owner is not None else "",
+            **activity_zone_context(session, owner, analysis),
         },
     )
 

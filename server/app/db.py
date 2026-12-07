@@ -1,4 +1,5 @@
-from collections.abc import Generator
+from collections.abc import Generator, Iterator
+from contextlib import contextmanager
 from functools import lru_cache
 
 from sqlalchemy import Engine, create_engine, event, text
@@ -48,6 +49,35 @@ def get_session() -> Generator[Session]:
         yield session
     finally:
         session.close()
+
+
+@contextmanager
+def immediate_transaction(session: Session) -> Iterator[None]:
+    """Runs the block as its own transaction, committed at the end (rolled
+    back on an exception), holding SQLite's write lock from the start.
+
+    For a long-running writer that shares the database with requests, such
+    as an import working through hundreds of activities. A plain
+    begin_nested() per item doesn't do this: pysqlite sends no BEGIN, so
+    SQLite starts a deferred transaction at the SAVEPOINT. The item reads
+    first (is it already imported?), and if any other request commits before
+    the item's first write (a phone signing in, say), that write fails at
+    once with "database is locked". busy_timeout can't help, since the
+    item's snapshot is already stale. BEGIN IMMEDIATE takes the write lock
+    up front instead, so either side simply waits for the other, as it does
+    for ordinary requests. Anything the session had pending is committed
+    first."""
+    session.commit()
+    try:
+        # Inside the try: if another writer holds the lock past
+        # busy_timeout, this raises and the session still gets rolled back.
+        if session.get_bind().dialect.name == "sqlite":
+            session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+        yield
+    except BaseException:
+        session.rollback()
+        raise
+    session.commit()
 
 
 def check_db_connection() -> bool:

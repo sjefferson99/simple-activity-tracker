@@ -84,13 +84,96 @@ class SplitPlanController extends Notifier<SplitPlan> {
     );
   }
 
+  /// Changes the plan in place: an edit on the Splits screen. The saved
+  /// config it was loaded from (if any) is kept, so Save can update it.
   Future<void> select(SplitPlan plan) async {
     _userHasSelected = true;
     state = plan;
     await _writePlan(plan);
   }
 
+  /// Replaces the plan with a saved config's (issue #256) and remembers
+  /// [source] as where it came from, or forgets it when null (a template,
+  /// which can't be saved over).
+  Future<void> load(SplitPlan plan, {required LoadedSplitConfig? source}) async {
+    await ref.read(loadedSplitConfigProvider.notifier).set(source);
+    await select(plan);
+  }
+
   Future<void> _writePlan(SplitPlan plan) async {
     await _storage.write(key: _splitPlanKey, value: jsonEncode(plan.toJson()));
+  }
+}
+
+const _loadedSplitConfigKey = 'split_plan_loaded_config';
+
+/// The user's own saved config the current plan was loaded from (issue
+/// #256), so Save can update it. Its folder is only for display.
+class LoadedSplitConfig {
+  final String id;
+  final String name;
+  final String? folder;
+
+  const LoadedSplitConfig({required this.id, required this.name, this.folder});
+
+  Map<String, Object?> toJson() => {'id': id, 'name': name, 'folder': folder};
+
+  static LoadedSplitConfig? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final id = json['id'];
+    final name = json['name'];
+    final folder = json['folder'];
+    if (id is! String || name is! String) return null;
+    return LoadedSplitConfig(id: id, name: name, folder: folder is String ? folder : null);
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is LoadedSplitConfig &&
+      other.id == id &&
+      other.name == name &&
+      other.folder == folder;
+
+  @override
+  int get hashCode => Object.hash(id, name, folder);
+}
+
+final loadedSplitConfigProvider =
+    NotifierProvider<LoadedSplitConfigController, LoadedSplitConfig?>(
+      LoadedSplitConfigController.new,
+    );
+
+/// Persisted alongside the plan, so Save still knows its config after the
+/// app restarts. Set through [SplitPlanController.load], after a save, or
+/// when the server's list shows the config was renamed, moved or deleted.
+class LoadedSplitConfigController extends Notifier<LoadedSplitConfig?> {
+  FlutterSecureStorage get _storage => const FlutterSecureStorage();
+
+  bool _hasBeenSet = false;
+
+  @override
+  LoadedSplitConfig? build() {
+    unawaited(_load());
+    return null;
+  }
+
+  Future<void> _load() async {
+    final stored = await _storage.read(key: _loadedSplitConfigKey);
+    if (stored == null || _hasBeenSet) return;
+    try {
+      state = LoadedSplitConfig.fromJson(jsonDecode(stored));
+    } on FormatException {
+      // Unreadable: Save is just not offered until a config is loaded.
+    }
+  }
+
+  Future<void> set(LoadedSplitConfig? config) async {
+    _hasBeenSet = true;
+    state = config;
+    if (config == null) {
+      await _storage.delete(key: _loadedSplitConfigKey);
+    } else {
+      await _storage.write(key: _loadedSplitConfigKey, value: jsonEncode(config.toJson()));
+    }
   }
 }

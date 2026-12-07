@@ -55,10 +55,31 @@ final _savedSplitConfigsProvider =
       if (baseUrl == null || token == null) {
         return const [];
       }
-      return ref
+      final configs = await ref
           .read(apiClientProvider)
           .listSplitConfigs(baseUrl: baseUrl, token: token);
+      // A fetch superseded meanwhile (invalidated, e.g. by a save) may
+      // predate a config that was just remembered: only the latest fetch
+      // reconciles. (Riverpod would also throw on this unmounted ref.)
+      if (ref.mounted) await _reconcileLoadedConfig(ref, configs);
+      return configs;
     });
+
+/// Keeps the remembered "loaded from" config (issue #256) in step with the
+/// server: renamed or moved on the web updates it, gone (deleted, or a
+/// different server or account) forgets it, so Save is never offered for a
+/// config that isn't there.
+Future<void> _reconcileLoadedConfig(Ref ref, List<SplitConfigDto> configs) async {
+  final loaded = ref.read(loadedSplitConfigProvider);
+  if (loaded == null) return;
+  final match = configs.where((c) => c.id == loaded.id && !c.readOnly).firstOrNull;
+  final current = match == null ? null : _loadedFrom(match);
+  if (current == loaded) return;
+  await ref.read(loadedSplitConfigProvider.notifier).set(current);
+}
+
+LoadedSplitConfig _loadedFrom(SplitConfigDto config) =>
+    LoadedSplitConfig(id: config.id, name: config.name, folder: config.folderName);
 
 /// Re-fetches the saved split configs list from the server — used by the
 /// Splits screen's pull-to-refresh gesture (`RefreshIndicator`) so "reload
@@ -92,10 +113,12 @@ bool _hasLibrary(WidgetRef ref) =>
     (ref.watch(_serverApiLevelProvider).value ?? kLegacyServerApiLevel) >=
     ApiLevels.splitLibrary;
 
-/// "Load from saved" and "Save as..." — issue #126. Picking a saved config
-/// just copies its plan into the current one (SplitPlanController); nothing
-/// remembers which saved config the current plan came from (O5), so this
-/// section never re-renders because the current plan changed elsewhere.
+/// "Load from saved", "Save" and "Save as..." — issues #126 and #256.
+/// Picking a saved config copies its plan into the current one
+/// (SplitPlanController) and remembers which of the user's own configs it
+/// came from ([loadedSplitConfigProvider]), so Save can update that config
+/// after the plan is tweaked. Save as… always makes a new one (or replaces
+/// a same-named one, after asking).
 class SavedSplitConfigsSection extends ConsumerWidget {
   const SavedSplitConfigsSection({super.key});
 
@@ -138,7 +161,7 @@ class SavedSplitConfigsSection extends ConsumerWidget {
         else ...[
           const _LoadFromSavedList(),
           const SizedBox(height: 12),
-          const _SaveAsButton(),
+          const _SaveButtons(),
         ],
       ],
     );
@@ -221,7 +244,10 @@ class _LoadFromSavedList extends ConsumerWidget {
     ),
     trailing: const Icon(Icons.download_outlined),
     onTap: () async {
-      await ref.read(splitPlanControllerProvider.notifier).select(config.plan);
+      // A template is load-only, so there's nothing for Save to update.
+      await ref
+          .read(splitPlanControllerProvider.notifier)
+          .load(config.plan, source: config.readOnly ? null : _loadedFrom(config));
       if (context.mounted) {
         ScaffoldMessenger.of(
           context,
@@ -319,76 +345,166 @@ Future<int> _serverApiLevel(ApiClient api, String baseUrl, String token) async {
   }
 }
 
-class _SaveAsButton extends ConsumerStatefulWidget {
-  const _SaveAsButton();
+/// "Save" (issue #256), shown only when the current plan was loaded from one
+/// of the user's own configs, and "Save as…".
+class _SaveButtons extends ConsumerStatefulWidget {
+  const _SaveButtons();
 
   @override
-  ConsumerState<_SaveAsButton> createState() => _SaveAsButtonState();
+  ConsumerState<_SaveButtons> createState() => _SaveButtonsState();
 }
 
-class _SaveAsButtonState extends ConsumerState<_SaveAsButton> {
+class _SaveButtonsState extends ConsumerState<_SaveButtons> {
   bool _saving = false;
 
   @override
   Widget build(BuildContext context) {
-    return OutlinedButton.icon(
-      onPressed: _saving ? null : () => _promptAndSave(context),
-      icon: const Icon(Icons.save_outlined),
-      label: const Text('Save as…'),
+    final loaded = ref.watch(loadedSplitConfigProvider);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (loaded != null) ...[
+          Text(
+            [
+              'Loaded from "${loaded.name}"',
+              if (loaded.folder != null) 'in ${loaded.folder}',
+            ].join(' '),
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 8),
+        ],
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            if (loaded != null)
+              FilledButton.icon(
+                onPressed: _saving ? null : () => _update(context, loaded),
+                icon: const Icon(Icons.save),
+                label: const Text('Save'),
+              ),
+            OutlinedButton.icon(
+              onPressed: _saving ? null : () => _promptAndSave(context),
+              icon: const Icon(Icons.save_as_outlined),
+              label: const Text('Save as…'),
+            ),
+          ],
+        ),
+      ],
     );
   }
 
   Future<void> _promptAndSave(BuildContext context) async {
     final withFolder = _hasLibrary(ref);
-    final answer = await _promptForName(context, withFolder: withFolder);
+    final answer = await showDialog<({String name, String? folder})>(
+      context: context,
+      builder: (_) => _SaveAsDialog(
+        folders: withFolder ? _ownFolders() : null,
+        initialFolder: ref.read(loadedSplitConfigProvider)?.folder,
+      ),
+    );
     if (answer == null || answer.name.trim().isEmpty) return;
     if (!context.mounted) return;
     await _save(context, answer.name.trim(), overwrite: false, folder: answer.folder);
   }
 
-  /// The name, and the folder when the server has folders (issue #143):
-  /// null there means "don't send one" (an older server), blank "none".
-  Future<({String name, String? folder})?> _promptForName(
-    BuildContext context, {
-    required bool withFolder,
-  }) {
-    final name = TextEditingController();
-    final folder = TextEditingController();
-    ({String name, String? folder}) answer() =>
-        (name: name.text, folder: withFolder ? folder.text : null);
-    return showDialog<({String name, String? folder})>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Save split config as'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: name,
-              autofocus: true,
-              decoration: const InputDecoration(labelText: 'Name'),
-              onSubmitted: (_) => Navigator.of(context).pop(answer()),
-            ),
-            if (withFolder)
-              TextField(
-                controller: folder,
-                decoration: const InputDecoration(labelText: 'Folder (optional)'),
-                onSubmitted: (_) => Navigator.of(context).pop(answer()),
-              ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(answer()),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
+  /// The folders the user's own configs are filed in, for the Save as…
+  /// dropdown (issue #257). Empty when the list hasn't loaded: the user
+  /// can still pick the default or type a new folder.
+  List<String> _ownFolders() {
+    final configs = ref.read(_savedSplitConfigsProvider).value ?? const [];
+    return {
+      for (final c in configs)
+        if (!c.readOnly && c.folderName != null) c.folderName!,
+    }.toList()..sort(naturalCompare);
+  }
+
+  /// The plan to send, shaped for the server's API level: repeat groups and
+  /// target modes (issue #226) are only kept by a newer server, so ask it.
+  /// Otherwise a folder only ever comes from a dialog that knew the server
+  /// has the library, so that level stands in for asking again.
+  Future<SplitConfigSaveRequestDto> _request(
+    ApiClient api,
+    String baseUrl,
+    String token,
+    String name, {
+    bool overwrite = false,
+    String? folder,
+  }) async {
+    final plan = ref.read(splitPlanControllerProvider);
+    return SplitConfigSaveRequestDto(
+      name: name,
+      plan: plan,
+      overwrite: overwrite,
+      serverApiLevel: plan.hasRepeatBlocks || plan.hasBoundTargets
+          ? await _serverApiLevel(api, baseUrl, token)
+          : folder != null
+          ? ApiLevels.splitLibrary
+          : kLegacyServerApiLevel,
+      folder: folder,
     );
+  }
+
+  Future<_ServerCreds> _signedIn() async {
+    final auth = await ref.read(authStateControllerProvider.future);
+    final baseUrl = auth.serverUrl;
+    final token = auth.token;
+    if (baseUrl == null || token == null) {
+      throw StateError('Not signed in');
+    }
+    return _ServerCreds(baseUrl: baseUrl, token: token);
+  }
+
+  void _showSaved(BuildContext context, SplitConfigSaveRequestDto request, String name) {
+    // An older server keeps the splits but not how they're grouped.
+    final note = request.plan.hasRepeatBlocks && !request.sendsLayout
+        ? ' (without its repeat groups: this server is too old to store them)'
+        : '';
+    _snack(context, 'Saved "$name"$note');
+  }
+
+  void _snack(BuildContext context, String message) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  /// Save (issue #256): writes the current plan over the config it was
+  /// loaded from, keeping that config's name and folder.
+  Future<void> _update(BuildContext context, LoadedSplitConfig loaded) async {
+    setState(() => _saving = true);
+    try {
+      final creds = await _signedIn();
+      final api = ref.read(apiClientProvider);
+      final request = await _request(api, creds.baseUrl, creds.token, loaded.name);
+      final saved = await api.updateSplitConfigPlan(
+        baseUrl: creds.baseUrl,
+        token: creds.token,
+        configId: loaded.id,
+        request: request,
+      );
+      await ref.read(loadedSplitConfigProvider.notifier).set(_loadedFrom(saved));
+      ref.invalidate(_savedSplitConfigsProvider);
+      if (context.mounted) _showSaved(context, request, saved.name);
+    } on ApiRejectedException catch (e) {
+      if (e.statusCode == 404) {
+        // Deleted since it was loaded (e.g. on the web): forget it.
+        await ref.read(loadedSplitConfigProvider.notifier).set(null);
+        ref.invalidate(_savedSplitConfigsProvider);
+        if (context.mounted) {
+          _snack(
+            context,
+            '"${loaded.name}" no longer exists on the server. Use Save as… to save it again.',
+          );
+        }
+      } else if (context.mounted) {
+        _snack(context, 'Could not save: ${e.message}');
+      }
+    } on Object catch (e) {
+      if (context.mounted) {
+        _snack(context, 'Could not save: ${e is ApiException ? e.message : e}');
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   Future<void> _save(
@@ -399,41 +515,25 @@ class _SaveAsButtonState extends ConsumerState<_SaveAsButton> {
   }) async {
     setState(() => _saving = true);
     try {
-      final auth = await ref.read(authStateControllerProvider.future);
-      final baseUrl = auth.serverUrl;
-      final token = auth.token;
-      if (baseUrl == null || token == null) {
-        throw StateError('Not signed in');
-      }
-      final plan = ref.read(splitPlanControllerProvider);
+      final creds = await _signedIn();
       final api = ref.read(apiClientProvider);
-      final request = SplitConfigSaveRequestDto(
-        name: name,
-        plan: plan,
+      final request = await _request(
+        api,
+        creds.baseUrl,
+        creds.token,
+        name,
         overwrite: overwrite,
-        // A folder only ever comes from a dialog that knew the server has
-        // the library, so that level stands in for asking again.
-        serverApiLevel: folder != null
-            ? ApiLevels.splitLibrary
-            : plan.hasRepeatBlocks
-            ? await _serverApiLevel(api, baseUrl, token)
-            : kLegacyServerApiLevel,
         folder: folder,
       );
-      await api.saveSplitConfig(
-        baseUrl: baseUrl,
-        token: token,
+      final saved = await api.saveSplitConfig(
+        baseUrl: creds.baseUrl,
+        token: creds.token,
         request: request,
       );
+      // The plan now matches the config just saved, so Save updates that.
+      await ref.read(loadedSplitConfigProvider.notifier).set(_loadedFrom(saved));
       ref.invalidate(_savedSplitConfigsProvider);
-      if (context.mounted) {
-        // An older server keeps the splits but not how they're grouped.
-        final note = plan.hasRepeatBlocks && !request.sendsLayout
-            ? ' (without its repeat groups: this server is too old to store them)'
-            : '';
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Saved "$name"$note')));
-      }
+      if (context.mounted) _showSaved(context, request, name);
     } on ApiRejectedException catch (e) {
       if (e.statusCode == 409 && context.mounted) {
         final replace = await showDialog<bool>(
@@ -460,24 +560,113 @@ class _SaveAsButtonState extends ConsumerState<_SaveAsButton> {
           return;
         }
       } else if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Could not save: ${_describeConfigsError(e)}'),
-          ),
-        );
+        _snack(context, 'Could not save: ${_describeConfigsError(e)}');
       }
     } on Object catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Could not save: ${e is ApiException ? e.message : e}',
-            ),
-          ),
-        );
+        _snack(context, 'Could not save: ${e is ApiException ? e.message : e}');
       }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+}
+
+/// The "New folder…" choice in [_SaveAsDialog]'s dropdown. NUL can't be in
+/// a folder name anyone types, so it can't clash with a real folder.
+const _newFolderChoice = '\u0000new';
+
+/// Asks for the name, and the folder when [folders] is given (a server
+/// with folders, issue #143): a dropdown of the user's folders, the default
+/// ("My splits", stored as no folder) and "New folder…", which shows a name
+/// box (issue #257). Pops the name and the folder: null means "don't send
+/// one" (an older server), blank means the default.
+class _SaveAsDialog extends StatefulWidget {
+  final List<String>? folders;
+  final String? initialFolder;
+
+  const _SaveAsDialog({required this.folders, this.initialFolder});
+
+  @override
+  State<_SaveAsDialog> createState() => _SaveAsDialogState();
+}
+
+class _SaveAsDialogState extends State<_SaveAsDialog> {
+  final _name = TextEditingController();
+  final _newFolder = TextEditingController();
+  late String _folderChoice;
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = widget.initialFolder;
+    _folderChoice = initial != null && (widget.folders?.contains(initial) ?? false)
+        ? initial
+        : '';
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _newFolder.dispose();
+    super.dispose();
+  }
+
+  String? get _folder {
+    if (widget.folders == null) return null;
+    return _folderChoice == _newFolderChoice ? _newFolder.text : _folderChoice;
+  }
+
+  void _submit() => Navigator.of(context).pop((name: _name.text, folder: _folder));
+
+  @override
+  Widget build(BuildContext context) {
+    final folders = widget.folders;
+    return AlertDialog(
+      title: const Text('Save split config as'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _name,
+            autofocus: true,
+            decoration: const InputDecoration(labelText: 'Name'),
+            onSubmitted: (_) => _submit(),
+          ),
+          if (folders != null) ...[
+            DropdownButtonFormField<String>(
+              key: const ValueKey('save-as-folder'),
+              initialValue: _folderChoice,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Folder'),
+              items: [
+                const DropdownMenuItem(value: '', child: Text('Default (My splits)')),
+                for (final folder in folders)
+                  DropdownMenuItem(
+                    value: folder,
+                    child: Text(folder, overflow: TextOverflow.ellipsis),
+                  ),
+                const DropdownMenuItem(value: _newFolderChoice, child: Text('New folder…')),
+              ],
+              onChanged: (value) => setState(() => _folderChoice = value ?? ''),
+            ),
+            if (_folderChoice == _newFolderChoice)
+              TextField(
+                controller: _newFolder,
+                autofocus: true,
+                decoration: const InputDecoration(labelText: 'New folder name'),
+                onSubmitted: (_) => _submit(),
+              ),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('Save')),
+      ],
+    );
   }
 }

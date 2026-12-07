@@ -1,5 +1,6 @@
 import '../../core/units/units.dart' show DistanceUnit;
 import 'split_preference.dart';
+import 'split_target.dart';
 
 /// Maximum number of splits a custom plan may define — generous for any
 /// real workout (an interval session rarely has more than a couple dozen
@@ -17,37 +18,50 @@ class PlannedSplit {
   /// Target average speed for this split, in m/s, or null for no target.
   final double? targetSpeedMps;
 
-  const PlannedSplit({required this.size, this.targetSpeedMps});
+  /// How [targetSpeedMps] is judged (issue #226). Kept when the target is
+  /// cleared, so re-entering a target keeps the mode the split had.
+  final SplitTargetMode targetMode;
+
+  const PlannedSplit({
+    required this.size,
+    this.targetSpeedMps,
+    this.targetMode = SplitTargetMode.exact,
+  });
 
   PlannedSplit copyWith({
     double? size,
     double? targetSpeedMps,
     bool clearTarget = false,
+    SplitTargetMode? targetMode,
   }) => PlannedSplit(
     size: size ?? this.size,
     targetSpeedMps: clearTarget
         ? null
         : (targetSpeedMps ?? this.targetSpeedMps),
+    targetMode: targetMode ?? this.targetMode,
   );
 
   Map<String, Object?> toJson() => {
     'size': size,
     if (targetSpeedMps != null) 'targetSpeedMps': targetSpeedMps,
+    if (targetMode.isBound) 'targetMode': targetMode.wireName,
   };
 
   factory PlannedSplit.fromJson(Map<String, Object?> json) => PlannedSplit(
     size: (json['size'] as num).toDouble(),
     targetSpeedMps: (json['targetSpeedMps'] as num?)?.toDouble(),
+    targetMode: SplitTargetMode.fromWire(json['targetMode']),
   );
 
   @override
   bool operator ==(Object other) =>
       other is PlannedSplit &&
       other.size == size &&
-      other.targetSpeedMps == targetSpeedMps;
+      other.targetSpeedMps == targetSpeedMps &&
+      other.targetMode == targetMode;
 
   @override
-  int get hashCode => Object.hash(size, targetSpeedMps);
+  int get hashCode => Object.hash(size, targetSpeedMps, targetMode);
 }
 
 /// One entry of a custom plan as the editor lays it out (issue #225): a
@@ -157,6 +171,9 @@ class SplitPlan {
   /// get no target either — see [targetOf]) when [isCustom].
   final double? rollingTargetSpeedMps;
 
+  /// How [rollingTargetSpeedMps] is judged (issue #226).
+  final SplitTargetMode rollingTargetMode;
+
   /// Empty = rolling plan (every split sized/targeted per [base] and
   /// [rollingTargetSpeedMps]). Non-empty = a custom plan: splits 1..N sized
   /// and targeted individually, then rolling on at [base]'s size with no
@@ -178,6 +195,7 @@ class SplitPlan {
   const SplitPlan({
     required this.base,
     this.rollingTargetSpeedMps,
+    this.rollingTargetMode = SplitTargetMode.exact,
     this.customSplits = const [],
     this.customLayout = const [],
     this.targetsAsPace = true,
@@ -225,6 +243,36 @@ class SplitPlan {
     return rollingTargetSpeedMps;
   }
 
+  /// How [targetOf] the same split is judged (issue #226): the custom
+  /// split's own mode, [rollingTargetMode] for a rolling plan, or exact
+  /// where there's no target at all.
+  SplitTargetMode targetModeOf(int splitIndex) {
+    if (targetOf(splitIndex) == null) return SplitTargetMode.exact;
+    if (isCustom) return customSplits[splitIndex].targetMode;
+    return rollingTargetMode;
+  }
+
+  /// Whether any target in the plan is judged other than exactly.
+  bool get hasBoundTargets => isCustom
+      ? customSplits.any((s) => s.targetSpeedMps != null && s.targetMode.isBound)
+      : rollingTargetSpeedMps != null && rollingTargetMode.isBound;
+
+  /// The value written to the GPX's `sat:split_target_modes` extension
+  /// (issue #226): one mode per `sat:split_plan` entry for a custom plan, or
+  /// the rolling target's mode, joined by `;`. Null (no element written)
+  /// when every target is exact, so such a GPX is unchanged from before
+  /// #226. A split without a target is written as `exact`. New meaning gets
+  /// a new extension (docs/VERSIONING.md §5): `sat:split_plan` is unchanged.
+  String? get gpxTargetModesValue {
+    if (!hasBoundTargets) return null;
+    if (!isCustom) return rollingTargetMode.wireName;
+    return [
+      for (final s in customSplits)
+        (s.targetSpeedMps == null ? SplitTargetMode.exact : s.targetMode)
+            .wireName,
+    ].join(';');
+  }
+
   double get _baseSizeInPlanUnits => switch (base.kind) {
     SplitKind.distanceKm => base.value * 1000.0,
     SplitKind.distanceMi => base.value * metersPerMile,
@@ -262,6 +310,8 @@ class SplitPlan {
     },
     if (rollingTargetSpeedMps != null)
       'rollingTargetSpeedMps': rollingTargetSpeedMps,
+    if (rollingTargetMode.isBound)
+      'rollingTargetMode': rollingTargetMode.wireName,
     'customSplits': [for (final s in customSplits) s.toJson()],
     if (customLayout.isNotEmpty)
       'customLayout': [for (final e in customLayout) e.toJson()],
@@ -306,6 +356,7 @@ class SplitPlan {
       return SplitPlan(
         base: base,
         rollingTargetSpeedMps: rollingTargetSpeedMps,
+        rollingTargetMode: SplitTargetMode.fromWire(json['rollingTargetMode']),
         customSplits: customSplits,
         customLayout: customLayout,
         targetsAsPace: json['targetsAsPace'] as bool? ?? true,
@@ -374,6 +425,7 @@ class SplitPlan {
     SplitPreference? base,
     double? rollingTargetSpeedMps,
     bool clearRollingTarget = false,
+    SplitTargetMode? rollingTargetMode,
     List<PlannedSplit>? customSplits,
     List<PlanEntry>? customEntries,
     bool? targetsAsPace,
@@ -399,6 +451,7 @@ class SplitPlan {
       rollingTargetSpeedMps: clearRollingTarget
           ? null
           : (rollingTargetSpeedMps ?? this.rollingTargetSpeedMps),
+      rollingTargetMode: rollingTargetMode ?? this.rollingTargetMode,
       customSplits: splits,
       customLayout: layout,
       targetsAsPace: targetsAsPace ?? this.targetsAsPace,
@@ -410,6 +463,7 @@ class SplitPlan {
       other is SplitPlan &&
       other.base == base &&
       other.rollingTargetSpeedMps == rollingTargetSpeedMps &&
+      other.rollingTargetMode == rollingTargetMode &&
       _listEquals(other.customSplits, customSplits) &&
       _listEquals(other.customLayout, customLayout) &&
       other.targetsAsPace == targetsAsPace;
@@ -418,6 +472,7 @@ class SplitPlan {
   int get hashCode => Object.hash(
     base,
     rollingTargetSpeedMps,
+    rollingTargetMode,
     Object.hashAll(customSplits),
     Object.hashAll(customLayout),
     targetsAsPace,

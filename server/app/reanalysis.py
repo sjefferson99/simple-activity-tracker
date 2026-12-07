@@ -22,14 +22,16 @@ from sqlalchemy import ColumnElement, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.analysis.gpx_parser import GpxParseError, parse_gpx, parse_split_plan
+from app.analysis.gpx_parser import GpxParseError, SplitPlanData, parse_gpx, parse_split_plan
 from app.analysis.track_sampling import DEFAULT_MAX_POINTS, sample_track
 from app.analysis.v1 import (
     ANALYSIS_VERSION,
     AnalyzerV1,
+    avg_hr_from_result,
     distance_and_duration_from_result,
     elapsed_and_gain_from_result,
     endpoints_from_result,
+    peak_hr_from_result,
 )
 from app.api.v1.activities import _split_plan_to_json
 from app.config import get_settings
@@ -77,6 +79,29 @@ def stale_activity_ids() -> list[str]:
         return list(session.execute(stmt).scalars())
 
 
+_TARGET_MODE_KEYS = ("rolling_target_mode", "custom_target_modes")
+
+
+def _split_plan_backfill(
+    stored: dict[str, Any] | None, parsed: SplitPlanData | None
+) -> dict[str, Any] | None:
+    """What reanalysis writes to Activity.split_plan, or None to leave it.
+    A null column gets the plan from the GPX (issue #100). A stored plan is
+    otherwise never rewritten, except to add target modes (issue #226) the
+    GPX carries but the row lacks: a GPX uploaded from a newer app to a
+    server older than #226 kept its sat:split_target_modes, which only a
+    reanalysis can pick up."""
+    if parsed is None:
+        return None
+    parsed_json = _split_plan_to_json(parsed)
+    if stored is None:
+        return parsed_json
+    if any(k in stored for k in _TARGET_MODE_KEYS):
+        return None
+    modes = {k: parsed_json[k] for k in _TARGET_MODE_KEYS if k in parsed_json}
+    return {**stored, **modes} if modes else None
+
+
 def _analyze(
     activity: Activity, previous: ActivityAnalysis | None, blob_store: LocalFileBlobStore
 ) -> tuple[
@@ -99,11 +124,7 @@ def _analyze(
         # plan" control and the custom-plan heading/controls would never
         # appear for it.
         split_plan = parse_split_plan(gpx_bytes)
-        backfill = (
-            _split_plan_to_json(split_plan)
-            if split_plan is not None and activity.split_plan is None
-            else None
-        )
+        backfill = _split_plan_backfill(activity.split_plan, split_plan)
         corrected, terrain = terrain_correct(
             track, previous.result if previous is not None else None
         )
@@ -169,6 +190,8 @@ def _reanalyze_one(
             "end_lon": end_lon,
             "elapsed_seconds": elapsed_seconds,
             "elevation_gain_m": elevation_gain_m,
+            "avg_hr_bpm": avg_hr_from_result(result),
+            "peak_hr_bpm": peak_hr_from_result(result),
             "track": cached_track,
             "error": error,
             "computed_at": datetime.now(UTC),

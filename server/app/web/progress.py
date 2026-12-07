@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.orm import Session
 
 from app.deps import db_session
+from app.heart_rate_settings import max_heart_rate
 from app.progress import (
     TREND_ROLLING_WINDOW,
     Granularity,
@@ -56,6 +57,10 @@ def _trend_json(stats: Any) -> list[dict[str, object]]:
             "speed_kmh": round(point.avg_speed_mps * 3.6, 2),
             "rolling_distance_km": round(point.rolling_distance_m / 1000, 3),
             "rolling_speed_kmh": round(point.rolling_speed_mps * 3.6, 2),
+            "hr_bpm": None if point.avg_hr_bpm is None else round(point.avg_hr_bpm, 1),
+            "rolling_hr_bpm": (
+                None if point.rolling_hr_bpm is None else round(point.rolling_hr_bpm, 1)
+            ),
         }
         for point in trend(stats)
     ]
@@ -98,6 +103,8 @@ def progress_page(
             "rolling_window": TREND_ROLLING_WINDOW,
             "effort_records": [] if is_all else best_effort_records(session, user.id, selected),
             "activity_records": [] if is_all else activity_records(stats, selected),
+            # Issue #245: one max HR per person, so the same on every tab.
+            "hr_max": max_heart_rate(session, user),
         }
     )
     return templates.TemplateResponse(request, "progress.html", context)

@@ -109,6 +109,9 @@ class _SplitTargetRow extends StatelessWidget {
     final distanceM = readDouble(split, 'distance_m')!;
     final avgSpeedMps = readDouble(split, 'avg_speed_mps');
     final targetSpeedMps = readDouble(split, 'target_speed_mps');
+    // Issue #226: missing from servers before API level 7 (every target
+    // judged exactly then), so read tolerantly; unknown values are exact.
+    final targetMode = SplitTargetMode.fromWire(readString(split, 'target_mode'));
     final verdictName = readString(split, 'verdict');
 
     final verdict = switch (verdictName) {
@@ -147,7 +150,7 @@ class _SplitTargetRow extends StatelessWidget {
                 Text(
                   targetSpeedMps == null || avgSpeedMps == null
                       ? '—'
-                      : formatSpeedDelta(avgSpeedMps, targetSpeedMps, speedUnit),
+                      : formatTargetDelta(avgSpeedMps, targetSpeedMps, speedUnit, targetMode),
                   style: TextStyle(fontSize: 12, color: valueColor),
                 ),
             ],

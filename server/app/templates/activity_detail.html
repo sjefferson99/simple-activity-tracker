@@ -47,7 +47,7 @@
 
 {% if activity.analysis.status == "done" %}
 <div class="card">
-  <h2>Pace &amp; elevation</h2>
+  <h2>{% if activity.analysis.result.get('heart_rate') %}Pace, elevation &amp; heart rate{% else %}Pace &amp; elevation{% endif %}</h2>
   <label for="chart_x_unit">X axis</label>
   <select id="chart_x_unit" aria-label="Chart X axis unit" style="width:auto; margin-bottom:0.75rem;">
     <option value="time" selected>Time</option>
@@ -94,6 +94,17 @@
       </div>
       <div class="label">Elevation loss</div>
     </div>
+    {% set heart_rate = result.get('heart_rate') %}
+    {% if heart_rate %}
+    <div class="stat" data-testid="avg-hr">
+      <div class="value">{{ heart_rate.avg_bpm | bpm }}</div>
+      <div class="label">Avg heart rate</div>
+    </div>
+    <div class="stat" data-testid="max-hr">
+      <div class="value">{{ heart_rate.max_bpm | bpm }}</div>
+      <div class="label">Max heart rate</div>
+    </div>
+    {% endif %}
   </div>
   {# Issue #5: say whether heights were corrected to the terrain model. #}
   {% set terrain = result.elevation.get('terrain') or {} %}
@@ -110,6 +121,30 @@
     Heights are as recorded, not corrected to terrain data (correction is off on this server).
     {% endif %}
   </p>
+
+  {# Issue #245: time in each heart rate zone, from the owner's max HR. #}
+  {% if hr_zone_times %}
+  <h2 style="margin-top:1.5rem;">Heart rate zones</h2>
+  <p class="muted">Zones are % of {% if read_only %}{{ owner_name }}'s{% else %}your{% endif %} max heart rate, {{ hr_max.effective_bpm }} bpm{% if hr_max.set_bpm is none %} (the highest held in the past year{% if not read_only %}; <a href="/settings#heart-rate">set your own</a>{% endif %}){% endif %}.</p>
+  <div class="zone-bar" data-testid="hr-zone-bar" role="img" aria-label="Time in heart rate zones: {% for z in hr_zone_times %}{{ z.label }} {{ "%.0f"|format(z.percent) }}%{% if not loop.last %}, {% endif %}{% endfor %}">
+    {% for z in hr_zone_times %}{% if z.percent > 0 %}<span style="width: {{ "%.2f"|format(z.percent) }}%; background: {{ z.colour }};" title="{{ z.label }}: {{ z.seconds | duration }}"></span>{% endif %}{% endfor %}
+  </div>
+  <table data-testid="hr-zones">
+    <thead><tr><th>Zone</th><th>Heart rate</th><th>Time</th><th>%</th></tr></thead>
+    <tbody>
+      {% for z in hr_zone_times %}
+      <tr>
+        <td><span class="zone-swatch" style="background: {{ z.colour }};"></span>{{ z.label }}</td>
+        <td>{{ z.range_text }}</td>
+        <td>{{ z.seconds | duration }}</td>
+        <td>{{ "%.0f"|format(z.percent) }}%</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% elif result.get('heart_rate') and hr_max is not none and hr_max.effective_bpm is none and not read_only %}
+  <p class="muted" data-testid="hr-zones-hint">Set a max heart rate in <a href="/settings#heart-rate">Settings</a> to see heart rate zones.</p>
+  {% endif %}
 
   {% if result.best_efforts %}
   <h2 style="margin-top:1.5rem;">Best efforts</h2>
@@ -411,6 +446,10 @@
       const paceKmh = series.map((s) => (s.speed_mps != null ? s.speed_mps * 3.6 : null));
       const ele = series.map((s) => s.ele_m);
       const distM = series.map((s) => s.dist_m);
+      // Heart rate (issue #244): only activities that have it carry hr_bpm,
+      // and only those get the line and its axis.
+      const hasHr = series.some((s) => s.hr_bpm != null);
+      const hr = series.map((s) => (s.hr_bpm != null ? s.hr_bpm : null));
       // x-axis values and matching label/formatter/split-boundary accessor
       // per unit (issue #58) — 'time' is moving-time seconds (the original
       // axis), 'km'/'mi' are cumulative distance. Switching units rebuilds
@@ -484,31 +523,67 @@
         }
       }
 
+      // Heart rate zones (issue #245): with a max HR, the HR line takes each
+      // zone's colour wherever it's in that zone. A vertical gradient on the
+      // bpm scale with hard stops at the zone floors, rebuilt on every draw
+      // since the scale's range follows the data and the chart's size.
+      const hrZoneBands = {{ hr_zone_bands | tojson }};
+      function hrZoneStroke(u) {
+        const scale = u.scales.bpm;
+        if (scale == null || scale.min == null || scale.max == null || scale.max <= scale.min) {
+          return '#dc2626';
+        }
+        const y0 = u.valToPos(scale.min, 'bpm', true);
+        const y1 = u.valToPos(scale.max, 'bpm', true);
+        const gradient = u.ctx.createLinearGradient(0, y0, 0, y1);
+        const frac = (bpm) => Math.min(1, Math.max(0, (bpm - scale.min) / (scale.max - scale.min)));
+        hrZoneBands.forEach((band, i) => {
+          const next = hrZoneBands[i + 1];
+          gradient.addColorStop(frac(band.from_bpm), band.colour);
+          gradient.addColorStop(next ? frac(next.from_bpm) : 1, band.colour);
+        });
+        return gradient;
+      }
+
       function buildChart(unit) {
         const x = xByUnit[unit];
         if (chartInstance) {
           chartInstance.destroy();
+        }
+        const seriesOpts = [
+          unit === 'time'
+            ? { label: x.label, value: (u, v) => (v == null ? '--' : formatHms(v)) }
+            : { label: x.label },
+          { label: 'Speed (km/h)', stroke: '#0f766e', scale: 'kmh' },
+          { label: 'Elevation (m)', stroke: '#2563eb', scale: 'ele' },
+        ];
+        const axes = [
+          unit === 'time' ? { values: (u, ticks) => ticks.map(formatHms) } : {},
+          { scale: 'kmh', side: 3 },
+          { scale: 'ele', side: 1, stroke: '#2563eb' },
+        ];
+        const data = [x.data, paceKmh, ele];
+        if (hasHr) {
+          seriesOpts.push({
+            label: 'Heart rate (bpm)',
+            stroke: hrZoneBands ? hrZoneStroke : '#dc2626',
+            scale: 'bpm',
+            value: (u, v) => (v == null ? '--' : Math.round(v)),
+          });
+          // Second right-hand axis, so the elevation axis keeps its place.
+          axes.push({ scale: 'bpm', side: 1, stroke: '#dc2626', grid: { show: false } });
+          data.push(hr);
         }
         chartInstance = new uPlot(
           {
             width: chartEl.clientWidth || 600,
             height: 260,
             scales: { x: { time: false } },
-            series: [
-              unit === 'time'
-                ? { label: x.label, value: (u, v) => (v == null ? '--' : formatHms(v)) }
-                : { label: x.label },
-              { label: 'Speed (km/h)', stroke: '#0f766e', scale: 'kmh' },
-              { label: 'Elevation (m)', stroke: '#c2410c', scale: 'ele' },
-            ],
-            axes: [
-              unit === 'time' ? { values: (u, ticks) => ticks.map(formatHms) } : {},
-              { scale: 'kmh', side: 3 },
-              { scale: 'ele', side: 1 },
-            ],
+            series: seriesOpts,
+            axes,
             hooks: { draw: [drawSplitLines], setCursor: [syncMapToCursor] },
           },
-          [x.data, paceKmh, ele],
+          data,
           chartEl
         );
       }
