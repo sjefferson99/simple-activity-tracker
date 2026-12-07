@@ -210,3 +210,29 @@ def test_web_page_shows_gap_for_runs_but_not_rides(
     assert 'data-testid="avg-gap"' not in ride_page.text
     assert 'data-testid="avg-pace"' not in ride_page.text
     assert 'data-testid="split-gap"' not in ride_page.text
+
+
+def test_a_height_change_while_paused_is_not_a_climb() -> None:
+    # Flat ground either side of a pause during which the runner went up
+    # 15 m (stairs, a lift): the next 40 m must not read as a 37% climb.
+    first = _track(lambda d: 0.0, meters=1200).segments[0].points
+    second = [
+        Point(
+            lat=p.lat,
+            lon=p.lon + 1200 * _LON_PER_METER,
+            ele=115.0,
+            time=p.time + timedelta(seconds=600),
+            accuracy_m=5.0,
+            speed_mps=3.0,
+        )
+        for p in first
+    ]
+    track = Track(segments=[Segment(points=first), Segment(points=second)])
+
+    result = AnalyzerV1().analyze(track)
+
+    assert result["avg_moving_gap_speed_mps"] == pytest.approx(
+        result["avg_moving_speed_mps"], rel=1e-6
+    )
+    for split in result["splits"]:
+        assert split["gap_speed_mps"] == pytest.approx(split["avg_speed_mps"], rel=1e-6)

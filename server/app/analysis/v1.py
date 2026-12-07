@@ -1040,6 +1040,27 @@ def _fill_sparse_readings(points: list[Point]) -> list[Point]:
     ]
 
 
+def _continuous_elevations(steps: list[_Step], first_point: Point) -> list[float | None]:
+    """The elevation at the start and at each step's end, with any change
+    *between* steps taken out: across a pause (a new track segment) or a
+    dropped implausible step, the runner covered no credited distance, so a
+    height change there (stairs, a lift, a bad fix) isn't a gradient. Left
+    in, it would land within a few metres and read as a steep climb."""
+    elevations: list[float | None] = [first_point.ele]
+    offset = 0.0
+    prev_end = first_point
+    for step in steps:
+        if (
+            step.prev_point is not prev_end
+            and step.prev_point.ele is not None
+            and prev_end.ele is not None
+        ):
+            offset += step.prev_point.ele - prev_end.ele
+        elevations.append(None if step.point.ele is None else step.point.ele - offset)
+        prev_end = step.point
+    return elevations
+
+
 def _gap_factors(steps: list[_Step], first_point: Point, activity_type: str) -> list[float] | None:
     """Each step's grade-adjusted cost factor (issue #254, app/analysis/gap.py),
     from the gradient around the step's midpoint on the same elevation
@@ -1048,7 +1069,7 @@ def _gap_factors(steps: list[_Step], first_point: Point, activity_type: str) -> 
     if activity_type not in GAP_ACTIVITY_TYPES or not steps:
         return None
     profile = ElevationByDistance(
-        [0.0] + [s.cum_distance_m for s in steps], [first_point.ele] + [s.point.ele for s in steps]
+        [0.0] + [s.cum_distance_m for s in steps], _continuous_elevations(steps, first_point)
     )
     if not profile:
         return None
