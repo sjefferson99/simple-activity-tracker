@@ -29,6 +29,12 @@ class TrackPoint {
   /// standard Garmin `gpxtpx:hr`.
   final int? heartRateBpm;
 
+  /// Cadence from the accelerometer around this fix (issue #253), in the
+  /// unit of the standard Garmin `gpxtpx:cad` it's written as: rpm cycling,
+  /// one foot's steps per minute on foot (see `gpxCadence`). Null with no
+  /// clear rhythm.
+  final int? cadence;
+
   const TrackPoint({
     required this.latitude,
     required this.longitude,
@@ -39,6 +45,7 @@ class TrackPoint {
     this.speedMps,
     this.hasSpeed = false,
     this.heartRateBpm,
+    this.cadence,
   });
 
   TrackPoint withHeartRate(int? bpm) => TrackPoint(
@@ -51,9 +58,15 @@ class TrackPoint {
         speedMps: speedMps,
         hasSpeed: hasSpeed,
         heartRateBpm: bpm,
+        cadence: cadence,
       );
 
-  factory TrackPoint.fromSample(LocationSample sample) => TrackPoint(
+  factory TrackPoint.fromSample(
+    LocationSample sample, {
+    int? heartRateBpm,
+    int? cadence,
+  }) =>
+      TrackPoint(
         latitude: sample.latitude,
         longitude: sample.longitude,
         elevationMeters: sample.elevationMeters,
@@ -62,5 +75,7 @@ class TrackPoint {
         hasAccuracy: sample.hasAccuracy,
         speedMps: sample.speedMps,
         hasSpeed: sample.hasSpeed,
+        heartRateBpm: heartRateBpm,
+        cadence: cadence,
       );
 }

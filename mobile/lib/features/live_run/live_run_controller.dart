@@ -19,6 +19,8 @@ import '../../core/location/geolocator_location_service.dart';
 import '../../core/location/location_permission_state.dart';
 import '../../core/location/location_sample.dart';
 import '../../core/location/location_service.dart';
+import '../../core/sensors/motion_service.dart';
+import '../../core/sensors/sensors_plus_motion_service.dart';
 import '../../core/sync/file_run_store.dart';
 import '../../core/sync/live_upload_service.dart';
 import '../../core/sync/sync_service.dart';
@@ -34,7 +36,9 @@ import '../../domain/models/track_point.dart';
 import '../../domain/tracking/activity_mode.dart';
 import '../../domain/tracking/metrics_engine.dart';
 import '../../domain/tracking/calibrated_display_speed.dart';
+import '../../domain/tracking/gpx_cadence.dart';
 import '../../domain/tracking/heart_rate_zones.dart';
+import '../../domain/tracking/motion_window.dart';
 import '../../domain/tracking/run_clock.dart';
 import '../../domain/tracking/run_phase.dart';
 import '../../domain/tracking/live_split_verdict.dart';
@@ -61,6 +65,10 @@ final locationServiceProvider = Provider<LocationService>((ref) {
   return GeolocatorLocationService();
 });
 
+final motionServiceProvider = Provider<MotionService>((ref) {
+  return SensorsPlusMotionService();
+});
+
 final liveRunControllerProvider =
     NotifierProvider<LiveRunController, LiveRunState>(LiveRunController.new);
 
@@ -79,6 +87,8 @@ class LiveRunController extends Notifier<LiveRunState> {
   /// Replaced at each start() to pick up the run's activity mode.
   CalibratedDisplaySpeed _displaySpeed =
       CalibratedDisplaySpeed.forMode(ActivityMode.running);
+  StreamSubscription<double>? _motionSubscription;
+  final MotionWindow _motionWindow = MotionWindow();
   MetricsEngine? _metricsEngine;
   RunClock? _runClock;
   RunGpxLog? _gpxLog;
@@ -236,10 +246,27 @@ class LiveRunController extends Notifier<LiveRunState> {
 
     state = const LiveRunAcquiring();
     _acquiringTimeoutTimer = Timer(acquiringTimeout, _onAcquiringTimeout);
+    _listenToSensors();
     _subscription = service.stream.listen(_onSample);
     // The Time tile must keep counting when no fix is accepted — or none
     // arrives at all — so it can't ride on the sample stream alone.
     _tickTimer = Timer.periodic(tickInterval, (_) => _onTick());
+  }
+
+  /// Best-effort, like the cadence it feeds: a phone without an
+  /// accelerometer (its stream errors at once) records exactly as before.
+  /// Not listened to at all on a ride, which has no phone cadence.
+  void _listenToSensors() {
+    _motionWindow.reset();
+    if (!phoneMeasuresCadence(_activityMode!)) return;
+    _motionSubscription = ref
+        .read(motionServiceProvider)
+        .accelerationMagnitude
+        .listen(
+          (magnitude) => _motionWindow.add(magnitude, DateTime.now()),
+          onError: (Object _) {},
+          cancelOnError: true,
+        );
   }
 
   void _onTick() {
@@ -391,6 +418,8 @@ class LiveRunController extends Notifier<LiveRunState> {
     _tickTimer = null;
     await _subscription?.cancel();
     _subscription = null;
+    await _motionSubscription?.cancel();
+    _motionSubscription = null;
 
     // The wakelock must be released even if the final write fails, or the
     // screen stays forced on for the rest of the app's life.
@@ -411,9 +440,12 @@ class LiveRunController extends Notifier<LiveRunState> {
     _acquiringTimeoutTimer?.cancel();
     _acquiringTimeoutTimer = null;
 
+    final now = DateTime.now();
     final point = TrackPoint.fromSample(
       sample,
-    ).withHeartRate(ref.read(heartRateControllerProvider).bpmAt(DateTime.now()));
+      heartRateBpm: ref.read(heartRateControllerProvider).bpmAt(now),
+      cadence: gpxCadence(_motionWindow.at(now), _activityMode!),
+    );
 
     // The engine discards low-accuracy fixes so they can't inflate distance,
     // but the GPX deliberately keeps every fix — the file is the raw track,

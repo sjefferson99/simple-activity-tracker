@@ -73,10 +73,16 @@ from app.analysis.track import Point, Track, drop_inaccurate_points
 # with a target gains target_mode ("exact", "no_faster" or "no_slower"; null
 # without a target), and its verdict is only off target in the direction the
 # mode cares about: a "no_faster" split is never "too_slow".
+# 18: cadence (issue #253), read from gpxtpx:cad (and TCX/FIT imports) in
+# Garmin's unit: rpm cycling, one foot's steps per minute on foot. Activities
+# with cadence get cadence {avg_cad, max_cad} and cad on every series sample
+# (null where that stretch has none); activities without have neither. The
+# average is time-weighted like heart rate's but leaves out zeros (coasting,
+# standing), as Garmin and Strava do.
 # Bump this whenever the result shape or algorithm changes, then run
 # `simple-activity-tracker-server reanalyze --all` on each deployment so
 # stored analyses catch up — the web UI reads stored results as-is.
-ANALYSIS_VERSION = 17
+ANALYSIS_VERSION = 18
 
 # Green within ±1.3% of target speed (about ±4 s/km at 5:00/km), red outside
 # in either direction — one relative band for pace and speed targets alike
@@ -843,6 +849,7 @@ def _series(
     windowed_speeds: list[float | None],
     first_point: Point,
     include_hr: bool = False,
+    include_cadence: bool = False,
 ) -> list[dict[str, object]]:
     """t_s is on the elapsed timeline (_ElapsedClock, issue #161) — the same
     clock as elapsed_seconds and the split boundaries' t_s, so the chart's
@@ -850,7 +857,8 @@ def _series(
     the chart doesn't stretch across them; standing still without pausing
     shows, as it does in the splits. `include_hr` adds hr_bpm to every
     sample (issue #244): the mean reading over the steps that sample stands
-    for, so downsampling a long activity doesn't just pick every Nth beat."""
+    for, so downsampling a long activity doesn't just pick every Nth beat.
+    `include_cadence` adds cad the same way (issue #253)."""
     if not steps:
         return []
 
@@ -869,6 +877,8 @@ def _series(
     ]
     if include_hr:
         samples[0]["hr_bpm"] = first_point.hr_bpm
+    if include_cadence:
+        samples[0]["cad"] = first_point.cadence
     for i in range(0, n, stride):
         step = steps[i]
         sample: dict[str, object] = {
@@ -880,6 +890,11 @@ def _series(
         if include_hr:
             readings = [s.point.hr_bpm for s in steps[i : i + stride] if s.point.hr_bpm is not None]
             sample["hr_bpm"] = sum(readings) / len(readings) if readings else None
+        if include_cadence:
+            cadences = [
+                s.point.cadence for s in steps[i : i + stride] if s.point.cadence is not None
+            ]
+            sample["cad"] = sum(cadences) / len(cadences) if cadences else None
         samples.append(sample)
     if samples[-1]["t_s"] != steps[-1].elapsed_s:
         last_index = len(steps) - 1
@@ -892,6 +907,8 @@ def _series(
         }
         if include_hr:
             closing["hr_bpm"] = last.point.hr_bpm
+        if include_cadence:
+            closing["cad"] = last.point.cadence
         samples.append(closing)
     return samples
 
@@ -914,6 +931,33 @@ def _heart_rate(steps: list[_Step], points: list[Point]) -> dict[str, object] | 
         "max_bpm": max(readings),
         "peak_bpm": _peak_hr(points),
         "seconds_by_bpm": _seconds_by_bpm(steps),
+    }
+
+
+def _cadence(steps: list[_Step], points: list[Point]) -> dict[str, object] | None:
+    """Activity cadence (issue #253), in Garmin's unit (see Point.cadence).
+    avg_cad is time-weighted on the elapsed clock like heart rate, over the
+    steps with a non-zero reading at either end: zeros (coasting, standing)
+    are left out, as Garmin and Strava do, so a ride's freewheeling doesn't
+    drag its pedalling cadence down. A track too short to weigh falls back
+    to the plain mean of its non-zero readings. max_cad is the highest
+    single reading. None when no point has cadence, or every reading is 0."""
+    moving = [p.cadence for p in points if p.cadence is not None and p.cadence > 0]
+    if not moving:
+        return None
+    weighted_sum = 0.0
+    weight_s = 0.0
+    for step in steps:
+        readings = [
+            c for c in (step.prev_point.cadence, step.point.cadence) if c is not None and c > 0
+        ]
+        span_s = step.elapsed_s - step.prev_elapsed_s
+        if readings and span_s > 0:
+            weighted_sum += sum(readings) / len(readings) * span_s
+            weight_s += span_s
+    return {
+        "avg_cad": weighted_sum / weight_s if weight_s > 0 else sum(moving) / len(moving),
+        "max_cad": max(moving),
     }
 
 
@@ -1077,6 +1121,7 @@ class AnalyzerV1:
         avg_moving_speed_mps = total_distance_m / moving_s if moving_s > 0 else None
         heart_rate = _heart_rate(steps, all_points)
         has_hr = heart_rate is not None
+        cadence = _cadence(steps, all_points)
 
         result: AnalysisResult = {
             "analysis_version": ANALYSIS_VERSION,
@@ -1092,7 +1137,9 @@ class AnalyzerV1:
                 steps, all_points[0], split_type, split_value, split_plan, elapsed_s, has_hr
             ),
             "best_efforts": _best_efforts(steps, best_effort_distances(activity_type)),
-            "series": _series(steps, smoothed, windowed_speeds, all_points[0], has_hr),
+            "series": _series(
+                steps, smoothed, windowed_speeds, all_points[0], has_hr, cadence is not None
+            ),
             "bounds": _bounds(filtered_segments),
             "start": {"lat": all_points[0].lat, "lon": all_points[0].lon},
             "end": {"lat": all_points[-1].lat, "lon": all_points[-1].lon},
@@ -1101,4 +1148,6 @@ class AnalyzerV1:
         }
         if heart_rate is not None:
             result["heart_rate"] = heart_rate
+        if cadence is not None:
+            result["cadence"] = cadence
         return result

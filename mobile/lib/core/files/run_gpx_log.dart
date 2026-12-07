@@ -40,9 +40,10 @@ class RunGpxLog {
   final Trk _track = Trk();
   Trkseg? _currentSegment;
 
-  /// Whether any point carries a heart rate, so the Garmin namespace is only
-  /// declared in files that use it (files without HR stay byte-identical).
-  bool _hasHeartRate = false;
+  /// Whether any point carries a heart rate or cadence, so the Garmin
+  /// namespace is only declared in files that use it (files without either
+  /// stay byte-identical).
+  bool _hasGarminTrackPoint = false;
 
   /// Chains flushes so a periodic flush and the final one can never write
   /// the same temp file concurrently and clobber each other's rename.
@@ -69,7 +70,9 @@ class RunGpxLog {
 
   void addPoint(TrackPoint point) {
     final heartRate = point.heartRateBpm;
-    if (heartRate != null) _hasHeartRate = true;
+    final cadence = point.cadence;
+    final hasGarmin = heartRate != null || cadence != null;
+    if (hasGarmin) _hasGarminTrackPoint = true;
     _currentSegment!.trkpts.add(
       Wpt(
         lat: point.latitude,
@@ -90,13 +93,15 @@ class RunGpxLog {
         },
         // Heart rate (issue #243) in the standard Garmin TrackPointExtension
         // that Strava, Garmin Connect and most tools read, rather than a new
-        // sat: extension only this app's server would understand.
-        typedExtensions: heartRate == null
+        // sat: extension only this app's server would understand. Cadence
+        // (issue #253) goes next to it, for the same reason.
+        typedExtensions: !hasGarmin
             ? null
             : WptTypedExtensions(
                 garmin: GarminWptExtensions(
                   trackPointV1: GarminTrackPointExtensionV1(
                     heartRate: heartRate,
+                    cadence: cadence,
                   ),
                 ),
               ),
@@ -159,7 +164,7 @@ class RunGpxLog {
       compatibility: GpxCompatibilityMode.gpx11,
       namespaces: {
         _extensionsPrefix: _extensionsNamespaceUri,
-        if (_hasHeartRate)
+        if (_hasGarminTrackPoint)
           _garminTrackPointPrefix: GpxNamespaces.garminTrackPointExtension,
       },
     );

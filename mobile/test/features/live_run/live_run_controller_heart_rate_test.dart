@@ -17,6 +17,9 @@ import 'package:simple_activity_tracker/core/heart_rate/paired_strap_store.dart'
 import 'package:simple_activity_tracker/core/location/location_permission_state.dart';
 import 'package:simple_activity_tracker/core/location/location_sample.dart';
 import 'package:simple_activity_tracker/core/location/location_service.dart';
+import 'package:simple_activity_tracker/core/sensors/motion_service.dart';
+import 'package:simple_activity_tracker/core/tracking/activity_mode_controller.dart';
+import 'package:simple_activity_tracker/domain/tracking/activity_mode.dart';
 import 'package:simple_activity_tracker/core/sync/file_run_store.dart';
 import 'package:simple_activity_tracker/core/sync/sync_service.dart';
 import 'package:simple_activity_tracker/features/live_run/live_run_controller.dart';
@@ -26,6 +29,7 @@ import 'package:wakelock_plus_platform_interface/messages.g.dart';
 import '../../fakes/fake_api_client.dart';
 import '../../fakes/fake_connectivity_monitor.dart';
 import '../../fakes/fake_heart_rate_service.dart';
+import '../../fakes/fake_motion_service.dart';
 import '../../fakes/fake_run_store.dart';
 
 class _FakePathProviderPlatform extends PathProviderPlatform {
@@ -96,6 +100,8 @@ void main() {
 
   late FakeHeartRateService strap;
   late _ManualLocationService gps;
+  late FakeMotionService motion;
+  late MotionService motionService;
 
   ProviderContainer container({
     PairedStrap? paired,
@@ -112,6 +118,7 @@ void main() {
     final c = ProviderContainer(
       overrides: [
         locationServiceProvider.overrideWithValue(gps),
+        motionServiceProvider.overrideWithValue(motionService),
         heartRateServiceProvider.overrideWithValue(strap),
         pairedStrapStoreProvider.overrideWithValue(
           FakePairedStrapStore(paired),
@@ -138,6 +145,8 @@ void main() {
   setUp(() {
     strap = FakeHeartRateService();
     gps = _ManualLocationService();
+    motion = FakeMotionService();
+    motionService = motion;
   });
 
   test('with a max heart rate, the live metrics carry the zone (issue #245)', () async {
@@ -271,4 +280,65 @@ void main() {
       );
     },
   );
+
+  // Cadence (issue #253): the accelerometer feeds gpxtpx:cad only when it
+  // finds a clear rhythm. The detector itself is tested in
+  // motion_window_test.dart and the conversion in gpx_cadence_test.dart.
+  test('motion without a clear rhythm writes no cadence', () async {
+    final c = container();
+    await pumpEventQueue();
+    final controller = c.read(liveRunControllerProvider.notifier);
+    await controller.start();
+    motion
+      ..emit(9.0)
+      ..emit(11.0);
+    await pumpEventQueue();
+    gps.emit(0);
+    await pumpEventQueue();
+    await controller.stop();
+
+    final record = (await c.read(runStoreProvider).listAll()).single;
+    final xml = File(record.gpxPath).readAsStringSync();
+    expect(xml, contains('<trkpt'));
+    expect(xml, isNot(contains('gpxtpx')));
+  });
+
+  test('a run listens to the accelerometer; a ride never does', () async {
+    final c = container();
+    await pumpEventQueue();
+    final controller = c.read(liveRunControllerProvider.notifier);
+    await controller.start();
+    expect(motion.hasListener, isTrue);
+    await controller.stop();
+    expect(motion.hasListener, isFalse);
+
+    await c
+        .read(activityModeControllerProvider.notifier)
+        .select(ActivityMode.cycling);
+    await controller.start();
+    expect(motion.hasListener, isFalse);
+    await controller.stop();
+  });
+
+  test('a phone with no accelerometer still records the run', () async {
+    motionService = _NoAccelerometer();
+    final c = container();
+    await pumpEventQueue();
+    final controller = c.read(liveRunControllerProvider.notifier);
+    await controller.start();
+    await pumpEventQueue();
+    gps.emit(0);
+    await pumpEventQueue();
+    expect(c.read(liveRunControllerProvider), isA<LiveRunActive>());
+    await controller.stop();
+
+    final record = (await c.read(runStoreProvider).listAll()).single;
+    expect(File(record.gpxPath).readAsStringSync(), contains('<trkpt'));
+  });
+}
+
+class _NoAccelerometer implements MotionService {
+  @override
+  Stream<double> get accelerationMagnitude =>
+      Stream.error(StateError('No accelerometer'));
 }

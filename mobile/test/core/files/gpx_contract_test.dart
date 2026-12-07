@@ -63,7 +63,14 @@ final _cases = <String, SplitPlan>{
     rollingTargetSpeedMps: 2.5,
     rollingTargetMode: SplitTargetMode.noFaster,
   ),
+  // Issue #253: standard Garmin gpxtpx:cad (one foot's steps per minute on a
+  // run), next to gpxtpx:hr, on every fix but the last (no clear rhythm).
+  'cadence': SplitPlan.defaultPlan,
 };
+
+/// Each case's (heart rate, cadence) on every fix; none for the others, so
+/// their files keep showing a run without either.
+const _garminReadings = <String, (int, int)>{'cadence': (152, 86)};
 
 /// When each case's run clock ran (`sat:clock_spans`, issue #161): Start 8 s
 /// before the first fix, Stop 2 s after the last; custom-plan also pauses
@@ -77,10 +84,11 @@ final _pauses = <String, List<(DateTime, DateTime)>>{
   'rolling-target': [],
   'custom-target-modes': [],
   'rolling-target-mode': [],
+  'cadence': [],
 };
 
 /// 12 fixes, 10 s apart, ~30 m apart heading north — a steady 3 m/s jog.
-List<TrackPoint> _points() => [
+List<TrackPoint> _points(String name) => [
   for (var i = 0; i < 12; i++)
     TrackPoint(
       latitude: 51.5 + i * 0.00027,
@@ -90,6 +98,8 @@ List<TrackPoint> _points() => [
       accuracyMeters: 4,
       speedMps: 3,
       hasSpeed: true,
+      heartRateBpm: _garminReadings[name]?.$1,
+      cadence: i < 11 ? _garminReadings[name]?.$2 : null,
     ),
 ];
 
@@ -131,7 +141,13 @@ Map<String, dynamic> _expected(
   'first_point': {
     'accuracy_m': points.first.accuracyMeters,
     'speed_mps': points.first.speedMps,
+    if (points.first.heartRateBpm != null)
+      'hr_bpm': points.first.heartRateBpm,
+    if (points.first.cadence != null) 'cadence': points.first.cadence,
   },
+  // Only where some fix has one, so older cases' files are as before.
+  if (points.any((p) => p.cadence != null))
+    'cadences': [for (final p in points) p.cadence],
   'clock_spans': _expectedSpans(name),
 };
 
@@ -148,7 +164,7 @@ void main() {
       final written = File('${tempDir.path}/$name.gpx');
       final clock = RunClock(startedAt: _startedAt);
       final log = RunGpxLog(written, plan, ActivityMode.running, clock: clock);
-      final points = _points();
+      final points = _points(name);
       final pauses = [..._pauses[name]!];
       for (final point in points) {
         if (pauses.isNotEmpty && point.timestamp.isAfter(pauses.first.$2)) {

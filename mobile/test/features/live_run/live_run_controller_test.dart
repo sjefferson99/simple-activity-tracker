@@ -25,6 +25,7 @@ import 'package:wakelock_plus_platform_interface/messages.g.dart';
 
 import '../../fakes/fake_api_client.dart';
 import '../../fakes/fake_connectivity_monitor.dart';
+import '../../fakes/fake_motion_service.dart';
 import '../../fakes/fake_run_store.dart';
 
 /// `LiveRunController.start()` writes the run's GPX file under the app
@@ -130,6 +131,7 @@ void main() {
     final c = ProviderContainer(
       overrides: [
         locationServiceProvider.overrideWithValue(locationService),
+        motionServiceProvider.overrideWithValue(FakeMotionService()),
         ...extraOverrides,
       ],
     );

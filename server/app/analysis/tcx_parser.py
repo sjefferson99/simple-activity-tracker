@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 import defusedxml.ElementTree as DefusedET
 from defusedxml.common import DefusedXmlException
 
-from app.analysis.track import Point, Segment, Track, plausible_hr
+from app.analysis.track import Point, Segment, Track, plausible_cadence, plausible_hr
 
 
 class TcxParseError(Exception):
@@ -22,8 +22,8 @@ def parse_tcx(data: bytes) -> Track:
     parse_gpx's contract: points missing a usable time or position are
     dropped, and GpxParseError's TCX equivalent is raised if nothing usable
     remains. TCX only needs a handful of fields out of a much larger schema
-    (position, altitude and, since issue #244, HeartRateBpm; laps, cadence
-    and power are discarded, per issue #61), so this is
+    (position, altitude, HeartRateBpm since issue #244 and cadence since #253;
+    laps and power are discarded, per issue #61), so this is
     hand-rolled against defusedxml's drop-in ElementTree replacement (guards
     against XXE/entity-expansion attacks structurally, not just via the
     DOCTYPE/ENTITY substring check below) rather than pulling in a
@@ -79,7 +79,9 @@ def parse_tcx(data: bytes) -> Track:
                 continue
             ele = _parse_float(tp_el.findtext("{*}AltitudeMeters"))
             hr = plausible_hr(_parse_float(tp_el.findtext("{*}HeartRateBpm/{*}Value")))
-            points.append(Point(lat=lat, lon=lon, ele=ele, time=time, hr_bpm=hr))
+            points.append(
+                Point(lat=lat, lon=lon, ele=ele, time=time, hr_bpm=hr, cadence=_cadence(tp_el))
+            )
         if points:
             segments.append(Segment(points=points))
 
@@ -87,6 +89,16 @@ def parse_tcx(data: bytes) -> Track:
     if track.point_count == 0:
         raise TcxNoTrackPointsError("TCX file has no timestamped, positioned track points")
     return track
+
+
+def _cadence(tp_el: ET.Element) -> float | None:
+    """A Trackpoint's cadence (issue #253): <Cadence> (cycling, rpm), else
+    Garmin's ActivityExtension <TPX><RunCadence> (running, one foot's steps
+    per minute). Both are already the unit Point.cadence uses."""
+    cadence = _parse_float(tp_el.findtext("{*}Cadence"))
+    if cadence is None:
+        cadence = _parse_float(tp_el.findtext("{*}Extensions/{*}TPX/{*}RunCadence"))
+    return plausible_cadence(cadence)
 
 
 def _parse_time(value: str | None) -> datetime | None:
