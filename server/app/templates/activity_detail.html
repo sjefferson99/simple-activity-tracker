@@ -82,6 +82,20 @@
       <div class="value">{{ result.avg_moving_speed_mps | kmh }}</div>
       <div class="label">Avg speed (server)</div>
     </div>
+    {% if activity.activity_type != "cycling" %}
+    <div class="stat" data-testid="avg-pace">
+      <div class="value">{{ result.avg_moving_speed_mps | pace }}</div>
+      <div class="label">Avg pace (server)</div>
+    </div>
+    {% endif %}
+    {# Issue #254: running and walking with altitude. #}
+    {% if result.get('avg_moving_gap_speed_mps') is not none %}
+    {% set gap_tooltip = "Grade adjusted pace: the average pace on flat ground that would take the same effort as this route's climbs and descents, over moving time. Descents only ever earn a little." %}
+    <div class="stat" data-testid="avg-gap" data-tooltip="{{ gap_tooltip }}" tabindex="0" role="note" aria-label="{{ gap_tooltip }}">
+      <div class="value">{{ result.avg_moving_gap_speed_mps | pace }}</div>
+      <div class="label">Grade adjusted pace</div>
+    </div>
+    {% endif %}
     <div class="stat">
       <div class="value">
         {% if result.elevation.gain_m is not none %}+{{ "%.0f"|format(result.elevation.gain_m) }} m{% else %}—{% endif %}
