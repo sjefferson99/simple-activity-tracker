@@ -24,8 +24,10 @@ import 'package:simple_activity_tracker/features/live_run/live_run_state.dart';
 import 'package:wakelock_plus_platform_interface/messages.g.dart';
 
 import '../../fakes/fake_api_client.dart';
+import '../../fakes/fake_barometer_service.dart';
 import '../../fakes/fake_connectivity_monitor.dart';
 import '../../fakes/fake_heart_rate_service.dart';
+import '../../fakes/fake_motion_service.dart';
 import '../../fakes/fake_run_store.dart';
 
 class _FakePathProviderPlatform extends PathProviderPlatform {
@@ -112,6 +114,8 @@ void main() {
     final c = ProviderContainer(
       overrides: [
         locationServiceProvider.overrideWithValue(gps),
+        barometerServiceProvider.overrideWithValue(FakeBarometerService()),
+        motionServiceProvider.overrideWithValue(FakeMotionService()),
         heartRateServiceProvider.overrideWithValue(strap),
         pairedStrapStoreProvider.overrideWithValue(
           FakePairedStrapStore(paired),

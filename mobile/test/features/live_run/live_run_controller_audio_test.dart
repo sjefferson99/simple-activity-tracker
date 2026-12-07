@@ -24,6 +24,9 @@ import 'package:simple_activity_tracker/domain/tracking/split_preference.dart';
 import 'package:simple_activity_tracker/features/live_run/live_run_controller.dart';
 import 'package:wakelock_plus_platform_interface/messages.g.dart';
 
+import '../../fakes/fake_barometer_service.dart';
+import '../../fakes/fake_motion_service.dart';
+
 // Fakes duplicated from live_run_controller_test.dart rather than shared —
 // see that file's originals for the rationale on each.
 
@@ -138,6 +141,8 @@ void main() {
     final c = ProviderContainer(
       overrides: [
         locationServiceProvider.overrideWithValue(service),
+        barometerServiceProvider.overrideWithValue(FakeBarometerService()),
+        motionServiceProvider.overrideWithValue(FakeMotionService()),
         splitAudioServiceProvider.overrideWithValue(audio),
       ],
     );
@@ -237,6 +242,8 @@ void main() {
       final c = ProviderContainer(
         overrides: [
           locationServiceProvider.overrideWithValue(service),
+          barometerServiceProvider.overrideWithValue(FakeBarometerService()),
+          motionServiceProvider.overrideWithValue(FakeMotionService()),
           splitAudioServiceProvider.overrideWithValue(audio),
         ],
       );
