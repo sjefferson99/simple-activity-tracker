@@ -8,9 +8,9 @@ This file is the method. The recordings, coverage tracker, findings and assessme
 
 | Step | What | State |
 |---|---|---|
-| 1 | Log pressure per fix (`sat:pressure_hpa`, mean of the last second) | Built, on a test phone |
-| 1b | Log tuning diagnostics (pressure spread, GPS vertical accuracy, motion, cadence) | Built, on a test phone |
-| — | Collect recordings with references, assess each one | **Ongoing**: see `TUNING-LOG.md` |
+| 1 | Log pressure per fix (`sat:pressure_hpa`, mean of the last second) | Built (#270) |
+| 1b | Log tuning diagnostics (pressure spread, GPS vertical accuracy, motion, cadence) | Built (#270) |
+| — | Collect recordings with references, assess each one | **Ongoing** (#269): see `TUNING-LOG.md` |
 | 2 | Shared live + server algorithm, contract fixture, terrain anchoring, source note, walk/run tile | Waiting on the data |
 
 ## What the phone logs per fix
@@ -86,4 +86,7 @@ Directional only. The numbers behind these are in `TUNING-LOG.md`.
 - The #181 GPS filter is too heavy for barometer data: it drops about half of a bike computer's own climb.
 - The wind effect is small (1–2 m at 10 m/s) and consistent.
 - Squeezing or blowing on the phone barely moved the reading on the test phone.
-- Two phone models carried the same way on the same run agreed with each other and with the watch, so the device doesn't seem to matter; the carry position does.
+- Two phone models carried the same way on the same run agreed with each other and with the watch, both in hand and in a pocket, so the device doesn't matter; the carry position does.
+- On runs, GPS under-reads climbs, often by 10–20 m on a 40–60 m run, while the barometer alone follows the watch closely. Pulling towards GPS (blend, kalman) adds GPS wobble back.
+- On rides, the barometer tracks the profile best, but blend and kalman get closer on totals: the barometer settings that suit runs slightly under-read ride climbs. The final algorithm may need a per-activity setting.
+- The main open question is the dead band: 1 m overcounts bumpy runs, 2–3 m misses gentle rises. A hilly route should settle it.
