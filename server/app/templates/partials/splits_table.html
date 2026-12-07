@@ -34,9 +34,12 @@
     window.updateSplitMarkers({{ (splits or []) | tojson }});
   }
 </script>
+{% set gap_tooltip = "Grade adjusted pace: the pace on flat ground that would take the same effort. Faster than the actual pace on a climb, slower on a descent, though a descent only ever earns a little." %}
 {% set has_targets = splits and splits | selectattr("target_speed_mps", "ne", none) | list | length > 0 %}
 {# Issue #244: analyses of activities with heart rate put avg_hr_bpm on every split. #}
 {% set has_hr = splits and splits | selectattr("avg_hr_bpm", "defined") | selectattr("avg_hr_bpm", "ne", none) | list | length > 0 %}
+{# Issue #254: running and walking analyses with altitude put gap_speed_mps on every split. #}
+{% set has_gap = splits and splits | selectattr("gap_speed_mps", "defined") | list | length > 0 %}
 {% if splits %}
 {# A custom plan's splits vary in size (see activity_detail.html's
    is_custom_plan comment) — "Splits (1 min)" would misstate that every
@@ -45,7 +48,9 @@
 <table>
   <thead>
     <tr>
-      <th>#</th><th>Distance</th><th>Time</th><th>Pace</th><th>Speed</th><th>Elevation</th>
+      <th>#</th><th>Distance</th><th>Time</th><th>Pace</th>
+      {% if has_gap %}<th title="{{ gap_tooltip }}">GAP</th>{% endif %}
+      <th>Speed</th><th>Elevation</th>
       {% if has_hr %}<th>Avg HR</th>{% endif %}
       {% if has_targets %}<th>Target</th>{% endif %}
     </tr>
@@ -65,6 +70,7 @@
       </td>
       <td>{{ shown_seconds[loop.index0] | duration }}</td>
       <td class="{{ verdict_class }}">{{ split.avg_speed_mps | pace }}</td>
+      {% if has_gap %}<td data-testid="split-gap">{{ split.get("gap_speed_mps") | pace }}</td>{% endif %}
       <td class="{{ verdict_class }}">{{ split.avg_speed_mps | kmh }}</td>
       <td>{{ "%+.0f"|format(split.elevation_delta_m) }} m</td>
       {% if has_hr %}<td data-testid="split-hr">{{ split.get("avg_hr_bpm") | bpm }}</td>{% endif %}
