@@ -343,6 +343,8 @@ On a ride with a Bluetooth wheel speed sensor, the wheel comes first: its turns 
 moving time and Max speed while it reports, and GPS segments credit only the stretches the wheel
 doesn't cover (a dropout, judged on the phone's clock). GPS-only rides and every run and walk are
 unchanged. Design and edge cases: [WHEEL-SPEED-SENSOR-PLAN.md](WHEEL-SPEED-SENSOR-PLAN.md).
+The server's analysis credits the same wheel distance from the GPX's `sat:wheel_distance`
+(issue #281, analysis version 21).
 
 ## 3. What went wrong last time (read this)
 

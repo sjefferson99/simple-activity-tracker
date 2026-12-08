@@ -28,6 +28,8 @@ _SPEED_TAG = f"{{{_EXTENSIONS_NS}}}speed"
 _HAS_SPEED_TAG = f"{{{_EXTENSIONS_NS}}}has_speed"
 _PRESSURE_TAG = f"{{{_EXTENSIONS_NS}}}pressure_hpa"
 _CLOCK_SPANS_TAG = f"{{{_EXTENSIONS_NS}}}clock_spans"
+_WHEEL_DISTANCE_TAG = f"{{{_EXTENSIONS_NS}}}wheel_distance"
+_WHEEL_SPEED_TAG = f"{{{_EXTENSIONS_NS}}}wheel_speed"
 
 
 def _point_accuracy_m(gpx_point: gpxpy.gpx.GPXTrackPoint) -> float | None:
@@ -85,6 +87,19 @@ def _point_pressure_hpa(gpx_point: gpxpy.gpx.GPXTrackPoint) -> float | None:
             except ValueError:
                 return None
             return pressure if math.isfinite(pressure) and pressure > 0 else None
+    return None
+
+
+def _point_non_negative(gpx_point: gpxpy.gpx.GPXTrackPoint, tag: str) -> float | None:
+    """The point's `tag` extension value (a sat: wheel reading, issue #281),
+    or None if absent, unparseable, negative or not finite."""
+    for element in gpx_point.extensions:
+        if getattr(element, "tag", None) == tag:
+            try:
+                value = float(element.text or "")
+            except ValueError:
+                return None
+            return value if math.isfinite(value) and value >= 0 else None
     return None
 
 
@@ -162,6 +177,8 @@ def parse_gpx(data: bytes) -> Track:
                     pressure_hpa=_point_pressure_hpa(p),
                     hr_bpm=_point_hr_bpm(p),
                     cadence=_point_cadence(p),
+                    wheel_distance_m=_point_non_negative(p, _WHEEL_DISTANCE_TAG),
+                    wheel_speed_mps=_point_non_negative(p, _WHEEL_SPEED_TAG),
                 )
                 for p in gpx_segment.points
                 if p.time is not None

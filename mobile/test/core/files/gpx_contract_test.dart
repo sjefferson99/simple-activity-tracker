@@ -96,8 +96,8 @@ final _cases = <String, _Case>{
   // Issue #267: sat:wheel_distance (metres credited from a wheel speed
   // sensor so far, cumulative) and sat:wheel_speed (m/s) per fix, written
   // for rides. The writer doesn't depend on the mode, so this case is a run
-  // like the others. Not in the .expected.json yet: older servers ignore
-  // both, and the server reading them is a follow-up.
+  // like the others. Older servers ignore both; newer ones credit the
+  // wheel's distance (issue #281).
   'wheel-speed': (plan: SplitPlan.defaultPlan, pressureHpa: null),
 };
 
@@ -198,10 +198,21 @@ Map<String, dynamic> _expected(
   // Only where some fix has one, so older cases' files are as before.
   if (points.any((p) => p.cadence != null))
     'cadences': [for (final p in points) p.cadence],
+  // Issue #281: the wheel speed sensor's readings, at the precision the
+  // GPX carries them (2 dp metres, 3 dp m/s). Only where some fix has one.
+  if (points.any((p) => p.wheelDistanceMeters != null)) ...{
+    'wheel_distances': [
+      for (final p in points) _rounded(p.wheelDistanceMeters, 2),
+    ],
+    'wheel_speeds': [for (final p in points) _rounded(p.wheelSpeedMps, 3)],
+  },
   'clock_spans': _expectedSpans(name),
 };
 
 String _normalise(String text) => text.replaceAll('\r\n', '\n');
+
+double? _rounded(double? value, int places) =>
+    value == null ? null : double.parse(value.toStringAsFixed(places));
 
 void main() {
   late Directory tempDir;

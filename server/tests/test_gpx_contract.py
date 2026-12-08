@@ -71,6 +71,12 @@ def test_server_reads_what_the_app_means(gpx_path: Path) -> None:
     assert points[0].hr_bpm == expected["first_point"].get("hr_bpm")
     assert points[0].cadence == expected["first_point"].get("cadence")
     assert [p.cadence for p in points] == expected.get("cadences", [None] * len(points))
+    # sat:wheel_distance / sat:wheel_speed (issue #281): absent from the
+    # expected file means no wheel sensor was in use.
+    assert [p.wheel_distance_m for p in points] == expected.get(
+        "wheel_distances", [None] * len(points)
+    )
+    assert [p.wheel_speed_mps for p in points] == expected.get("wheel_speeds", [None] * len(points))
     assert track.clock_spans is not None
     assert [
         [start.isoformat(), end.isoformat() if end else None] for start, end in track.clock_spans

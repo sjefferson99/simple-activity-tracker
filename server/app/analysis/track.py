@@ -37,6 +37,14 @@ class Point:
     # cadence. None when the file has none for this point. 0 is a real
     # reading (coasting, standing).
     cadence: float | None = None
+    # From the optional sat:wheel_distance / sat:wheel_speed GPX extensions
+    # (mobile only, issue #281): a ride's Bluetooth wheel speed sensor. The
+    # metres the phone has credited from the wheel so far this activity
+    # (cumulative, so the difference between two fixes is what it credited
+    # between them), and the wheel's speed. None when the phone had no wheel
+    # sensor in use at this fix.
+    wheel_distance_m: float | None = None
+    wheel_speed_mps: float | None = None
 
 
 @dataclass(frozen=True)
