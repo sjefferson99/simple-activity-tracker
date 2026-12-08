@@ -197,7 +197,10 @@ def test_settings_changes_are_audited_by_field_name_only(
         json={"resting_hr_bpm": 48, "hr_zones": _BPM_ZONES},
     )
     assert sorted(str(e["fields"]) for e in events) == ["hr_zones", "resting_hr_bpm"]
-    assert "48" not in repr(events) and "172" not in repr(events)
+    # No heart rate value is logged (ids are random, so check values, not text).
+    for event in events:
+        assert set(event) == {"actor_id", "target_id", "client_ip", "fields"}
+        assert 48 not in event.values()
 
 
 # --- web pages ---------------------------------------------------------------
