@@ -93,6 +93,12 @@ final _cases = <String, _Case>{
     ),
     pressureHpa: 1013.25,
   ),
+  // Issue #267: sat:wheel_distance (metres credited from a wheel speed
+  // sensor so far, cumulative) and sat:wheel_speed (m/s) per fix, written
+  // for rides. The writer doesn't depend on the mode, so this case is a run
+  // like the others. Not in the .expected.json yet: older servers ignore
+  // both, and the server reading them is a follow-up.
+  'wheel-speed': (plan: SplitPlan.defaultPlan, pressureHpa: null),
 };
 
 /// Each case's (heart rate, cadence) on every fix; none for the others, so
@@ -114,6 +120,7 @@ final _pauses = <String, List<(DateTime, DateTime)>>{
   'rolling-target-mode': [],
   'cadence': [],
   'targets-on-gap': [],
+  'wheel-speed': [],
 };
 
 /// 12 fixes, 10 s apart, ~30 m apart heading north — a steady 3 m/s jog.
@@ -136,6 +143,9 @@ List<TrackPoint> _points(String name, double? pressureHpa) => [
       cadenceHz: pressureHpa == null ? null : 2.83,
       heartRateBpm: _garminReadings[name]?.$1,
       cadence: i < 11 ? _garminReadings[name]?.$2 : null,
+      // The wheel's count starts at the first fix, with no rate yet.
+      wheelDistanceMeters: name == 'wheel-speed' ? i * 30.45 : null,
+      wheelSpeedMps: name == 'wheel-speed' && i > 0 ? 3.045 : null,
     ),
 ];
 

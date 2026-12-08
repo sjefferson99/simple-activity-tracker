@@ -2,8 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/ble/ble_sensor_controller.dart';
-import '../../core/cadence/cadence_sensor_controller.dart';
-import '../../core/heart_rate/heart_rate_controller.dart';
 import '../../domain/tracking/activity_mode.dart';
 import 'connected_devices_screen.dart';
 import 'sensor_kind.dart';
@@ -105,7 +103,7 @@ const strapHintWindow = Duration(seconds: 30);
 
 /// A small, muted line under the status at the start of an activity when a
 /// paired sensor that matters for [activityMode] isn't connected: the strap
-/// always, the cadence sensor on rides. Nothing modal, no sound.
+/// always, the cadence and speed sensors on rides. Nothing modal, no sound.
 class SensorsNotConnectedHint extends ConsumerWidget {
   final double fontSize;
   final ActivityMode activityMode;
@@ -118,30 +116,15 @@ class SensorsNotConnectedHint extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final strap = ref.watch(
-      heartRateControllerProvider.select((s) => s.isPairedButNotConnected),
-    );
-    final cadence =
-        activityMode == ActivityMode.cycling &&
-        ref.watch(
-          cadenceSensorControllerProvider.select(
-            (s) => s.isPairedButNotConnected,
-          ),
-        );
-    final (icon, text) = switch ((strap, cadence)) {
-      (false, false) => (null, null),
-      (true, false) => (
-        SensorKind.heartRate.disconnectedIcon,
-        'Heart rate strap not connected',
-      ),
-      (false, true) => (
-        SensorKind.cadence.disconnectedIcon,
-        'Cadence sensor not connected',
-      ),
-      (true, true) => (
-        Icons.sensors_off,
-        'Heart rate strap and cadence sensor not connected',
-      ),
+    final missing = [
+      for (final kind in SensorKind.values)
+        if (!kind.ridesOnly || activityMode == ActivityMode.cycling)
+          if (kind.watch(ref).isPairedButNotConnected) kind,
+    ];
+    final (icon, text) = switch (missing) {
+      [] => (null, null),
+      [final kind] => (kind.disconnectedIcon, '${kind.title} not connected'),
+      _ => (Icons.sensors_off, '${_titles(missing)} not connected'),
     };
     if (text == null) return const SizedBox.shrink();
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
@@ -161,5 +144,16 @@ class SensorsNotConnectedHint extends ConsumerWidget {
         ],
       ),
     );
+  }
+
+  /// "Heart rate strap and cadence sensor", "Heart rate strap, cadence
+  /// sensor and speed sensor".
+  static String _titles(List<SensorKind> kinds) {
+    final names = [
+      for (final (i, kind) in kinds.indexed)
+        i == 0 ? kind.title : kind.title.toLowerCase(),
+    ];
+    return '${names.sublist(0, names.length - 1).join(', ')} and '
+        '${names.last}';
   }
 }

@@ -337,6 +337,13 @@ little: the 2026-10-23 capture read 5.0% high there versus 3.9% for the old wind
 **Verify on device** (per §3): a stationary capture and an out-and-back route, ideally
 against a known pace; a ride before trusting the cycling τ.
 
+### Step 7 — A wheel speed sensor on rides (issue #267, 2026-12-08)
+
+On a ride with a Bluetooth wheel speed sensor, the wheel comes first: its turns drive Distance,
+moving time and Max speed while it reports, and GPS segments credit only the stretches the wheel
+doesn't cover (a dropout, judged on the phone's clock). GPS-only rides and every run and walk are
+unchanged. Design and edge cases: [WHEEL-SPEED-SENSOR-PLAN.md](WHEEL-SPEED-SENSOR-PLAN.md).
+
 ## 3. What went wrong last time (read this)
 
 - Three fixes were validated against synthetic tests plus **one** class of real

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/cadence/cadence_sensor_controller.dart';
 import '../../core/heart_rate/heart_rate_controller.dart';
+import '../../core/speed/speed_sensor_controller.dart';
 import 'sensor_kind.dart';
 
 final Set<SensorKind> _open = {};
@@ -24,6 +25,10 @@ void listenForSensorConflicts(WidgetRef ref, BuildContext context) {
   ref.listen(
     cadenceSensorControllerProvider.select((s) => s.needsChoice),
     (was, now) => onChange(SensorKind.cadence, was, now),
+  );
+  ref.listen(
+    speedSensorControllerProvider.select((s) => s.needsChoice),
+    (was, now) => onChange(SensorKind.speed, was, now),
   );
 }
 
@@ -114,7 +119,14 @@ class _SensorConflictDialogState extends ConsumerState<SensorConflictDialog> {
                     sensors.inUseId == id ? 'In use now' : 'Connected',
                   ),
                   trailing: Text(
-                    kind.liveValue(sensors.linkOf(id), now) ?? '--',
+                    kind.liveValue(
+                          sensors.linkOf(id),
+                          now,
+                          wheelCircumferenceMm: sensors
+                              .sensorById(id)
+                              ?.wheelCircumferenceMm,
+                        ) ??
+                        '--',
                     style: theme.textTheme.titleLarge,
                   ),
                   onTap: () {

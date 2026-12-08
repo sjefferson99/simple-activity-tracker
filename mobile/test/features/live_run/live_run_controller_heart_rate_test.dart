@@ -19,6 +19,7 @@ import 'package:simple_activity_tracker/core/location/location_permission_state.
 import 'package:simple_activity_tracker/core/location/location_sample.dart';
 import 'package:simple_activity_tracker/core/location/location_service.dart';
 import 'package:simple_activity_tracker/core/sensors/motion_service.dart';
+import 'package:simple_activity_tracker/core/speed/speed_sensor_controller.dart';
 import 'package:simple_activity_tracker/core/tracking/activity_mode_controller.dart';
 import 'package:simple_activity_tracker/domain/tracking/activity_mode.dart';
 import 'package:simple_activity_tracker/core/sync/file_run_store.dart';
@@ -102,6 +103,7 @@ void main() {
 
   late FakeBleSensorService strap;
   late FakeBleSensorService crank;
+  late FakeBleSensorService wheel;
   late _ManualLocationService gps;
   late FakeMotionService motion;
   late MotionService motionService;
@@ -109,6 +111,7 @@ void main() {
   ProviderContainer container({
     PairedSensor? paired,
     PairedSensor? pairedCadence,
+    PairedSensor? pairedSpeed,
     Map<String, String> storage = const {},
   }) {
     FlutterSecureStoragePlatform.instance = TestFlutterSecureStoragePlatform(
@@ -132,6 +135,10 @@ void main() {
         pairedCadenceSensorStoreProvider.overrideWithValue(
           FakePairedSensorStore([?pairedCadence]),
         ),
+        speedSensorServiceProvider.overrideWithValue(wheel),
+        pairedSpeedSensorStoreProvider.overrideWithValue(
+          FakePairedSensorStore([?pairedSpeed]),
+        ),
         // stop() starts a sync pass, which needs the connectivity plugin
         // unit tests don't have.
         syncServiceProvider.overrideWithValue(
@@ -149,12 +156,14 @@ void main() {
     // Instantiate it now so a paired strap connects before the run starts.
     c.read(heartRateControllerProvider);
     c.read(cadenceSensorControllerProvider);
+    c.read(speedSensorControllerProvider);
     return c;
   }
 
   setUp(() {
     strap = FakeBleSensorService();
     crank = FakeBleSensorService();
+    wheel = FakeBleSensorService();
     gps = _ManualLocationService();
     motion = FakeMotionService();
     motionService = motion;
@@ -435,6 +444,178 @@ void main() {
       await pumpEventQueue();
       expect(crank.connectCalls, hasLength(2));
       expect(c.read(cadenceSensorControllerProvider).isConnected, isTrue);
+      await controller.stop();
+    });
+  });
+
+  // Wheel speed and distance from a Bluetooth sensor (issue #267).
+  group('speed sensor', () {
+    const sensor = PairedSensor(
+      id: 'SP:EE',
+      name: 'RPM Speed',
+      wheelCircumferenceMm: 2000,
+    );
+
+    Future<ProviderContainer> ride({
+      PairedSensor? speed = sensor,
+      PairedSensor? cadence,
+    }) async {
+      final c = container(pairedSpeed: speed, pairedCadence: cadence);
+      await c
+          .read(activityModeControllerProvider.notifier)
+          .select(ActivityMode.cycling);
+      await pumpEventQueue();
+      return c;
+    }
+
+    List<Wpt> trackPoints(String path) => GpxReader()
+        .fromString(File(path).readAsStringSync())
+        .trks
+        .single
+        .trksegs
+        .single
+        .trkpts;
+
+    test('a ride takes distance and the speed readout from the wheel, and '
+        'records them per fix', () async {
+      final c = await ride();
+      expect(c.read(speedSensorControllerProvider).isConnected, isTrue);
+      final controller = c.read(liveRunControllerProvider.notifier);
+      await controller.start();
+      wheel.emitWheel(100, 0);
+      await pumpEventQueue();
+      gps.emit(0);
+      await pumpEventQueue();
+      // 5 turns of a 2 m wheel in one second: 10 m/s. The wheel counts
+      // from its first turn on, so this reading only starts the count.
+      wheel.emitWheel(105, 1024);
+      await pumpEventQueue();
+      gps.emit(1);
+      await pumpEventQueue();
+      wheel.emitWheel(110, 2048);
+      await pumpEventQueue();
+      gps.emit(2);
+      await pumpEventQueue();
+
+      final active = c.read(liveRunControllerProvider) as LiveRunActive;
+      expect(active.speedMps, closeTo(10, 1e-9));
+      expect(active.metrics.distanceMeters, closeTo(10, 1e-9));
+
+      await controller.stop();
+      final record = (await c.read(runStoreProvider).listAll()).single;
+      final points = trackPoints(record.gpxPath);
+      // Before the wheel has turned it isn't the ride's wheel yet.
+      expect(points.map((p) => p.extensions['sat:wheel_distance']), [
+        null,
+        '0.00',
+        '10.00',
+      ]);
+      expect(points.map((p) => p.extensions['sat:wheel_speed']), [
+        null,
+        '10.000',
+        '10.000',
+      ]);
+      expect(record.summary.distanceMeters, closeTo(10, 1e-9));
+    });
+
+    test('a run ignores a connected speed sensor', () async {
+      final c = container(pairedSpeed: sensor);
+      await pumpEventQueue();
+      final controller = c.read(liveRunControllerProvider.notifier);
+      await controller.start();
+      wheel.emitWheel(100, 0);
+      await pumpEventQueue();
+      gps.emit(0);
+      await pumpEventQueue();
+      wheel.emitWheel(105, 1024);
+      await pumpEventQueue();
+      gps.emit(1);
+      await pumpEventQueue();
+
+      final active = c.read(liveRunControllerProvider) as LiveRunActive;
+      expect(active.metrics.distanceMeters, isNot(closeTo(10, 1e-9)));
+      await controller.stop();
+      final record = (await c.read(runStoreProvider).listAll()).single;
+      expect(
+        File(record.gpxPath).readAsStringSync(),
+        isNot(contains('wheel_distance')),
+      );
+    });
+
+    test('a combo sensor paired as the speed sensor gives cadence too',
+        () async {
+      final c = await ride();
+      final controller = c.read(liveRunControllerProvider.notifier);
+      await controller.start();
+      wheel.emitWheelAndCrank(0, 0, 10, 0);
+      await pumpEventQueue();
+      gps.emit(0);
+      await pumpEventQueue();
+      wheel.emitWheelAndCrank(4, 1024, 12, 1024);
+      await pumpEventQueue();
+      gps.emit(1);
+      await pumpEventQueue();
+      wheel.emitWheelAndCrank(8, 2048, 14, 2048);
+      await pumpEventQueue();
+      gps.emit(2);
+      await pumpEventQueue();
+
+      final active = c.read(liveRunControllerProvider) as LiveRunActive;
+      expect(active.metrics.cadence!.rpm, 120);
+      expect(active.metrics.distanceMeters, closeTo(8, 1e-9));
+      await controller.stop();
+    });
+
+    test('a combo sensor paired as the cadence sensor gives speed too, with '
+        'its own wheel size', () async {
+      final c = await ride(
+        speed: null,
+        cadence: const PairedSensor(
+          id: 'CC:DD',
+          name: 'Combo',
+          wheelCircumferenceMm: 2500,
+        ),
+      );
+      final controller = c.read(liveRunControllerProvider.notifier);
+      await controller.start();
+      crank.emitWheelAndCrank(0, 0, 10, 0);
+      await pumpEventQueue();
+      gps.emit(0);
+      await pumpEventQueue();
+      crank.emitWheelAndCrank(4, 1024, 12, 1024);
+      await pumpEventQueue();
+      gps.emit(1);
+      await pumpEventQueue();
+      crank.emitWheelAndCrank(8, 2048, 14, 2048);
+      await pumpEventQueue();
+      gps.emit(2);
+      await pumpEventQueue();
+
+      final active = c.read(liveRunControllerProvider) as LiveRunActive;
+      expect(active.metrics.cadence!.rpm, 120);
+      expect(active.metrics.distanceMeters, closeTo(10, 1e-9));
+      expect(active.speedMps, closeTo(10, 1e-9));
+      await controller.stop();
+    });
+
+    test('a ride start nudges a disconnected speed sensor to reconnect',
+        () async {
+      wheel.connectSucceeds = false;
+      final c = container(pairedSpeed: sensor);
+      c.read(speedSensorControllerProvider.notifier).retryDelays = const [
+        Duration(hours: 1),
+      ];
+      await c
+          .read(activityModeControllerProvider.notifier)
+          .select(ActivityMode.cycling);
+      await pumpEventQueue();
+      expect(wheel.connectCalls, hasLength(1));
+
+      wheel.connectSucceeds = true;
+      final controller = c.read(liveRunControllerProvider.notifier);
+      await controller.start();
+      await pumpEventQueue();
+      expect(wheel.connectCalls, hasLength(2));
       await controller.stop();
     });
   });

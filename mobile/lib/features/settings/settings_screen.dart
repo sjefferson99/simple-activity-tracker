@@ -8,6 +8,7 @@ import '../../core/auth/auth_state.dart';
 import '../../core/auth/auth_state_controller.dart';
 import '../../core/ble/ble_sensor_controller.dart';
 import '../../core/cadence/cadence_sensor_controller.dart';
+import '../../core/speed/speed_sensor_controller.dart';
 import '../../core/heart_rate/heart_rate_controller.dart';
 import '../../core/sync/file_run_store.dart';
 import '../../core/sync/sync_service.dart';
@@ -443,6 +444,7 @@ class _ConnectedDevicesLink extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final heartRate = ref.watch(heartRateControllerProvider);
     final cadence = ref.watch(cadenceSensorControllerProvider);
+    final speed = ref.watch(speedSensorControllerProvider);
     String line(String title, BleSensorState<Object?> state) =>
         switch ((state.inUse, state.paired.length)) {
           (_, 0) => '$title: none paired',
@@ -453,6 +455,7 @@ class _ConnectedDevicesLink extends ConsumerWidget {
     final subtitle = [
       line('Heart rate strap', heartRate),
       line('Cadence sensor', cadence),
+      line('Speed sensor', speed),
     ].join('\n');
 
     return ListTile(

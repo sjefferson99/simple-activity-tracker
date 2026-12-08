@@ -5,6 +5,7 @@ import 'package:simple_activity_tracker/core/ble/ble_sensor_service.dart';
 import 'package:simple_activity_tracker/core/ble/paired_sensor_store.dart';
 import 'package:simple_activity_tracker/core/cadence/cadence_sensor_controller.dart';
 import 'package:simple_activity_tracker/core/heart_rate/heart_rate_controller.dart';
+import 'package:simple_activity_tracker/core/speed/speed_sensor_controller.dart';
 import 'package:simple_activity_tracker/domain/tracking/activity_mode.dart';
 import 'package:simple_activity_tracker/features/devices/cadence_sensor_screen.dart';
 import 'package:simple_activity_tracker/features/devices/connected_devices_screen.dart';
@@ -13,6 +14,7 @@ import 'package:simple_activity_tracker/features/devices/low_battery_banner.dart
 import 'package:simple_activity_tracker/features/devices/sensor_conflict_dialog.dart';
 import 'package:simple_activity_tracker/features/devices/sensor_kind.dart';
 import 'package:simple_activity_tracker/features/devices/sensor_status_button.dart';
+import 'package:simple_activity_tracker/features/devices/speed_sensor_screen.dart';
 
 import '../../fakes/fake_ble_sensor_service.dart';
 
@@ -26,6 +28,8 @@ void main() {
   late FakePairedSensorStore store;
   late FakeBleSensorService crank;
   late FakePairedSensorStore crankStore;
+  late FakeBleSensorService wheel;
+  late FakePairedSensorStore wheelStore;
   late ProviderContainer container;
 
   setUp(() {
@@ -33,6 +37,8 @@ void main() {
     store = FakePairedSensorStore();
     crank = FakeBleSensorService();
     crankStore = FakePairedSensorStore();
+    wheel = FakeBleSensorService();
+    wheelStore = FakePairedSensorStore();
   });
 
   /// Several frames, so the controller's chain of async steps (load, check,
@@ -50,12 +56,16 @@ void main() {
         pairedStrapStoreProvider.overrideWithValue(store),
         cadenceSensorServiceProvider.overrideWithValue(crank),
         pairedCadenceSensorStoreProvider.overrideWithValue(crankStore),
+        speedSensorServiceProvider.overrideWithValue(wheel),
+        pairedSpeedSensorStoreProvider.overrideWithValue(wheelStore),
       ],
     );
     container.read(heartRateControllerProvider.notifier).retryDelays = const [
       Duration(hours: 1),
     ];
     container.read(cadenceSensorControllerProvider.notifier).retryDelays =
+        const [Duration(hours: 1)];
+    container.read(speedSensorControllerProvider.notifier).retryDelays =
         const [Duration(hours: 1)];
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -185,11 +195,13 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await pump(tester, const ConnectedDevicesScreen());
-      expect(find.text('No sensor paired yet.'), findsOneWidget);
+      // Cadence, then speed.
+      expect(find.text('No sensor paired yet.'), findsNWidgets(2));
 
-      await tester.tap(find.text('Scan for sensors'));
+      await tester.tap(find.text('Scan for sensors').first);
       await settle(tester);
       expect(crank.scanning, isTrue);
+      expect(wheel.scanning, isFalse);
       expect(crank.scannedFor, '1816');
       expect(service.scanning, isFalse);
 
@@ -452,6 +464,148 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(CadenceSensorScreen), findsNothing);
     expect(find.text('open'), findsOneWidget);
+    await finish(tester);
+  });
+
+  group('speed sensor (issue #267)', () {
+    const speedSensor = PairedSensor(id: 'SP:EE', name: 'RPM Speed');
+
+    testWidgets('its own section scans and pairs; a sensor already paired as '
+        'the cadence sensor is not offered again', (tester) async {
+      tester.view.physicalSize = const Size(800, 4000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      crankStore.stored = const [
+        PairedSensor(id: 'CO:MB', name: 'Combo'),
+      ];
+      await pump(tester, const ConnectedDevicesScreen());
+      expect(find.text('Speed sensor'), findsOneWidget);
+
+      await tester.tap(find.text('Scan for sensors'));
+      await settle(tester);
+      expect(wheel.scanning, isTrue);
+      expect(wheel.scannedFor, '1816');
+      expect(crank.scanning, isFalse);
+
+      wheel.scanResults
+        ..add(const BleDeviceInfo(id: 'CO:MB', name: 'Combo', rssi: -60))
+        ..add(const BleDeviceInfo(id: 'SP:EE', name: 'RPM Speed', rssi: -70));
+      await settle(tester);
+      expect(find.text('Paired as cadence sensor'), findsOneWidget);
+      await tester.tap(find.text('Paired as cadence sensor'));
+      await settle(tester);
+      expect(wheelStore.stored, isEmpty);
+
+      await tester.tap(find.text('RPM Speed'));
+      await settle(tester);
+      expect(container.read(speedSensorControllerProvider).isConnected, isTrue);
+      expect(wheelStore.stored.single.id, 'SP:EE');
+      await finish(tester);
+    });
+
+    testWidgets('the sensor screen shows live speed for its wheel size, which '
+        'can be changed', (tester) async {
+      tester.view.physicalSize = const Size(800, 2000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      wheelStore.stored = const [speedSensor];
+      await pump(tester, const SpeedSensorScreen(sensorId: 'SP:EE'));
+      wheel.emitWheel(100, 0);
+      await settle(tester);
+      // 4 turns in a second on the default 2105 mm wheel: 30.3 km/h.
+      wheel.emitWheel(104, 1024);
+      await settle(tester);
+      expect(find.text('30.3'), findsOneWidget);
+      expect(find.text('2105 mm (700×25c)'), findsOneWidget);
+      expect(find.text('4 since it connected'), findsOneWidget);
+
+      await tester.tap(find.text('Wheel size'));
+      await settle(tester);
+      await tester.enterText(find.byKey(const Key('wheel-size-mm')), '100');
+      await tester.tap(find.text('Save'));
+      await settle(tester);
+      expect(find.text('Enter 800 to 3000 mm'), findsOneWidget);
+
+      await tester.tap(find.text('29×2.2'));
+      await settle(tester);
+      await tester.tap(find.text('Save'));
+      await settle(tester);
+      expect(wheelStore.stored.single.wheelCircumferenceMm, 2298);
+      expect(find.text('2298 mm (29×2.2)'), findsOneWidget);
+      // 4 turns a second of 2.298 m: 33.1 km/h.
+      expect(find.text('33.1'), findsOneWidget);
+      await finish(tester);
+    });
+
+    testWidgets('a combo cadence sensor shows its speed and wheel size too', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(800, 2000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      crankStore.stored = const [PairedSensor(id: 'CC:DD', name: 'Combo')];
+      await pump(tester, const CadenceSensorScreen(sensorId: 'CC:DD'));
+      crank.emitWheelAndCrank(0, 0, 10, 0);
+      await settle(tester);
+      crank.emitWheelAndCrank(4, 1024, 12, 1024);
+      await settle(tester);
+      expect(find.text('120'), findsOneWidget);
+      expect(find.text('30.3 km/h'), findsOneWidget);
+      expect(find.text('Wheel size'), findsOneWidget);
+      await finish(tester);
+    });
+
+    testWidgets('the start hint names every ride sensor not connected', (
+      tester,
+    ) async {
+      crankStore.stored = const [PairedSensor(id: 'CC:DD', name: 'Cadence')];
+      wheelStore.stored = const [speedSensor];
+      crank.connectSucceeds = false;
+      wheel.connectSucceeds = false;
+      await pump(
+        tester,
+        const SensorsNotConnectedHint(
+          fontSize: 12,
+          activityMode: ActivityMode.cycling,
+        ),
+      );
+      expect(
+        find.text('Cadence sensor and speed sensor not connected'),
+        findsOneWidget,
+      );
+      await finish(tester);
+
+      await pump(
+        tester,
+        const SensorsNotConnectedHint(
+          fontSize: 12,
+          activityMode: ActivityMode.running,
+        ),
+      );
+      expect(find.textContaining('not connected'), findsNothing);
+      await finish(tester);
+    });
+  });
+
+  testWidgets("each section's help is folded behind an info button", (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 3000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await pump(tester, const ConnectedDevicesScreen());
+    expect(find.textContaining('Wahoo TICKR'), findsNothing);
+    expect(find.byIcon(Icons.info_outline), findsNWidgets(3));
+
+    await tester.tap(find.byTooltip('About heart rate straps'));
+    await tester.pump();
+    expect(find.textContaining('Wahoo TICKR'), findsOneWidget);
+    // Only that section opens.
+    expect(find.textContaining('Wahoo RPM Speed'), findsNothing);
+
+    await tester.tap(find.byTooltip('Hide help'));
+    await tester.pump();
+    expect(find.textContaining('Wahoo TICKR'), findsNothing);
     await finish(tester);
   });
 }

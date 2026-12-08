@@ -5,9 +5,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/ble/ble_sensor_controller.dart';
 import '../../core/cadence/cadence_sensor_controller.dart';
+import '../../core/speed/speed_sensor_controller.dart';
+import '../../core/units/units.dart';
 import 'sensor_detail_widgets.dart';
 import 'sensor_kind.dart';
 import 'sensor_status_text.dart';
+import 'wheel_size_tile.dart';
 
 /// A paired cadence sensor in detail (issue #266): live rpm, crank
 /// revolutions, battery and signal, plus Rename, Use this sensor, Reconnect
@@ -71,6 +74,12 @@ class _CadenceSensorScreenState extends ConsumerState<CadenceSensorScreen> {
 
     final reading = link.connectedReading;
     final rpm = link.rpmAt(now);
+    // A combo sensor (issue #267): its wheel data gives rides their speed
+    // whenever no speed sensor is in use.
+    final combo = reading != null && reading.hasWheelData;
+    final wheelMps = combo
+        ? reading.wheel.speedMpsAt(now, wheelCircumferenceMetersOf(sensor))
+        : null;
     final lastAt = link.latestAt;
 
     return Scaffold(
@@ -106,9 +115,16 @@ class _CadenceSensorScreenState extends ConsumerState<CadenceSensorScreen> {
               SensorConnection.disconnected => 'Not connected',
               SensorConnection.none => 'Not paired',
             }),
+            if (combo) ...[
+              SensorInfoRow(
+                'Speed',
+                wheelMps == null ? '--' : '${formatKmh(wheelMps)} km/h',
+              ),
+              WheelSizeTile(kind: SensorKind.cadence, sensor: sensor),
+            ],
             SensorInfoRow(
               'Crank revolutions',
-              switch (reading?.crankRevolutions) {
+              switch (reading?.crank.crankRevolutions) {
                 _ when reading == null => '—',
                 final revs? => '$revs (the sensor\'s own count)',
                 null => 'None: this looks like a speed-only sensor',

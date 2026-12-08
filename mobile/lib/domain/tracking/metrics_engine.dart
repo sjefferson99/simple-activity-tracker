@@ -3,6 +3,7 @@ import '../models/current_split_info.dart';
 import '../models/live_metrics.dart';
 import '../models/split.dart';
 import '../models/track_point.dart';
+import '../models/wheel_sample.dart';
 import 'activity_mode.dart';
 import 'elevation_accumulator.dart';
 import 'run_clock.dart';
@@ -166,6 +167,31 @@ class _StationaryDetector {
   }
 }
 
+/// Once a ride's wheel speed sensor has sent nothing for this long (phone
+/// clock), GPS takes distance back over, from where the wheel's last reading
+/// left off (issue #267). Sensors notify about once a second, moving or not.
+const Duration _wheelSilentAfter = Duration(seconds: 5);
+
+/// Slack on the wheel's plausibility check, in seconds: notifications can
+/// arrive bunched, so a reading's turns may span more time than the gap
+/// between it and the last.
+const double _wheelSlackSeconds = 2;
+
+/// GPS distance held back while a wheel sensor might still cover it (see
+/// [MetricsEngine.addWheel]): credited if the wheel goes quiet, dropped if
+/// the wheel's next reading covers the same time.
+class _HeldGps {
+  double distance = 0;
+  Duration duration = Duration.zero;
+  final Duration from;
+  Duration to;
+
+  /// When (phone clock) the last fix held here arrived.
+  DateTime receivedAt;
+
+  _HeldGps(this.from, this.to, this.receivedAt);
+}
+
 /// Accumulates accepted track points into live run metrics: elapsed time,
 /// distance, current/average speed, and interpolated 1km splits.
 ///
@@ -184,6 +210,14 @@ class _StationaryDetector {
 /// stationary verdict, a dropped or implausible fix) ever takes time out of
 /// a split; only distance is filtered. Moving time ([LiveMetrics.elapsed])
 /// is kept separately, for average pace and the server's `moving_seconds`.
+///
+/// **Wheel speed sensor (issue #267).** On a ride with one, [addWheel] gives
+/// distance, moving time and max speed from wheel turns, and GPS segments
+/// credit nothing while it reports. GPS still places the fixes, and takes
+/// distance over for any stretch the wheel doesn't cover (the sensor
+/// dropped out or went quiet for [_wheelSilentAfter]); see docs/WHEEL-SPEED-
+/// SENSOR-PLAN.md. Coverage is judged on the phone's clock, so [addPoint]
+/// takes the time each fix arrived as well as its own timestamp.
 class MetricsEngine {
   final _PlausibilityLimits _limits;
 
@@ -251,6 +285,30 @@ class MetricsEngine {
   double? _maxSpeedMps;
   final ElevationAccumulator _elevation = ElevationAccumulator();
 
+  /// When (phone clock) [_lastAccepted] arrived.
+  DateTime? _lastAcceptedReceivedAt;
+
+  /// The last wheel sensor reading taken (issue #267).
+  WheelSample? _lastWheel;
+
+  /// The stretch (phone clock) the wheel has accounted for distance over,
+  /// from the reading its count started at to its latest: GPS credits only
+  /// what lies outside it. Null with no wheel.
+  DateTime? _wheelCoverFrom;
+  DateTime? _wheelCoveredUntil;
+
+  /// When (phone clock) the latest fix whose GPS distance was credited
+  /// arrived. A wheel reading older than this can't continue its count, or
+  /// the same stretch would be credited twice.
+  DateTime? _lastGpsCreditAt;
+
+  _HeldGps? _heldGps;
+  double _wheelDistanceMeters = 0;
+
+  /// Distance credited from the wheel sensor so far (issue #267): written to
+  /// the GPX as `sat:wheel_distance`, so the server can follow the phone.
+  double get wheelDistanceMeters => _wheelDistanceMeters;
+
   /// Metrics as of the latest fix or [advanceTo], whichever was later.
   LiveMetrics get metrics =>
       _clock == null ? LiveMetrics.zero : _buildMetrics();
@@ -262,6 +320,11 @@ class MetricsEngine {
   void advanceTo(DateTime now) {
     if (_clock == null) return;
     _advanceRunTime(_runTimeOf(now));
+    // The wheel went quiet with GPS distance held for it: GPS's after all.
+    final covered = _wheelCoveredUntil;
+    if (covered != null && now.difference(covered) > _wheelSilentAfter) {
+      _creditHeldGps();
+    }
   }
 
   /// [now] placed on the run's elapsed timeline (pauses excluded), starting
@@ -284,7 +347,12 @@ class MetricsEngine {
   /// straight through the accuracy-radius check below — or if its accuracy
   /// is worse than [_maxAcceptableAccuracyMeters]. Call site should not call
   /// this for paused/rejected points.
-  void addPoint(TrackPoint point) {
+  ///
+  /// [receivedAt] is when the fix arrived on the phone's clock, which a
+  /// wheel sensor's readings are timed on too; it defaults to the fix's own
+  /// timestamp.
+  void addPoint(TrackPoint point, {DateTime? receivedAt}) {
+    final received = receivedAt ?? point.timestamp;
     // Time moves on with every fix, however it's judged below: the filters
     // decide only what distance counts, never how long a split lasts.
     _advanceRunTime(_runTimeOf(point.timestamp));
@@ -301,9 +369,10 @@ class MetricsEngine {
     final previous = _lastAccepted;
 
     if (previous == null) {
-      _lastAccepted = point;
+      _anchorAt(point, received);
       return;
     }
+    final previousReceived = _lastAcceptedReceivedAt ?? previous.timestamp;
 
     final segmentDistance = haversineDistanceMeters(previous, point);
     final segmentDuration = point.timestamp.difference(previous.timestamp);
@@ -347,7 +416,7 @@ class MetricsEngine {
         // distance or time, the same way a pause/resume does. Crediting the
         // pending->point leg instead would bank a bad-fix cluster's own
         // drift as real running.
-        _resetAnchorTo(point);
+        _resetAnchorTo(point, received);
       } else {
         _pendingCandidate = point;
       }
@@ -372,11 +441,167 @@ class MetricsEngine {
       segmentDistance: segmentDistance,
     );
     if (!isMoving) {
-      _lastAccepted = point;
+      _anchorAt(point, received);
       return;
     }
 
-    _acceptSegment(segmentDistance, segmentDuration, previous, point);
+    _creditGpsSegment(
+      segmentDistance,
+      segmentDuration,
+      previous,
+      point,
+      previousReceived,
+      received,
+    );
+  }
+
+  void _anchorAt(TrackPoint point, DateTime received) {
+    _lastAccepted = point;
+    _lastAcceptedReceivedAt = received;
+  }
+
+  /// Credits a moving GPS segment, or only the part of it no wheel sensor
+  /// accounts for (issue #267), judged by when its fixes arrived. The part
+  /// before the wheel's count started is GPS's. The part after its latest
+  /// reading is held while the wheel might still report (it was last heard
+  /// from within [_wheelSilentAfter]): the wheel's next reading covers it,
+  /// or GPS gets it once the wheel has gone quiet.
+  void _creditGpsSegment(
+    double distance,
+    Duration duration,
+    TrackPoint previous,
+    TrackPoint point,
+    DateTime previousReceived,
+    DateTime received,
+  ) {
+    _anchorAt(point, received);
+    final coverFrom = _wheelCoverFrom;
+    final covered = _wheelCoveredUntil;
+    if (coverFrom == null || covered == null) {
+      _acceptSegment(distance, duration, previous, point);
+      _lastGpsCreditAt = received;
+      return;
+    }
+
+    // The share of the segment's arrival span within [from, to]. Two fixes
+    // arriving at once count wholly on the side the second one fell.
+    final span = received.difference(previousReceived);
+    double shareOf(DateTime from, DateTime to) {
+      if (span <= Duration.zero) {
+        return received.isAfter(from) && received.isBefore(to) ? 1 : 0;
+      }
+      final start = from.isAfter(previousReceived) ? from : previousReceived;
+      final end = to.isBefore(received) ? to : received;
+      if (!end.isAfter(start)) return 0;
+      return end.difference(start).inMicroseconds / span.inMicroseconds;
+    }
+
+    final before = shareOf(DateTime.utc(1970), coverFrom);
+    final after = shareOf(covered, DateTime.utc(9999));
+    final from = _runTimeOf(previous.timestamp);
+    final to = _runTimeOf(point.timestamp);
+    if (before > 0) {
+      if (before >= 1) {
+        _acceptSegment(distance, duration, previous, point);
+      } else {
+        _credit(distance * before, duration * before, from, to);
+      }
+      final last = _lastGpsCreditAt;
+      if (last == null || coverFrom.isAfter(last)) _lastGpsCreditAt = coverFrom;
+    }
+    if (after <= 0) return;
+    if (received.difference(covered) <= _wheelSilentAfter) {
+      final held = _heldGps ??= _HeldGps(from, to, received);
+      held.distance += distance * after;
+      held.duration += duration * after;
+      held.to = to;
+      held.receivedAt = received;
+      return;
+    }
+    _creditHeldGps();
+    if (after >= 1) {
+      _acceptSegment(distance, duration, previous, point);
+    } else {
+      _credit(distance * after, duration * after, from, to);
+    }
+    _lastGpsCreditAt = received;
+  }
+
+  /// Credits the GPS distance held for a wheel that never covered it.
+  void _creditHeldGps() {
+    final held = _heldGps;
+    if (held == null) return;
+    _heldGps = null;
+    if (held.distance > 0) {
+      _credit(held.distance, held.duration, held.from, held.to);
+    }
+    _lastGpsCreditAt = held.receivedAt;
+  }
+
+  /// Feeds one reading from a ride's wheel speed sensor (issue #267). Its
+  /// turns since the previous reading on the same connection, times the
+  /// wheel's circumference, are credited as distance, and as moving time
+  /// when the wheel turned. The first reading on a connection, or after GPS
+  /// has credited distance since the last one, only starts the count: the
+  /// wheel accounts for distance from there on. Feeding the same reading
+  /// twice is harmless.
+  void addWheel(WheelSample sample) {
+    final previous = _lastWheel;
+    if (previous != null &&
+        previous.link == sample.link &&
+        !sample.at.isAfter(previous.at)) {
+      return;
+    }
+    _advanceRunTime(_runTimeOf(sample.at));
+    _lastWheel = sample;
+
+    final gpsSince = _lastGpsCreditAt;
+    final continues =
+        previous != null &&
+        previous.link == sample.link &&
+        sample.revolutions >= previous.revolutions &&
+        (gpsSince == null || !gpsSince.isAfter(previous.at));
+    final duration = continues
+        ? sample.at.difference(previous.at)
+        : Duration.zero;
+    final distance = continues
+        ? (sample.revolutions - previous.revolutions) *
+              sample.circumferenceMeters
+        : 0.0;
+    final plausible =
+        distance <=
+        _limits.maxPlausibleSpeedMps *
+            (duration.inMicroseconds / 1e6 + _wheelSlackSeconds);
+    if (!continues || !plausible) {
+      // Starting (again): whatever GPS held for the wheel is GPS's, and the
+      // wheel accounts for distance from here on. GPS credit can't count as
+      // later than that, or the next reading would start again too.
+      _creditHeldGps();
+      final last = _lastGpsCreditAt;
+      if (last != null && last.isAfter(sample.at)) _lastGpsCreditAt = sample.at;
+      _wheelCoverFrom = sample.at;
+      _wheelCoveredUntil = sample.at;
+      return;
+    }
+
+    // The wheel covered the time GPS was holding distance for.
+    _heldGps = null;
+    _wheelCoveredUntil = sample.at;
+    if (distance <= 0) return;
+
+    _wheelDistanceMeters += distance;
+    final speed = sample.speedMps;
+    if (speed != null &&
+        speed <= _limits.maxPlausibleSpeedMps &&
+        (_maxSpeedMps == null || speed > _maxSpeedMps!)) {
+      _maxSpeedMps = speed;
+    }
+    _credit(
+      distance,
+      duration,
+      _runTimeOf(previous.at),
+      _runTimeOf(sample.at),
+    );
   }
 
   /// Whether a segment could have been covered under [mode] rather than
@@ -392,8 +617,8 @@ class MetricsEngine {
 
   /// Restarts measurement from [point] without crediting distance or elapsed
   /// time, for when the run continues but the path in between is unknowable.
-  void _resetAnchorTo(TrackPoint point) {
-    _lastAccepted = point;
+  void _resetAnchorTo(TrackPoint point, DateTime received) {
+    _anchorAt(point, received);
     _pendingCandidate = null;
     _stationaryDetector.reset();
   }
@@ -404,21 +629,28 @@ class MetricsEngine {
     TrackPoint previous,
     TrackPoint point,
   ) {
-    _lastAccepted = point;
-
     final segmentSpeedMps =
         segmentDistance / (segmentDuration.inMilliseconds / 1000);
     if (_maxSpeedMps == null || segmentSpeedMps > _maxSpeedMps!) {
       _maxSpeedMps = segmentSpeedMps;
     }
 
-    _movingElapsed += segmentDuration;
-    final from = _runTimeOf(previous.timestamp);
-    final to = _runTimeOf(point.timestamp);
+    _credit(
+      segmentDistance,
+      segmentDuration,
+      _runTimeOf(previous.timestamp),
+      _runTimeOf(point.timestamp),
+    );
+  }
+
+  /// Credits [distance] covered while moving for [duration], spanning
+  /// [from]..[to] on the run's elapsed timeline.
+  void _credit(double distance, Duration duration, Duration from, Duration to) {
+    _movingElapsed += duration;
     if (_isTimeMode) {
-      _creditTimeMode(segmentDistance, from, to);
+      _creditTimeMode(distance, from, to);
     } else {
-      _creditDistanceMode(segmentDistance, from, to);
+      _creditDistanceMode(distance, from, to);
     }
   }
 
@@ -427,7 +659,14 @@ class MetricsEngine {
   /// clock itself is paused by whoever owns the [RunClock].
   void resetSegmentAnchor() {
     _lastAccepted = null;
+    _lastAcceptedReceivedAt = null;
     _pendingCandidate = null;
+    // The wheel restarts its count after a pause too, and GPS held nothing
+    // that a pause hasn't ended.
+    _lastWheel = null;
+    _wheelCoverFrom = null;
+    _wheelCoveredUntil = null;
+    _heldGps = null;
     _stationaryDetector.reset();
     _elevation.resetAnchor();
     _runTimeFloor = _latestRunTime;
@@ -553,7 +792,9 @@ class MetricsEngine {
 
   double? _avgSpeedMps() {
     if (_movingElapsed <= Duration.zero) return null;
-    return _totalDistanceMeters / _movingElapsed.inMilliseconds * 1000;
+    // Microseconds: a wheel sensor's bunched readings can credit moving time
+    // under a millisecond, which would otherwise divide by zero.
+    return _totalDistanceMeters / _movingElapsed.inMicroseconds * 1e6;
   }
 
   LiveMetrics _buildMetrics() {
