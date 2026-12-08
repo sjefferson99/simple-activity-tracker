@@ -23,7 +23,13 @@ String sensorStatusText(
   final lowWhenLastSeen = isLowBattery(lastBattery)
       ? ' Its battery was low ($lastBattery%) when last connected.'
       : '';
-  final reading = kind.liveValue(link, now) ?? 'waiting for a reading';
+  final reading =
+      kind.liveValue(
+        link,
+        now,
+        wheelCircumferenceMm: state.sensorById(id)?.wheelCircumferenceMm,
+      ) ??
+      'waiting for a reading';
   return switch (link.connection) {
     SensorConnection.connected when state.inUseId == id =>
       'In use · $reading$batteryText',
@@ -33,7 +39,12 @@ String sensorStatusText(
       switch (kind) {
             SensorKind.heartRate =>
               'Not connected. Reconnects automatically once the strap is on.',
-            SensorKind.cadence => 'Not connected. Reconnects automatically once you turn the crank.',
+            SensorKind.cadence =>
+              'Not connected. Reconnects automatically once you turn the '
+                  'crank.',
+            SensorKind.speed =>
+              'Not connected. Reconnects automatically once the wheel '
+                  'turns.',
           } +
           lowWhenLastSeen,
   };

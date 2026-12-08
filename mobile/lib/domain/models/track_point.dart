@@ -49,6 +49,13 @@ class TrackPoint {
   /// clear rhythm.
   final int? cadence;
 
+  /// Distance credited from a wheel speed sensor this activity so far, in
+  /// metres (issue #267), and the wheel's speed in m/s, when this fix
+  /// arrived. Both null on a ride with no speed sensor in use, and on foot.
+  /// Written to the GPX as `sat:wheel_distance` and `sat:wheel_speed`.
+  final double? wheelDistanceMeters;
+  final double? wheelSpeedMps;
+
   const TrackPoint({
     required this.latitude,
     required this.longitude,
@@ -65,6 +72,8 @@ class TrackPoint {
     this.cadenceHz,
     this.heartRateBpm,
     this.cadence,
+    this.wheelDistanceMeters,
+    this.wheelSpeedMps,
   });
 
   TrackPoint withHeartRate(int? bpm) => TrackPoint(
@@ -83,6 +92,8 @@ class TrackPoint {
         cadenceHz: cadenceHz,
         heartRateBpm: bpm,
         cadence: cadence,
+        wheelDistanceMeters: wheelDistanceMeters,
+        wheelSpeedMps: wheelSpeedMps,
       );
 
   factory TrackPoint.fromSample(
@@ -93,6 +104,8 @@ class TrackPoint {
     double? cadenceHz,
     int? heartRateBpm,
     int? cadence,
+    double? wheelDistanceMeters,
+    double? wheelSpeedMps,
   }) =>
       TrackPoint(
         latitude: sample.latitude,
@@ -110,5 +123,7 @@ class TrackPoint {
         cadenceHz: cadenceHz,
         heartRateBpm: heartRateBpm,
         cadence: cadence,
+        wheelDistanceMeters: wheelDistanceMeters,
+        wheelSpeedMps: wheelSpeedMps,
       );
 }

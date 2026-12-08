@@ -52,7 +52,7 @@ class LowSensorBatteryBanner extends ConsumerWidget {
                 ),
                 subtitle: Text(
                   '${sensor.name}. Replace the battery before your next '
-                  '${kind == SensorKind.cadence ? 'ride' : 'activity'}.',
+                  '${kind.ridesOnly ? 'ride' : 'activity'}.',
                   style: TextStyle(color: scheme.onErrorContainer),
                 ),
                 trailing: TextButton(

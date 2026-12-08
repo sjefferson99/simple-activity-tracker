@@ -24,6 +24,7 @@ import '../../core/sensors/barometer_service.dart';
 import '../../core/sensors/motion_service.dart';
 import '../../core/sensors/sensors_plus_barometer_service.dart';
 import '../../core/sensors/sensors_plus_motion_service.dart';
+import '../../core/speed/speed_sensor_controller.dart';
 import '../../core/sync/file_run_store.dart';
 import '../../core/sync/live_upload_service.dart';
 import '../../core/sync/sync_service.dart';
@@ -36,6 +37,7 @@ import '../../domain/models/run_record.dart';
 import '../../domain/models/run_summary.dart';
 import '../../domain/models/sync_status.dart';
 import '../../domain/models/track_point.dart';
+import '../../domain/models/wheel_sample.dart';
 import '../../domain/tracking/activity_mode.dart';
 import '../../domain/tracking/grade_adjusted_pace.dart';
 import '../../domain/tracking/metrics_engine.dart';
@@ -234,10 +236,11 @@ class LiveRunController extends Notifier<LiveRunState> {
     // than waiting out its reconnect backoff: the user has probably just put
     // it on.
     ref.read(heartRateControllerProvider.notifier).reconnectNow();
-    // Likewise a cadence sensor, on rides (issue #266): the crank has
-    // probably just woken it.
+    // Likewise a cadence or speed sensor, on rides (issues #266, #267): the
+    // crank or wheel has probably just woken it.
     if (_activityMode == ActivityMode.cycling) {
       ref.read(cadenceSensorControllerProvider.notifier).reconnectNow();
+      ref.read(speedSensorControllerProvider.notifier).reconnectNow();
     }
     // Live upload (issue #130): a separate, best-effort stream of the same
     // points the GPX gets. It follows the Live upload setting on its own and
@@ -304,11 +307,37 @@ class LiveRunController extends Notifier<LiveRunState> {
     // is frozen, so a re-emit would be a no-op).
     if (_phase != RunPhase.tracking) return;
     final current = state as LiveRunActive;
+    // The wheel's distance and speed don't wait for a fix (issue #267).
+    final now = DateTime.now();
+    final wheel = _feedWheel(now);
     _emitActive(
       RunPhase.tracking,
-      speedMps: current.speedMps,
+      speedMps: wheel?.speedMpsAt(now) ?? current.speedMps,
       accuracyMeters: current.accuracyMeters,
     );
+  }
+
+  /// Passes the ride's wheel speed sensor's latest reading to the engine
+  /// (issue #267) and returns where it came from, or null on foot or with no
+  /// speed sensor sending wheel data. Its turns are cumulative, so readings
+  /// taken only on fixes and ticks lose nothing between them.
+  WheelSource? _feedWheel(DateTime now) {
+    if (_activityMode != ActivityMode.cycling) return null;
+    final source = wheelSourceOf(
+      ref.read(speedSensorControllerProvider),
+      ref.read(cadenceSensorControllerProvider),
+    );
+    if (source == null) return null;
+    _metricsEngine?.addWheel(
+      WheelSample(
+        at: source.at,
+        link: source.reading.link,
+        revolutions: source.reading.revolutions,
+        circumferenceMeters: source.circumferenceMeters,
+        speedMps: source.speedMpsAt(source.at),
+      ),
+    );
+    return source;
   }
 
   void _onAcquiringTimeout() {
@@ -477,6 +506,10 @@ class LiveRunController extends Notifier<LiveRunState> {
     final now = DateTime.now();
     final pressure = _pressureWindow.at(now);
     final motion = _motionWindow.at(now);
+    // Before the fix, so the fix's wheel distance includes the wheel's
+    // latest turns.
+    final wheel = _feedWheel(now);
+    final wheelSpeed = wheel?.speedMpsAt(now);
     final point = TrackPoint.fromSample(
       sample,
       pressureHpa: pressure?.hpa,
@@ -487,15 +520,23 @@ class LiveRunController extends Notifier<LiveRunState> {
         motion,
         _activityMode!,
         speedMps: sample.hasSpeed ? sample.speedMps : null,
-        crankRpm: ref.read(cadenceSensorControllerProvider).rpmAt(now),
+        crankRpm: crankCadenceOf(
+          ref.read(cadenceSensorControllerProvider),
+          ref.read(speedSensorControllerProvider),
+          now,
+        )?.rpm,
       ),
       heartRateBpm: ref.read(heartRateControllerProvider).bpmAt(now),
+      wheelDistanceMeters: wheel == null
+          ? null
+          : _metricsEngine?.wheelDistanceMeters,
+      wheelSpeedMps: wheelSpeed,
     );
 
     // The engine discards low-accuracy fixes so they can't inflate distance,
     // but the GPX deliberately keeps every fix — the file is the raw track,
     // and filtering is a display/metrics concern a viewer can redo itself.
-    _metricsEngine?.addPoint(point);
+    _metricsEngine?.addPoint(point, receivedAt: now);
     final engine = _metricsEngine;
     final hpa = point.pressureHpa;
     if (engine != null) {
@@ -516,7 +557,9 @@ class LiveRunController extends Notifier<LiveRunState> {
 
     _emitActive(
       RunPhase.tracking,
-      speedMps: displaySpeed,
+      // A wheel speed sensor's speed, while there is one, is the readout
+      // (issue #267): it's what Distance and Avg follow.
+      speedMps: wheelSpeed ?? displaySpeed,
       accuracyMeters: sample.accuracyMeters,
     );
   }
@@ -618,13 +661,16 @@ class LiveRunController extends Notifier<LiveRunState> {
   }
 
   /// The cadence tile's input (issue #266): null (tile hidden) except on a
-  /// ride with a cadence sensor connected. Live screen only, like
-  /// [_liveHeartRate].
+  /// ride with a cadence sensor connected, or a combo speed sensor sending
+  /// crank data (issue #267). Live screen only, like [_liveHeartRate].
   LiveCadence? _liveCadence() {
     if (_activityMode != ActivityMode.cycling) return null;
-    final cadence = ref.read(cadenceSensorControllerProvider);
-    if (!cadence.isConnected) return null;
-    return LiveCadence(rpm: cadence.rpmAt(DateTime.now()));
+    final cadence = crankCadenceOf(
+      ref.read(cadenceSensorControllerProvider),
+      ref.read(speedSensorControllerProvider),
+      DateTime.now(),
+    );
+    return cadence == null ? null : LiveCadence(rpm: cadence.rpm);
   }
 
   /// A beep and/or target announcement the moment Start is tapped (issue

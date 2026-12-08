@@ -14,22 +14,45 @@ class PairedSensor {
   /// sensor too flat to connect is still flagged as low. Null if never read.
   final int? batteryPercent;
 
+  /// The circumference of the wheel a speed sensor is on, in mm (issue
+  /// #267), or null for the default. Set per sensor, as each is on its own
+  /// bike. Kept for any sensor kind, though only one sending wheel data uses
+  /// it (a combo sensor paired as a cadence sensor too).
+  final int? wheelCircumferenceMm;
+
   const PairedSensor({
     required this.id,
     required this.name,
     this.batteryPercent,
+    this.wheelCircumferenceMm,
   });
 
-  PairedSensor renamed(String name) =>
-      PairedSensor(id: id, name: name, batteryPercent: batteryPercent);
+  PairedSensor renamed(String name) => PairedSensor(
+    id: id,
+    name: name,
+    batteryPercent: batteryPercent,
+    wheelCircumferenceMm: wheelCircumferenceMm,
+  );
 
-  PairedSensor withBattery(int percent) =>
-      PairedSensor(id: id, name: name, batteryPercent: percent);
+  PairedSensor withBattery(int percent) => PairedSensor(
+    id: id,
+    name: name,
+    batteryPercent: percent,
+    wheelCircumferenceMm: wheelCircumferenceMm,
+  );
+
+  PairedSensor withWheelCircumference(int mm) => PairedSensor(
+    id: id,
+    name: name,
+    batteryPercent: batteryPercent,
+    wheelCircumferenceMm: mm,
+  );
 
   Map<String, Object?> toJson() => {
     'id': id,
     'name': name,
     if (batteryPercent != null) 'battery': batteryPercent,
+    if (wheelCircumferenceMm != null) 'wheel_mm': wheelCircumferenceMm,
   };
 
   static PairedSensor? fromJson(Object? json) {
@@ -37,6 +60,7 @@ class PairedSensor {
     final id = json['id'];
     final name = json['name'];
     final battery = json['battery'];
+    final wheel = json['wheel_mm'];
     if (id is! String || id.isEmpty) return null;
     return PairedSensor(
       id: id,
@@ -44,6 +68,7 @@ class PairedSensor {
       batteryPercent: battery is int && battery >= 0 && battery <= 100
           ? battery
           : null,
+      wheelCircumferenceMm: wheel is int && wheel > 0 ? wheel : null,
     );
   }
 }

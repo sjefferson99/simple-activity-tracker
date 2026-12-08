@@ -109,6 +109,16 @@ class RunGpxLog {
             '$_extensionsPrefix:cadence_hz': point.cadenceHz!.toStringAsFixed(
               2,
             ),
+          // A ride's wheel speed sensor (issue #267): the distance it has
+          // credited this activity so far (metres, cumulative) and its speed
+          // (m/s). Absent with no sensor in use. The difference between two
+          // fixes' wheel distances is what the phone credited between them.
+          if (point.wheelDistanceMeters != null)
+            '$_extensionsPrefix:wheel_distance': point.wheelDistanceMeters!
+                .toStringAsFixed(2),
+          if (point.wheelSpeedMps != null)
+            '$_extensionsPrefix:wheel_speed': point.wheelSpeedMps!
+                .toStringAsFixed(3),
         },
         // Heart rate (issue #243) in the standard Garmin TrackPointExtension
         // that Strava, Garmin Connect and most tools read, rather than a new

@@ -9,7 +9,7 @@ a wheel speed sensor on the same service is
 
 Any Bluetooth Low Energy sensor using the standard Cycling Speed and Cadence service (`0x1816`),
 read from CSC Measurement (`0x2A5B`): Wahoo RPM Cadence, Garmin Cadence Sensor 2 and others.
-Crank data only; wheel data is parsed but unused until #267. Cycling Power (`0x1818`) crank revs
+Crank data; the wheel half is #267 ([WHEEL-SPEED-SENSOR-PLAN.md](WHEEL-SPEED-SENSOR-PLAN.md)), where a combo sensor paired as either kind feeds both features. Cycling Power (`0x1818`) crank revs
 are a possible later addition.
 
 ## Decisions

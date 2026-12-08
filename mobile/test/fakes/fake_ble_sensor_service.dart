@@ -148,6 +148,36 @@ class FakeBleSensorService implements BleSensorService {
     (eventTime >> 8) & 0xff,
   ], id: id);
 
+  /// A CSC Measurement (0x2A5B) with wheel data only: cumulative [revs]
+  /// (uint32) and the last wheel event [eventTime] in 1/1024 s (uint16).
+  void emitWheel(int revs, int eventTime, {String? id}) =>
+      emitBytes([0x01, ..._wheelBytes(revs, eventTime)], id: id);
+
+  /// A combo sensor's CSC Measurement, with wheel and crank data.
+  void emitWheelAndCrank(
+    int wheelRevs,
+    int wheelTime,
+    int crankRevs,
+    int crankTime, {
+    String? id,
+  }) => emitBytes([
+    0x03,
+    ..._wheelBytes(wheelRevs, wheelTime),
+    crankRevs & 0xff,
+    (crankRevs >> 8) & 0xff,
+    crankTime & 0xff,
+    (crankTime >> 8) & 0xff,
+  ], id: id);
+
+  static List<int> _wheelBytes(int revs, int eventTime) => [
+    revs & 0xff,
+    (revs >> 8) & 0xff,
+    (revs >> 16) & 0xff,
+    (revs >> 24) & 0xff,
+    eventTime & 0xff,
+    (eventTime >> 8) & 0xff,
+  ];
+
   /// The sensor goes out of range, is taken off or falls asleep.
   void dropConnection({String? id}) {
     final device = _pick(id);

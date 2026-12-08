@@ -8,6 +8,7 @@ import '../../core/ble/ble_sensor_controller.dart';
 import '../../core/ble/ble_sensor_service.dart';
 import '../../core/cadence/cadence_sensor_controller.dart';
 import '../../core/heart_rate/heart_rate_controller.dart';
+import '../../core/speed/speed_sensor_controller.dart';
 import 'sensor_kind.dart';
 
 class SensorScanState {
@@ -46,6 +47,7 @@ final sensorScanControllerProvider = NotifierProvider.autoDispose
 ProviderListenable<String> _pairedIds(SensorKind kind) => switch (kind) {
   SensorKind.heartRate => heartRateControllerProvider.select(_ids),
   SensorKind.cadence => cadenceSensorControllerProvider.select(_ids),
+  SensorKind.speed => speedSensorControllerProvider.select(_ids),
 };
 
 String _ids(BleSensorState<Object?> state) =>

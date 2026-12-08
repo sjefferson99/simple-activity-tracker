@@ -4,12 +4,11 @@ import '../ble/ble_sensor_controller.dart';
 import '../ble/ble_sensor_service.dart';
 import '../ble/paired_sensor_store.dart';
 import '../ble/universal_ble_sensor_service.dart';
-import 'crank_cadence.dart';
-import 'csc_measurement.dart';
+import 'csc_reading.dart';
 
-typedef CadenceSensorState = BleSensorState<CadenceReading>;
+typedef CadenceSensorState = BleSensorState<CscReading>;
 
-extension CadenceLinkReading on SensorLinkState<CadenceReading> {
+extension CadenceLinkReading on SensorLinkState<CscReading> {
   /// This sensor's pedalling cadence in rpm: null when not connected (or it
   /// sends no crank data), 0 once the crank has stopped.
   int? rpmAt(DateTime now) => connectedReading?.rpmAt(now);
@@ -41,8 +40,10 @@ final cadenceSensorControllerProvider =
 /// The paired cycling cadence sensors (issue #266): any sensor using the
 /// standard Cycling Speed and Cadence service (0x1816), e.g. Wahoo RPM
 /// Cadence, read from CSC Measurement (0x2A5B). Pairs, remembers and
-/// reconnects exactly like the heart rate strap.
-class CadenceSensorController extends BleSensorController<CadenceReading> {
+/// reconnects exactly like the heart rate strap. A combo sensor's wheel data
+/// is kept too, and gives the ride its speed when no speed sensor is in use
+/// (issue #267).
+class CadenceSensorController extends BleSensorController<CscReading> {
   @override
   BleSensorService get service => ref.read(cadenceSensorServiceProvider);
 
@@ -56,12 +57,7 @@ class CadenceSensorController extends BleSensorController<CadenceReading> {
   String get measurementUuid => '2a5b';
 
   @override
-  Stream<CadenceReading> decode(Stream<List<int>> notifications) {
-    // Fresh per connection: the counters' baseline doesn't survive a drop.
-    final cadence = CrankCadence();
-    return notifications
-        .map(parseCscMeasurement)
-        .where((m) => m != null)
-        .map((m) => cadence.add(m!, now()));
-  }
+  Stream<CscReading> decode(Stream<List<int>> notifications) =>
+      // Fresh per connection: the counters' baseline doesn't survive a drop.
+      CscDecoder.decode(notifications, now);
 }

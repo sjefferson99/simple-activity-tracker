@@ -299,6 +299,17 @@ abstract class BleSensorController<R> extends Notifier<BleSensorState<R>> {
     await _save();
   }
 
+  /// Sets the circumference of the wheel sensor [id] is on, in mm (issue
+  /// #267). The caller checks the range.
+  Future<void> setWheelCircumference(String id, int mm) async {
+    if (!_isPaired(id)) return;
+    _paired = [
+      for (final s in _paired) s.id == id ? s.withWheelCircumference(mm) : s,
+    ];
+    _publish();
+    await _save();
+  }
+
   /// Disconnects and forgets one sensor.
   Future<void> forget(String id) async {
     _closeLink(id);
