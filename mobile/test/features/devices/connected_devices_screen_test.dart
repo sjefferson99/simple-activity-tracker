@@ -1,23 +1,38 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:simple_activity_tracker/core/ble/ble_sensor_service.dart';
+import 'package:simple_activity_tracker/core/ble/paired_sensor_store.dart';
+import 'package:simple_activity_tracker/core/cadence/cadence_sensor_controller.dart';
 import 'package:simple_activity_tracker/core/heart_rate/heart_rate_controller.dart';
-import 'package:simple_activity_tracker/core/heart_rate/heart_rate_service.dart';
-import 'package:simple_activity_tracker/core/heart_rate/paired_strap_store.dart';
+import 'package:simple_activity_tracker/domain/tracking/activity_mode.dart';
+import 'package:simple_activity_tracker/features/devices/cadence_sensor_screen.dart';
 import 'package:simple_activity_tracker/features/devices/connected_devices_screen.dart';
-import 'package:simple_activity_tracker/features/devices/heart_rate_status_button.dart';
 import 'package:simple_activity_tracker/features/devices/heart_rate_strap_screen.dart';
+import 'package:simple_activity_tracker/features/devices/low_battery_banner.dart';
+import 'package:simple_activity_tracker/features/devices/sensor_conflict_dialog.dart';
+import 'package:simple_activity_tracker/features/devices/sensor_kind.dart';
+import 'package:simple_activity_tracker/features/devices/sensor_status_button.dart';
 
-import '../../fakes/fake_heart_rate_service.dart';
+import '../../fakes/fake_ble_sensor_service.dart';
+
+/// The colour of the one [icon] on screen: for cadence, the only sign of
+/// whether a sensor is in use.
+Color? _iconColor(WidgetTester tester, IconData icon) =>
+    tester.widget<Icon>(find.byIcon(icon)).color;
 
 void main() {
-  late FakeHeartRateService service;
-  late FakePairedStrapStore store;
+  late FakeBleSensorService service;
+  late FakePairedSensorStore store;
+  late FakeBleSensorService crank;
+  late FakePairedSensorStore crankStore;
   late ProviderContainer container;
 
   setUp(() {
-    service = FakeHeartRateService();
-    store = FakePairedStrapStore();
+    service = FakeBleSensorService();
+    store = FakePairedSensorStore();
+    crank = FakeBleSensorService();
+    crankStore = FakePairedSensorStore();
   });
 
   /// Several frames, so the controller's chain of async steps (load, check,
@@ -33,11 +48,15 @@ void main() {
       overrides: [
         heartRateServiceProvider.overrideWithValue(service),
         pairedStrapStoreProvider.overrideWithValue(store),
+        cadenceSensorServiceProvider.overrideWithValue(crank),
+        pairedCadenceSensorStoreProvider.overrideWithValue(crankStore),
       ],
     );
     container.read(heartRateControllerProvider.notifier).retryDelays = const [
       Duration(hours: 1),
     ];
+    container.read(cadenceSensorControllerProvider.notifier).retryDelays =
+        const [Duration(hours: 1)];
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
@@ -67,7 +86,7 @@ void main() {
     expect(find.text('Stop scanning'), findsOneWidget);
 
     service.scanResults.add(
-      const HeartRateDeviceInfo(id: 'AA:BB', name: 'TICKR 1A2B', rssi: -58),
+      const BleDeviceInfo(id: 'AA:BB', name: 'TICKR 1A2B', rssi: -58),
     );
     await settle(tester);
     expect(find.text('TICKR 1A2B'), findsOneWidget);
@@ -77,16 +96,16 @@ void main() {
     await settle(tester);
     expect(service.scanning, isFalse);
     expect(container.read(heartRateControllerProvider).isConnected, isTrue);
-    expect(store.stored!.name, 'TICKR 1A2B');
+    expect(store.stored.single.name, 'TICKR 1A2B');
     expect(
-      find.text('Connected · waiting for a reading · battery 80%'),
+      find.text('In use · waiting for a reading · battery 80%'),
       findsOneWidget,
     );
     await finish(tester);
   });
 
   testWidgets('Bluetooth off is explained instead of scanning', (tester) async {
-    service.availability = HeartRateAvailability.bluetoothOff;
+    service.availability = BleAvailability.bluetoothOff;
     await pump(tester, const ConnectedDevicesScreen());
     await tester.tap(find.text('Scan for straps'));
     await settle(tester);
@@ -97,7 +116,7 @@ void main() {
 
   group('home screen status button', () {
     testWidgets('nothing paired: the plain sensor icon', (tester) async {
-      await pump(tester, const HeartRateStatusButton());
+      await pump(tester, const SensorStatusButton());
       expect(find.byIcon(Icons.monitor_heart_outlined), findsOneWidget);
       await finish(tester);
     });
@@ -105,18 +124,18 @@ void main() {
     testWidgets('paired but not connected: a grey outline heart', (
       tester,
     ) async {
-      store.stored = const PairedStrap(id: 'AA:BB', name: 'TICKR');
+      store.stored = const [PairedSensor(id: 'AA:BB', name: 'TICKR')];
       service.connectSucceeds = false;
-      await pump(tester, const HeartRateStatusButton());
+      await pump(tester, const SensorStatusButton());
       expect(find.byIcon(Icons.favorite_border), findsOneWidget);
       expect(find.textContaining('%'), findsNothing);
       await finish(tester);
     });
 
     testWidgets('connected: a heart with the battery %', (tester) async {
-      store.stored = const PairedStrap(id: 'AA:BB', name: 'TICKR');
+      store.stored = const [PairedSensor(id: 'AA:BB', name: 'TICKR')];
       service.batteryPercent = 64;
-      await pump(tester, const HeartRateStatusButton());
+      await pump(tester, const SensorStatusButton());
       expect(find.byIcon(Icons.favorite), findsOneWidget);
       expect(find.text('64%'), findsOneWidget);
       await finish(tester);
@@ -126,10 +145,10 @@ void main() {
   testWidgets('strap screen shows live bpm, contact and battery', (
     tester,
   ) async {
-    store.stored = const PairedStrap(id: 'AA:BB', name: 'TICKR 1A2B');
-    await pump(tester, const HeartRateStrapScreen());
+    store.stored = const [PairedSensor(id: 'AA:BB', name: 'TICKR 1A2B')];
+    await pump(tester, const HeartRateStrapScreen(sensorId: 'AA:BB'));
     expect(container.read(heartRateControllerProvider).isConnected, isTrue);
-    service.emitReading(147);
+    service.emitHeartRate(147);
     await settle(tester);
 
     expect(find.text('147'), findsOneWidget);
@@ -142,16 +161,297 @@ void main() {
   });
 
   testWidgets('forgetting from the strap screen asks first', (tester) async {
-    store.stored = const PairedStrap(id: 'AA:BB', name: 'TICKR 1A2B');
-    await pump(tester, const HeartRateStrapScreen());
+    store.stored = const [PairedSensor(id: 'AA:BB', name: 'TICKR 1A2B')];
+    await pump(tester, const HeartRateStrapScreen(sensorId: 'AA:BB'));
 
     await tester.tap(find.text('Forget this strap'));
     await settle(tester);
     expect(find.text('Forget this strap?'), findsOneWidget);
     await tester.tap(find.text('Forget'));
     await settle(tester);
-    expect(container.read(heartRateControllerProvider).strap, isNull);
-    expect(store.stored, isNull);
+    expect(container.read(heartRateControllerProvider).hasPaired, isFalse);
+    expect(store.stored, isEmpty);
+    await finish(tester);
+  });
+
+  group('cadence sensor (issue #266)', () {
+    const rpmSensor = PairedSensor(id: 'CC:DD', name: 'RPM Cadence');
+
+    testWidgets('its own section scans for cadence sensors and pairs one', (
+      tester,
+    ) async {
+      // Tall enough for both sections without scrolling.
+      tester.view.physicalSize = const Size(800, 3000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await pump(tester, const ConnectedDevicesScreen());
+      expect(find.text('No sensor paired yet.'), findsOneWidget);
+
+      await tester.tap(find.text('Scan for sensors'));
+      await settle(tester);
+      expect(crank.scanning, isTrue);
+      expect(crank.scannedFor, '1816');
+      expect(service.scanning, isFalse);
+
+      crank.scanResults.add(
+        const BleDeviceInfo(id: 'CC:DD', name: 'RPM Cadence', rssi: -70),
+      );
+      await settle(tester);
+      await tester.tap(find.text('RPM Cadence'));
+      await settle(tester);
+      expect(crank.scanning, isFalse);
+      expect(
+        container.read(cadenceSensorControllerProvider).isConnected,
+        isTrue,
+      );
+      expect(crankStore.stored.single.name, 'RPM Cadence');
+      // The strap's section is untouched.
+      expect(store.stored, isEmpty);
+      expect(find.text('No strap paired yet.'), findsOneWidget);
+      await finish(tester);
+    });
+
+    testWidgets('the sensor screen shows live rpm and battery', (tester) async {
+      crankStore.stored = const [rpmSensor];
+      crank.batteryPercent = 55;
+      await pump(tester, const CadenceSensorScreen(sensorId: 'CC:DD'));
+      crank.emitCrank(10, 0);
+      await settle(tester);
+      crank.emitCrank(11, 512); // one turn in half a second
+      await settle(tester);
+
+      expect(find.text('120'), findsOneWidget);
+      expect(find.text('55%'), findsOneWidget);
+      expect(find.text("11 (the sensor's own count)"), findsOneWidget);
+      expect(find.text('Forget this sensor'), findsOneWidget);
+      await finish(tester);
+    });
+
+    testWidgets('both paired: both icons, no battery % (no room)', (
+      tester,
+    ) async {
+      store.stored = const [PairedSensor(id: 'AA:BB', name: 'TICKR')];
+      crankStore.stored = const [rpmSensor];
+      await pump(tester, const SensorStatusButton());
+      expect(find.byIcon(Icons.favorite), findsOneWidget);
+      expect(_iconColor(tester, Icons.autorenew), Colors.blue);
+      expect(find.textContaining('%'), findsNothing);
+      await finish(tester);
+    });
+
+    testWidgets('only the cadence sensor paired: its icon and battery %', (
+      tester,
+    ) async {
+      crankStore.stored = const [rpmSensor];
+      crank.connectSucceeds = false;
+      await pump(tester, const SensorStatusButton());
+      expect(find.byIcon(Icons.autorenew), findsOneWidget);
+      expect(_iconColor(tester, Icons.autorenew), isNot(Colors.blue));
+      expect(find.byIcon(Icons.monitor_heart_outlined), findsNothing);
+      await finish(tester);
+    });
+
+    testWidgets('the start hint mentions the cadence sensor on rides only', (
+      tester,
+    ) async {
+      crankStore.stored = const [rpmSensor];
+      crank.connectSucceeds = false;
+      await pump(
+        tester,
+        const SensorsNotConnectedHint(
+          fontSize: 12,
+          activityMode: ActivityMode.cycling,
+        ),
+      );
+      expect(find.text('Cadence sensor not connected'), findsOneWidget);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(
+            home: Scaffold(
+              body: SensorsNotConnectedHint(
+                fontSize: 12,
+                activityMode: ActivityMode.running,
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.textContaining('not connected'), findsNothing);
+      await finish(tester);
+    });
+  });
+
+  group('several sensors of a kind (issue #266)', () {
+    const road = PairedSensor(id: 'CC:DD', name: 'Road bike');
+    const commuter = PairedSensor(id: 'EE:FF', name: 'Commuter');
+
+    testWidgets('two connected: the question shows the live rpm of each, '
+        'and tapping one uses it', (tester) async {
+      crankStore.stored = const [road, commuter];
+      await pump(tester, const SensorConflictDialog(kind: SensorKind.cadence));
+      expect(find.text('Which cadence sensor?'), findsOneWidget);
+      expect(find.text('Road bike'), findsOneWidget);
+      expect(find.text('Commuter'), findsOneWidget);
+
+      crank.emitCrank(10, 0, id: 'EE:FF');
+      await settle(tester);
+      crank.emitCrank(12, 1024, id: 'EE:FF'); // 120 rpm
+      await settle(tester);
+      expect(find.text('120 rpm'), findsOneWidget);
+      expect(find.text('--'), findsOneWidget); // the still crank
+
+      await tester.tap(find.text('Commuter'));
+      await settle(tester);
+      final state = container.read(cadenceSensorControllerProvider);
+      expect(state.inUseId, 'EE:FF');
+      expect(state.setAside, {'CC:DD'});
+      expect(state.needsChoice, isFalse);
+      await finish(tester);
+    });
+
+    testWidgets('the list shows every paired sensor and which is in use', (
+      tester,
+    ) async {
+      crankStore.stored = const [road, commuter];
+      crank.unreachable.add('EE:FF');
+      tester.view.physicalSize = const Size(800, 3000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await pump(tester, const ConnectedDevicesScreen());
+      expect(find.text('Road bike'), findsOneWidget);
+      expect(find.text('Commuter'), findsOneWidget);
+      expect(
+        find.text('In use · waiting for a reading · battery 80%'),
+        findsOneWidget,
+      );
+      expect(find.text('Add another sensor'), findsOneWidget);
+      await finish(tester);
+    });
+
+    testWidgets('a sensor can be renamed from its screen', (tester) async {
+      crankStore.stored = const [road];
+      await pump(tester, const CadenceSensorScreen(sensorId: 'CC:DD'));
+      await tester.tap(find.byTooltip('Rename'));
+      await settle(tester);
+      await tester.enterText(find.byType(TextField), 'Gravel bike');
+      await tester.tap(find.text('Save'));
+      await settle(tester);
+      expect(find.text('Gravel bike'), findsOneWidget);
+      expect(crankStore.stored.single.name, 'Gravel bike');
+      await finish(tester);
+    });
+
+    testWidgets('a set-aside sensor offers "Use this sensor"', (tester) async {
+      crankStore.stored = const [road, commuter];
+      await pump(tester, const CadenceSensorScreen(sensorId: 'CC:DD'));
+      container.read(cadenceSensorControllerProvider.notifier).use('EE:FF');
+      await settle(tester);
+      expect(
+        find.text('Not in use: you chose another sensor.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Use this sensor'));
+      await settle(tester);
+      expect(container.read(cadenceSensorControllerProvider).inUseId, 'CC:DD');
+      await finish(tester);
+    });
+  });
+
+  group('low battery (issue #266)', () {
+    testWidgets('the home-screen banner warns, links to the sensor, and OK '
+        'hides it until the battery drops further', (tester) async {
+      crankStore.stored = const [
+        PairedSensor(id: 'CC:DD', name: 'Road bike', batteryPercent: 15),
+      ];
+      // Too flat to connect: the remembered reading still warns.
+      crank.connectSucceeds = false;
+      await pump(tester, const LowSensorBatteryBanner());
+      expect(find.text('Cadence sensor battery low: 15%'), findsOneWidget);
+      expect(find.textContaining('Road bike'), findsOneWidget);
+
+      await tester.tap(find.text('OK'));
+      await settle(tester);
+      expect(find.textContaining('battery low'), findsNothing);
+      await finish(tester);
+    });
+
+    testWidgets('the status button shows a battery alert', (tester) async {
+      store.stored = const [PairedSensor(id: 'AA:BB', name: 'TICKR')];
+      service.batteryPercent = 12;
+      await pump(tester, const SensorStatusButton());
+      expect(find.byIcon(Icons.battery_alert), findsOneWidget);
+      await finish(tester);
+    });
+
+    testWidgets('no alert with a healthy battery', (tester) async {
+      store.stored = const [PairedSensor(id: 'AA:BB', name: 'TICKR')];
+      await pump(
+        tester,
+        const Column(
+          children: [SensorStatusButton(), LowSensorBatteryBanner()],
+        ),
+      );
+      expect(find.byIcon(Icons.battery_alert), findsNothing);
+      expect(find.textContaining('battery low'), findsNothing);
+      await finish(tester);
+    });
+
+    testWidgets('the sensor screen says to replace it', (tester) async {
+      crankStore.stored = const [PairedSensor(id: 'CC:DD', name: 'Road bike')];
+      crank.batteryPercent = 18;
+      await pump(tester, const CadenceSensorScreen(sensorId: 'CC:DD'));
+      expect(find.text('18%: low, replace the battery soon'), findsOneWidget);
+      await finish(tester);
+    });
+  });
+
+  testWidgets('a forgotten sensor is no longer offered from the last scan', (
+    tester,
+  ) async {
+    await pump(tester, const ConnectedDevicesScreen());
+    await tester.tap(find.text('Scan for straps'));
+    await settle(tester);
+    service.scanResults.add(
+      const BleDeviceInfo(id: 'AA:BB', name: 'TICKR 1A2B', rssi: -58),
+    );
+    await settle(tester);
+    await tester.tap(find.text('TICKR 1A2B'));
+    await settle(tester);
+
+    await container.read(heartRateControllerProvider.notifier).forget('AA:BB');
+    await settle(tester);
+    expect(find.text('TICKR 1A2B'), findsNothing);
+    expect(find.text('Add'), findsNothing);
+    expect(find.text('No strap paired yet.'), findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets('forgetting from the sensor screen goes back to the list', (
+    tester,
+  ) async {
+    crankStore.stored = const [PairedSensor(id: 'CC:DD', name: 'Road bike')];
+    await pump(
+      tester,
+      Builder(
+        builder: (context) => TextButton(
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => const CadenceSensorScreen(sensorId: 'CC:DD'),
+            ),
+          ),
+          child: const Text('open'),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Forget this sensor'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Forget'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CadenceSensorScreen), findsNothing);
+    expect(find.text('open'), findsOneWidget);
     await finish(tester);
   });
 }

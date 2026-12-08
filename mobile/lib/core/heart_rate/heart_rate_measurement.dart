@@ -80,13 +80,5 @@ HeartRateMeasurement? parseHeartRateMeasurement(List<int> bytes) {
   );
 }
 
-/// Decodes a Battery Level (0x2A19) value: one byte, 0-100 %. Null for an
-/// empty or out-of-range value.
-int? parseBatteryLevel(List<int> bytes) {
-  if (bytes.isEmpty) return null;
-  final level = bytes[0];
-  return level <= 100 ? level : null;
-}
-
 int _uint16(List<int> bytes, int offset) =>
     bytes[offset] | (bytes[offset + 1] << 8);
