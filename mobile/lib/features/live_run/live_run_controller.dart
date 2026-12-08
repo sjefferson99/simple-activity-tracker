@@ -13,6 +13,7 @@ import '../../core/audio/split_audio_settings_controller.dart';
 import '../../core/files/run_export_service.dart';
 import '../../core/files/run_file_paths.dart';
 import '../../core/files/run_gpx_log.dart';
+import '../../core/cadence/cadence_sensor_controller.dart';
 import '../../core/heart_rate/heart_rate_controller.dart';
 import '../../core/heart_rate/max_heart_rate_controller.dart';
 import '../../core/location/geolocator_location_service.dart';
@@ -233,6 +234,11 @@ class LiveRunController extends Notifier<LiveRunState> {
     // than waiting out its reconnect backoff: the user has probably just put
     // it on.
     ref.read(heartRateControllerProvider.notifier).reconnectNow();
+    // Likewise a cadence sensor, on rides (issue #266): the crank has
+    // probably just woken it.
+    if (_activityMode == ActivityMode.cycling) {
+      ref.read(cadenceSensorControllerProvider.notifier).reconnectNow();
+    }
     // Live upload (issue #130): a separate, best-effort stream of the same
     // points the GPX gets. It follows the Live upload setting on its own and
     // does nothing on a server too old for it.
@@ -481,6 +487,7 @@ class LiveRunController extends Notifier<LiveRunState> {
         motion,
         _activityMode!,
         speedMps: sample.hasSpeed ? sample.speedMps : null,
+        crankRpm: ref.read(cadenceSensorControllerProvider).rpmAt(now),
       ),
       heartRateBpm: ref.read(heartRateControllerProvider).bpmAt(now),
     );
@@ -564,7 +571,9 @@ class LiveRunController extends Notifier<LiveRunState> {
         ? (state as LiveRunActive).accuracyMeters
         : 0.0;
 
-    final timed = _currentMetrics().withHeartRate(_liveHeartRate());
+    final timed = _currentMetrics()
+        .withHeartRate(_liveHeartRate())
+        .withCadence(_liveCadence());
     // The GAP tile's live figure (issue #271): the big readout's current
     // speed, graded.
     final metrics = timed.withGap(timed.gap?.withCurrentSpeed(speedMps));
@@ -606,6 +615,16 @@ class LiveRunController extends Notifier<LiveRunState> {
       bpm: bpm,
       zone: bpm != null && maxHr != null ? heartRateZoneFor(bpm, maxHr) : null,
     );
+  }
+
+  /// The cadence tile's input (issue #266): null (tile hidden) except on a
+  /// ride with a cadence sensor connected. Live screen only, like
+  /// [_liveHeartRate].
+  LiveCadence? _liveCadence() {
+    if (_activityMode != ActivityMode.cycling) return null;
+    final cadence = ref.read(cadenceSensorControllerProvider);
+    if (!cadence.isConnected) return null;
+    return LiveCadence(rpm: cadence.rpmAt(DateTime.now()));
   }
 
   /// A beep and/or target announcement the moment Start is tapped (issue

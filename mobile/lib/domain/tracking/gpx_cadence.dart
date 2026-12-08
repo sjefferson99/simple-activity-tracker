@@ -42,15 +42,21 @@ bool phoneMeasuresCadence(ActivityMode mode) => switch (mode) {
 /// ([runningSpeedMps], from the fix's [speedMps]). Judged by the fix, not the
 /// activity mode, so a walk break in a run is still read as steps.
 ///
-/// Null for cycling ([phoneMeasuresCadence]), and when there's no
-/// accelerometer, no clear rhythm, or too little shake to trust one, so the
-/// fix is written without a cadence rather than with a guess.
+/// Cycling takes [crankRpm] from a Bluetooth cadence sensor instead (issue
+/// #266): pedal revolutions per minute, 0 while coasting, null with no
+/// sensor connected. The phone's own rhythm is never used on a bike
+/// ([phoneMeasuresCadence]).
+///
+/// Null when there's no accelerometer, no clear rhythm, or too little shake
+/// to trust one, so the fix is written without a cadence rather than with a
+/// guess.
 int? gpxCadence(
   MotionFeatures? motion,
   ActivityMode mode, {
   double? speedMps,
+  int? crankRpm,
 }) {
-  if (!phoneMeasuresCadence(mode)) return null;
+  if (!phoneMeasuresCadence(mode)) return crankRpm;
   final hz = motion?.cadenceHz;
   if (motion == null || hz == null) return null;
   if (motion.rmsMps2 < minCadenceMotionRmsMps2) return null;

@@ -17,6 +17,16 @@ class LiveHeartRate {
   const LiveHeartRate({this.bpm, this.zone});
 }
 
+/// The cadence tile's input on rides (issue #266), stamped in like
+/// [LiveHeartRate]. Present only while a cadence sensor is connected; [rpm]
+/// is null while connected but with no rate yet (the tile reads "--"), and 0
+/// once the crank stops.
+class LiveCadence {
+  final int? rpm;
+
+  const LiveCadence({this.rpm});
+}
+
 /// Snapshot of a run's metrics at a point in time. Produced by
 /// [MetricsEngine] from accepted track points and pause history.
 class LiveMetrics {
@@ -71,6 +81,10 @@ class LiveMetrics {
   /// controller, not [MetricsEngine], like [currentSplitVerdict].
   final LiveHeartRate? heartRate;
 
+  /// Null except on a ride with a cadence sensor connected. Stamped in by
+  /// the controller like [heartRate].
+  final LiveCadence? cadence;
+
   /// Grade adjusted pace figures (issue #271), stamped in by the controller
   /// from the barometer. Null with no barometer, and for cycling.
   final LiveGap? gap;
@@ -88,6 +102,7 @@ class LiveMetrics {
     this.elapsedWallClock = Duration.zero,
     this.currentSplitVerdict,
     this.heartRate,
+    this.cadence,
     this.gap,
   });
 
@@ -104,6 +119,7 @@ class LiveMetrics {
     elevationGainMeters: elevationGainMeters,
     currentSplitVerdict: currentSplitVerdict,
     heartRate: heartRate,
+    cadence: cadence,
     gap: gap,
   );
 
@@ -122,6 +138,7 @@ class LiveMetrics {
     elevationGainMeters: elevationGainMeters,
     currentSplitVerdict: verdict,
     heartRate: heartRate,
+    cadence: cadence,
     gap: gap,
   );
 
@@ -139,6 +156,25 @@ class LiveMetrics {
     elevationGainMeters: elevationGainMeters,
     currentSplitVerdict: currentSplitVerdict,
     heartRate: heartRate,
+    cadence: cadence,
+    gap: gap,
+  );
+
+  /// A copy with [cadence] replaced (null included).
+  LiveMetrics withCadence(LiveCadence? cadence) => LiveMetrics(
+    elapsed: elapsed,
+    elapsedWallClock: elapsedWallClock,
+    distanceMeters: distanceMeters,
+    avgSpeedMps: avgSpeedMps,
+    completedSplits: completedSplits,
+    currentSplitElapsed: currentSplitElapsed,
+    currentSplitDistanceMeters: currentSplitDistanceMeters,
+    currentSplit: currentSplit,
+    maxSpeedMps: maxSpeedMps,
+    elevationGainMeters: elevationGainMeters,
+    currentSplitVerdict: currentSplitVerdict,
+    heartRate: heartRate,
+    cadence: cadence,
     gap: gap,
   );
 
@@ -156,6 +192,7 @@ class LiveMetrics {
     elevationGainMeters: elevationGainMeters,
     currentSplitVerdict: currentSplitVerdict,
     heartRate: heartRate,
+    cadence: cadence,
     gap: gap,
   );
 

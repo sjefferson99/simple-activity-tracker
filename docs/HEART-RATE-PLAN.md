@@ -17,7 +17,7 @@ and brand extras (running dynamics, Polar ECG) are out of scope.
 | D1 | The app connects to the strap itself; it is never paired in Android's Bluetooth settings. | Heart rate straps aren't meant to be system-paired, and most don't show up there. |
 | D2 | `universal_ble` (BSD-3), behind `HeartRateService` in `core/heart_rate/`. | `flutter_blue_plus` moved to a non-open-source licence. Plugin types never leave `core/heart_rate/`, so swapping is one file. Pinned at 3.1.x: later versions clash with geolocator's Linux plugin over `dbus` (Linux-only, irrelevant to us, but blocks resolution). |
 | D3 | The `0x2A37` parser is pure Dart, unit tested from raw bytes. | Same rule as `core/units`. |
-| D4 | One paired strap, remembered in secure storage, reconnected automatically with a backoff (5 s, 15 s, 30 s, then every 60 s). Start nudges an immediate attempt. | The strap only advertises while worn, so it comes and goes. |
+| D4 | One paired strap (several since #266, see C8-C11 in [CADENCE-SENSOR-PLAN.md](CADENCE-SENSOR-PLAN.md)), remembered in secure storage, reconnected automatically with a backoff (5 s, 15 s, 30 s, then every 60 s). Start nudges an immediate attempt. | The strap only advertises while worn, so it comes and goes. |
 | D5 | No Bluetooth permission prompt at launch. The prompt comes from tapping Scan. | Only people who use a strap should see it. |
 | D6 | The heart rate tile shows only while a strap is connected. A drop mid-activity hides it, with no alerts or sounds. | User decision. |
 | D7 | If a strap is paired but not connected, a small muted "Heart rate strap not connected" line shows under the status for the first 30 s of an activity (and while acquiring GPS). Nothing modal. | A subtle reminder at the moment it can be fixed; silent after that. |
@@ -29,9 +29,12 @@ and brand extras (running dynamics, Polar ECG) are out of scope.
 
 ## Layout
 
-- `core/heart_rate/`: `heart_rate_measurement.dart` (model + parser), `heart_rate_service.dart`
-  (interface), `universal_ble_heart_rate_service.dart` (plugin), `heart_rate_controller.dart`
-  (paired strap, connection, reconnect, latest reading, battery), `paired_strap_store.dart`.
+- `core/ble/` (shared with the cadence sensor since #266, see
+  [CADENCE-SENSOR-PLAN.md](CADENCE-SENSOR-PLAN.md)): `ble_sensor_service.dart` (interface),
+  `universal_ble_sensor_service.dart` (plugin), `ble_sensor_controller.dart` (paired sensor,
+  connection, reconnect, latest reading, battery), `paired_sensor_store.dart`.
+- `core/heart_rate/`: `heart_rate_measurement.dart` (model + parser) and `heart_rate_controller.dart`
+  (the strap's service, characteristic, storage keys and decoding on top of `core/ble/`).
 - `features/devices/`: Connected devices screen (scan and pick), strap detail screen (live bpm,
   skin contact, R-R intervals, energy, battery, signal, Reconnect, Forget), home-screen status button
   and start hint.

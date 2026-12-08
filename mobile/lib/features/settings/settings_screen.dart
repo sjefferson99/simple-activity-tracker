@@ -6,6 +6,8 @@ import '../../core/api/api_client.dart';
 import '../../core/api/api_exception.dart';
 import '../../core/auth/auth_state.dart';
 import '../../core/auth/auth_state_controller.dart';
+import '../../core/ble/ble_sensor_controller.dart';
+import '../../core/cadence/cadence_sensor_controller.dart';
 import '../../core/heart_rate/heart_rate_controller.dart';
 import '../../core/sync/file_run_store.dart';
 import '../../core/sync/sync_service.dart';
@@ -440,11 +442,18 @@ class _ConnectedDevicesLink extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final heartRate = ref.watch(heartRateControllerProvider);
-    final strap = heartRate.strap;
-    final subtitle = strap == null
-        ? 'Heart rate strap: none paired'
-        : 'Heart rate strap: ${strap.name}'
-              '${heartRate.isConnected ? ', connected' : ''}';
+    final cadence = ref.watch(cadenceSensorControllerProvider);
+    String line(String title, BleSensorState<Object?> state) =>
+        switch ((state.inUse, state.paired.length)) {
+          (_, 0) => '$title: none paired',
+          (final sensor?, _) => '$title: ${sensor.name}, connected',
+          (null, 1) => '$title: ${state.paired.single.name}',
+          (null, final n) => '$title: $n paired',
+        };
+    final subtitle = [
+      line('Heart rate strap', heartRate),
+      line('Cadence sensor', cadence),
+    ].join('\n');
 
     return ListTile(
       contentPadding: EdgeInsets.zero,

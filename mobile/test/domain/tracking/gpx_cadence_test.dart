@@ -115,6 +115,17 @@ void main() {
     );
   });
 
+  test('cycling writes the cadence sensor rpm instead (issue #266)', () {
+    const motion = (rmsMps2: 6.0, cadenceHz: 1.5);
+    expect(gpxCadence(motion, ActivityMode.cycling, crankRpm: 88), 88);
+    expect(gpxCadence(null, ActivityMode.cycling, crankRpm: 0), 0);
+    // On foot the sensor is ignored: the phone's own rhythm wins.
+    expect(
+      gpxCadence(motion, ActivityMode.running, speedMps: 1.4, crankRpm: 88),
+      45,
+    );
+  });
+
   test('no accelerometer, no rhythm or too little shake: no cadence', () {
     expect(gpxCadence(null, ActivityMode.running), isNull);
     expect(

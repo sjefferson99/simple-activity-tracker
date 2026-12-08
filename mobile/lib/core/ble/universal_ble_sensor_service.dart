@@ -2,65 +2,62 @@ import 'dart:async';
 
 import 'package:universal_ble/universal_ble.dart';
 
-import 'heart_rate_measurement.dart';
-import 'heart_rate_service.dart';
+import 'ble_sensor_service.dart';
 
-const _heartRateService = '180d';
-const _heartRateMeasurement = '2a37';
 const _batteryService = '180f';
 const _batteryLevel = '2a19';
 
-/// [HeartRateService] on top of the `universal_ble` plugin. The only file
-/// that imports it: plugin types never leave `core/heart_rate/`.
-class UniversalBleHeartRateService implements HeartRateService {
+/// [BleSensorService] on top of the `universal_ble` plugin. The only file
+/// that imports it: plugin types never leave `core/ble/`.
+class UniversalBleSensorService implements BleSensorService {
   @override
-  Future<HeartRateAvailability> checkAvailability() async {
+  Future<BleAvailability> checkAvailability() async {
     try {
       if (!await UniversalBle.hasPermissions()) {
-        return HeartRateAvailability.permissionDenied;
+        return BleAvailability.permissionDenied;
       }
       return _fromState(await UniversalBle.getBluetoothAvailabilityState());
     } catch (_) {
-      return HeartRateAvailability.unsupported;
+      return BleAvailability.unsupported;
     }
   }
 
   @override
-  Future<HeartRateAvailability> requestAvailability() async {
+  Future<BleAvailability> requestAvailability() async {
     try {
       // Throws when the user denies. Fine location isn't requested: the
       // manifest declares BLUETOOTH_SCAN as neverForLocation.
       await UniversalBle.requestPermissions();
     } catch (_) {
-      return HeartRateAvailability.permissionDenied;
+      return BleAvailability.permissionDenied;
     }
     try {
       return _fromState(await UniversalBle.getBluetoothAvailabilityState());
     } catch (_) {
-      return HeartRateAvailability.unsupported;
+      return BleAvailability.unsupported;
     }
   }
 
-  HeartRateAvailability _fromState(AvailabilityState state) => switch (state) {
-    AvailabilityState.poweredOn => HeartRateAvailability.ready,
+  BleAvailability _fromState(AvailabilityState state) => switch (state) {
+    AvailabilityState.poweredOn => BleAvailability.ready,
     AvailabilityState.poweredOff ||
-    AvailabilityState.resetting => HeartRateAvailability.bluetoothOff,
-    AvailabilityState.unauthorized => HeartRateAvailability.permissionDenied,
+    AvailabilityState.resetting => BleAvailability.bluetoothOff,
+    AvailabilityState.unauthorized => BleAvailability.permissionDenied,
     AvailabilityState.unsupported ||
-    AvailabilityState.unknown => HeartRateAvailability.unsupported,
+    AvailabilityState.unknown => BleAvailability.unsupported,
   };
 
   @override
-  Stream<HeartRateDeviceInfo> scan() {
-    late final StreamController<HeartRateDeviceInfo> controller;
+  Stream<BleDeviceInfo> scan({required String serviceUuid}) {
+    late final StreamController<BleDeviceInfo> controller;
     StreamSubscription<BleDevice>? results;
     var cancelled = false;
-    controller = StreamController<HeartRateDeviceInfo>(
+    controller = StreamController<BleDeviceInfo>(
       onListen: () async {
         results = UniversalBle.scanStream.listen((device) {
           final name = device.name;
           controller.add(
-            HeartRateDeviceInfo(
+            BleDeviceInfo(
               id: device.deviceId,
               name: name == null || name.isEmpty ? device.deviceId : name,
               rssi: device.rssi,
@@ -69,7 +66,7 @@ class UniversalBleHeartRateService implements HeartRateService {
         });
         try {
           await UniversalBle.startScan(
-            scanFilter: ScanFilter(withServices: [_heartRateService]),
+            scanFilter: ScanFilter(withServices: [serviceUuid]),
           );
           // Cancelled while the scan was still starting: onCancel's
           // stopScan ran too early to stop it, so stop it now.
@@ -117,21 +114,22 @@ class UniversalBleHeartRateService implements HeartRateService {
       UniversalBle.connectionStream(deviceId);
 
   @override
-  Future<Stream<HeartRateMeasurement>> subscribeHeartRate(
-    String deviceId,
-  ) async {
+  Future<Stream<List<int>>> subscribe(
+    String deviceId, {
+    required String serviceUuid,
+    required String characteristicUuid,
+  }) async {
     await UniversalBle.discoverServices(deviceId);
     // A broadcast stream: anything notified before the caller listens is
-    // dropped, which at about one reading a second costs nothing.
-    final values =
-        UniversalBle.characteristicValueStream(deviceId, _heartRateMeasurement)
-            .map(parseHeartRateMeasurement)
-            .where((m) => m != null)
-            .cast<HeartRateMeasurement>();
+    // dropped, which at about one notification a second costs nothing.
+    final values = UniversalBle.characteristicValueStream(
+      deviceId,
+      characteristicUuid,
+    ).map<List<int>>((bytes) => bytes);
     await UniversalBle.subscribeNotifications(
       deviceId,
-      _heartRateService,
-      _heartRateMeasurement,
+      serviceUuid,
+      characteristicUuid,
     );
     return values;
   }

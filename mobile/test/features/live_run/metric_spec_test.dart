@@ -738,4 +738,38 @@ void main() {
       expect(stamped.heartRate!.bpm, 120);
     });
   });
+
+  group('cadence tile (issue #266)', () {
+    final zero = LiveMetrics.zero;
+
+    test('rides only, and hidden with no cadence sensor', () {
+      final spec = _specFor('cadence', ActivityMode.cycling);
+      expect(spec.isVisible(zero), isFalse);
+      expect(spec.isVisible(zero.withCadence(const LiveCadence())), isTrue);
+      for (final mode in [ActivityMode.running, ActivityMode.walking]) {
+        expect(metricSpecsFor(mode).map((s) => s.id), isNot(contains('cadence')));
+      }
+    });
+
+    test('shows rpm, 0 when stopped, -- before a rate', () {
+      final spec = _specFor('cadence', ActivityMode.cycling);
+      String value(int? rpm) => spec.valueOf(
+        zero.withCadence(LiveCadence(rpm: rpm)),
+        null,
+        SpeedUnit.kmh,
+      );
+      expect(value(88), '88');
+      expect(value(0), '0');
+      expect(value(null), '--');
+    });
+
+    test('cadence survives the other stamps', () {
+      final stamped = zero
+          .withCadence(const LiveCadence(rpm: 90))
+          .withHeartRate(const LiveHeartRate(bpm: 120))
+          .withCurrentSplitVerdict(SplitVerdict.onTarget)
+          .withGap(null);
+      expect(stamped.cadence!.rpm, 90);
+    });
+  });
 }

@@ -14,7 +14,9 @@ import '../../domain/tracking/split_plan.dart';
 import '../../domain/tracking/split_preference.dart' show SplitKind;
 import '../../domain/tracking/split_target.dart';
 import '../activity_history/activity_list_screen.dart';
-import '../devices/heart_rate_status_button.dart';
+import '../devices/low_battery_banner.dart';
+import '../devices/sensor_conflict_dialog.dart';
+import '../devices/sensor_status_button.dart';
 import '../export_help/export_help_screen.dart';
 import '../heart_rate/heart_rate_zone_colors.dart';
 import '../settings/settings_screen.dart';
@@ -170,6 +172,10 @@ class LiveRunScreen extends ConsumerWidget {
     // the app opens, so the heart rate tile has its zone from the first
     // reading (issue #245). Listened to, not watched: nothing here redraws.
     ref.listen(maxHeartRateControllerProvider, (_, _) {});
+    // Two straps or cadence sensors connected at once: ask which to use
+    // (issue #266). Here because this screen is always at the bottom of the
+    // stack, so the question shows over whatever screen is open.
+    listenForSensorConflicts(ref, context);
 
     // The mode a run is actually recorded under — the source of truth once a
     // run has started/finished, since LiveRunController fixes it at start()
@@ -290,10 +296,11 @@ class LiveRunScreen extends ConsumerWidget {
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        // Strap status + battery, and the way into
-                        // Connected devices (issue #243). On the right so
-                        // it never collides with the centred mode toggle.
-                        const HeartRateStatusButton(),
+                        // Sensor status (strap, cadence sensor) and the
+                        // way into Connected devices (issues #243, #266).
+                        // On the right so it never collides with the
+                        // centred mode toggle.
+                        const SensorStatusButton(),
                         // Cycling never shows a unit toggle at all — pace
                         // isn't a cycling concept, so there's nothing to
                         // switch to.
@@ -320,6 +327,9 @@ class LiveRunScreen extends ConsumerWidget {
             // D8), so a row promising split configuration here would be
             // misleading in cycling mode.
             if (canSwitchActivityMode && !isCycling) const _SplitsSummaryRow(),
+            // Before an activity only: a sensor battery near the end
+            // (issue #266). Never during one (no mid-activity alerts).
+            if (canSwitchActivityMode) const LowSensorBatteryBanner(),
             Expanded(
               child: LayoutBuilder(
                 builder: (context, constraints) {
@@ -371,7 +381,10 @@ class LiveRunScreen extends ConsumerWidget {
                           const Spacer(),
                         _StatusLine(state: state, unit: unit),
                         if (_inStrapHintWindow(state))
-                          StrapNotConnectedHint(fontSize: unit * 2.2),
+                          SensorsNotConnectedHint(
+                            fontSize: unit * 2.2,
+                            activityMode: runActivityMode,
+                          ),
                         if (state is LiveRunActive || state is LiveRunAcquiring)
                           LiveBadge(fontSize: unit * 2.4),
                         if (metrics != null)
