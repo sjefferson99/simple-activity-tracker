@@ -33,7 +33,7 @@ from app.activity_import_strava import (
     parse_activities_csv,
     read_strava_export_archive,
 )
-from app.analysis.gpx_parser import GpxParseError, guess_device_name, parse_gpx
+from app.analysis.gpx_parser import GpxParseError, guess_device_name, parse_gpx, parse_split_plan
 from app.analysis.v1 import AnalyzerV1
 from app.api.v1.activities import (
     _insert_activity_with_gpx,
@@ -61,6 +61,7 @@ from app.repositories.live import SqlAlchemyLiveSessionRepository
 from app.repositories.tags import SqlAlchemyTagRepository
 from app.sharing import live_sessions_visible_to, owners_visible_to
 from app.storage.blob_store import LocalFileBlobStore
+from app.terrain import terrain_correct
 from app.validation import (
     NAME_MAX_LENGTH,
     NOTES_MAX_LENGTH,
@@ -579,11 +580,13 @@ def activity_splits_fragment(
         return templates.TemplateResponse(
             request, "not_found.html", {"user": user}, status_code=404
         )
-    return splits_fragment_response(request, activity, split_type, split_value)
+    return splits_fragment_response(
+        request, activity, split_type, split_value, f"/activities/{activity.id}"
+    )
 
 
 def splits_fragment_response(
-    request: Request, activity: Activity, split_type: str, split_value: int
+    request: Request, activity: Activity, split_type: str, split_value: int, base_path: str
 ) -> Response:
     """The re-sliced splits table for an already-authorized activity —
     shared by the owner's route above and the read-only shared-activity page
@@ -601,6 +604,7 @@ def splits_fragment_response(
                 "split_value": split_value,
                 "split_targets_as": None,
                 "is_custom_plan": False,
+                "base_path": base_path,
             },
         )
     # Re-slicing at an explicit size drops any split plan/targets — they
@@ -621,6 +625,7 @@ def splits_fragment_response(
             "split_value": split_value,
             "split_targets_as": None,
             "is_custom_plan": False,
+            "base_path": base_path,
         },
     )
 
@@ -648,16 +653,74 @@ def activity_splits_reset(
         return templates.TemplateResponse(
             request, "not_found.html", {"user": user}, status_code=404
         )
-    return splits_reset_response(request, session, activity)
+    return splits_reset_response(request, session, activity, f"/activities/{activity.id}")
 
 
-def splits_reset_response(request: Request, session: Session, activity: Activity) -> Response:
+@router.get("/activities/{activity_id}/splits/judged")
+def activity_splits_judged(
+    activity_id: str,
+    request: Request,
+    user: WebUser,
+    session: Annotated[Session, Depends(db_session)],
+    on_gap: Annotated[bool, Query()] = False,
+) -> Response:
+    """Issue #254: the plan's splits with targets judged on grade adjusted
+    pace or not, whatever the plan says. Recomputes only; "Reset" goes back
+    to the plan's own choice."""
+    activity = SqlAlchemyActivityRepository(session).get_by_id_for_user(user.id, activity_id)
+    if activity is None:
+        return templates.TemplateResponse(
+            request, "not_found.html", {"user": user}, status_code=404
+        )
+    return splits_judged_response(
+        request, session, activity, on_gap=on_gap, base_path=f"/activities/{activity.id}"
+    )
+
+
+def splits_judged_response(
+    request: Request, session: Session, activity: Activity, *, on_gap: bool, base_path: str
+) -> Response:
+    """The plan's splits re-judged with targets_on_gap set to `on_gap`, for
+    an already-authorized activity (shared with the read-only page). Falls
+    back to the stored table when the GPX has no plan or can't be read."""
+    stored = SqlAlchemyActivityAnalysisRepository(session).get_by_activity_id(activity.id)
+    data = LocalFileBlobStore(Path(get_settings().data_dir)).get(activity.gpx_blob_key)
+    plan = parse_split_plan(data)
+    try:
+        track = parse_gpx(data)
+    except GpxParseError:
+        plan = None
+    if plan is None:
+        return splits_reset_response(request, session, activity, base_path)
+    corrected, terrain = terrain_correct(track, stored.result if stored is not None else None)
+    result = AnalyzerV1().analyze(
+        corrected,
+        plan.split_type,
+        plan.split_value,
+        activity_type=activity.activity_type,
+        split_plan=replace(plan, targets_on_gap=on_gap),
+        terrain=terrain,
+    )
+    return _plan_splits_response(request, activity, dict(result), base_path)
+
+
+def splits_reset_response(
+    request: Request, session: Session, activity: Activity, base_path: str
+) -> Response:
     """The activity's own stored splits table, for an already-authorized
     activity — shared with the read-only shared-activity page (issue #130)."""
     analysis = SqlAlchemyActivityAnalysisRepository(session).get_by_activity_id(activity.id)
     result = None
     if analysis is not None and analysis.status == AnalysisStatus.done:
         result = analysis.result
+    return _plan_splits_response(request, activity, result, base_path)
+
+
+def _plan_splits_response(
+    request: Request, activity: Activity, result: dict[str, Any] | None, base_path: str
+) -> Response:
+    """The splits table for the activity's own plan, with the split-size
+    controls swapped back to the plan's size."""
     splits = result["splits"] if result else []
     split_type = (result or {}).get("split_type") or "distance_km"
     split_value = (result or {}).get("split_value") or 1
@@ -669,8 +732,10 @@ def splits_reset_response(request: Request, session: Session, activity: Activity
             "split_type": split_type,
             "split_value": split_value,
             "split_targets_as": (result or {}).get("split_targets_as"),
+            "split_targets_on_gap": (result or {}).get("split_targets_on_gap"),
             "reset_controls": True,
             "is_custom_plan": bool((activity.split_plan or {}).get("custom_splits")),
+            "base_path": base_path,
         },
     )
 

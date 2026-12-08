@@ -66,6 +66,9 @@ def _split_extensions(live: LiveSession) -> list[str]:
         modes = [parse_target_mode(plan.get("rolling_target_mode"))]
     if any(m != "exact" for m in modes):
         lines.append(f"    <sat:split_target_modes>{';'.join(modes)}</sat:split_target_modes>")
+    # Issue #254: likewise only when set.
+    if plan.get("targets_on_gap") is True:
+        lines.append("    <sat:split_targets_on_gap>true</sat:split_targets_on_gap>")
     return lines
 
 

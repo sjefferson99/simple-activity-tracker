@@ -131,7 +131,15 @@ def format_split_plan_summary(plan: dict[str, object]) -> str:
     """A one-line human summary of a saved SplitConfig's plan (issue #126),
     e.g. "Rolling, every 1 km @ 5:00 /km" or "Custom, 6 splits" — used on the
     split configs list page. Mirrors the equivalent summary mobile's home
-    screen shows for the current plan (docs/SPLIT-TARGETS-PLAN.md §5.4)."""
+    screen shows for the current plan (docs/SPLIT-TARGETS-PLAN.md §5.4).
+    A plan judged on grade adjusted pace (issue #254) says so at the end."""
+    summary = _split_plan_summary(plan)
+    if plan.get("targets_on_gap") is True:
+        summary += " · judged on GAP"
+    return summary
+
+
+def _split_plan_summary(plan: dict[str, object]) -> str:
     split_type = str(plan.get("split_type") or "distance_km")
     unit = _SPLIT_TYPE_LABELS.get(split_type, split_type)
     custom_splits = plan.get("custom_splits") or []
@@ -178,14 +186,19 @@ def format_speed_delta(
     too_slow = ratio < 1 - _SPEED_DELTA_TOLERANCE and mode != "no_faster"
     if not too_fast and not too_slow:
         return "on target"
+    # The difference is between the two numbers as shown (0.1 km/h, whole
+    # seconds), so it always adds up on the page: unrounded, 7.76 against
+    # 7.94 shows as 7.8 and 7.9 but "0.2 km/h slow". Off target, two values
+    # can still round alike at the band's edge, so it's at least one step.
+    arrow = "▼" if too_fast else "▲"
     if targets_as == "speed":
-        delta_kmh = abs(avg_speed_mps - target_speed_mps) * 3.6
-        arrow = "▼" if too_fast else "▲"
+        # Rounded exactly as format_kmh shows them.
+        shown_avg, shown_target = (
+            float(f"{v * 3.6:.1f}") for v in (avg_speed_mps, target_speed_mps)
+        )
+        delta_kmh = max(abs(shown_avg - shown_target), 0.1)
         return f"{arrow} {delta_kmh:.1f} km/h {'fast' if too_fast else 'slow'}"
     # Pace: a *faster* runner has a *lower* seconds-per-km number, so "fast"
     # (too fast, slow down) corresponds to a negative pace delta.
-    avg_pace_s = 1000 / avg_speed_mps
-    target_pace_s = 1000 / target_speed_mps
-    delta_s = round(abs(avg_pace_s - target_pace_s))
-    arrow = "▼" if too_fast else "▲"
-    return f"{arrow} {delta_s} s/km {'fast' if too_fast else 'slow'}"
+    delta_s = abs(round(1000 / avg_speed_mps) - round(1000 / target_speed_mps))
+    return f"{arrow} {max(delta_s, 1)} s/km {'fast' if too_fast else 'slow'}"

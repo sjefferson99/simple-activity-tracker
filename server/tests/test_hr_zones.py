@@ -130,7 +130,11 @@ _LONG_AGO = datetime.now(UTC) - timedelta(days=400)
 def test_settings_start_empty(app_client, auth_headers) -> None:
     response = app_client.get("/api/v1/me/settings", headers=auth_headers)
     assert response.status_code == 200
-    assert response.json() == {"max_hr_bpm": None, "observed_max_hr_bpm": None}
+    assert response.json() == {
+        "max_hr_bpm": None,
+        "observed_max_hr_bpm": None,
+        "split_targets_on_gap_default": False,
+    }
 
 
 def test_settings_need_sign_in(app_client) -> None:
@@ -165,7 +169,11 @@ def test_observed_max_is_the_highest_peak_in_the_past_year(app_client, auth_head
         app_client, auth_headers, _no_hr_gpx(30), "a1111111-0000-0000-0000-000000000004", _RECENT
     )
     body = app_client.get("/api/v1/me/settings", headers=auth_headers).json()
-    assert body == {"max_hr_bpm": None, "observed_max_hr_bpm": 176}
+    assert body == {
+        "max_hr_bpm": None,
+        "observed_max_hr_bpm": 176,
+        "split_targets_on_gap_default": False,
+    }
 
 
 def test_observed_max_is_per_user(app_client, auth_headers) -> None:

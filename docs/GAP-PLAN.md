@@ -32,5 +32,11 @@ With the 0.9 floor, the stored runs come out with GAP 0.5–4% faster than actua
 ## Steps
 
 1. **Server analysis and web page** (this branch). `analysis.result` gains `avg_moving_gap_speed_mps` and, per split, `gap_speed_mps`, only for running/walking with altitude. `ANALYSIS_VERSION` 18. The activity page shows a "Grade adjusted pace" tile and a GAP column. Verdicts are unchanged. Additive only; nothing in `contract/analysis-result/app-reads.json` changes.
-2. **Judge targets on GAP, server side.** A per-plan flag carried in the GPX as a new `sat:` extension, saved on split configs (API level bump), with a per-user default on the web settings page applied to new plans. The analyzer judges each split's verdict on `gap_speed_mps` when the flag is set.
+2. **Judge targets on GAP, server side** (API level 8, `ANALYSIS_VERSION` 19).
+   - Plans (saved configs, live sessions, an activity's `split_plan`) take `targets_on_gap`, stored only when true.
+   - The GPX carries it as `sat:split_targets_on_gap` (`true`); the live conversion writes it and reanalysis backfills it.
+   - The analyzer judges verdicts on `gap_speed_mps` when the plan asks and the activity has GAP, and adds `split_targets_on_gap: true`. Otherwise (a ride, no altitude) it judges on actual pace.
+   - `/me/settings` and the web Settings page hold `split_targets_on_gap_default`. The web editor starts a new plan from it. The API never applies it itself: an older app saving a plan back without the field gets actual pace, not a silent switch.
+   - The activity page colours the GAP column instead of pace and works out the target difference from GAP; the split configs list says "judged on GAP".
+   - The GPX golden for the new extension comes with step 3, when the app starts writing it.
 3. **Mobile.** A GAP metric tile and the per-plan option, driving the tile colour and audio cues. The live gradient comes from GPS altitude, which is probably too noisy without #184, so turn it on only once replay shows it's stable.

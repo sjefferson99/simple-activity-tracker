@@ -45,6 +45,19 @@
    is_custom_plan comment) — "Splits (1 min)" would misstate that every
    split below is 1 minute, so a custom plan just gets a plain heading. #}
 <h2 style="margin-top:1.5rem;">{% if is_custom_plan %}Splits{% else %}Splits ({{ split_value or 1 }} {{ unit_label }}){% endif %}</h2>
+{# Issue #254: re-judge the plan's targets on GAP or actual pace, whatever
+   the plan says; "Reset" goes back to the plan's own choice. Judged on GAP,
+   each target is shown converted for its split's gradient, in the plan's
+   own unit, and pace and speed are coloured against that: the same verdict
+   as comparing the split's GAP with the flat target. #}
+{% if has_targets and has_gap and base_path %}
+<label class="radio-label" data-testid="gap-toggle">
+  <input type="checkbox" name="on_gap" value="true" {% if split_targets_on_gap %}checked{% endif %}
+         hx-get="{{ base_path }}/splits/judged" hx-target="#splits-table" hx-trigger="change">
+  Judge targets on grade adjusted pace
+</label>
+{% if split_targets_on_gap %}<p class="muted">Targets are adjusted for each split's climbs and descents; the flat target is shown beneath.</p>{% endif %}
+{% endif %}
 <table>
   <thead>
     <tr>
@@ -52,7 +65,7 @@
       {% if has_gap %}<th title="{{ gap_tooltip }}">GAP</th>{% endif %}
       <th>Speed</th><th>Elevation</th>
       {% if has_hr %}<th>Avg HR</th>{% endif %}
-      {% if has_targets %}<th>Target</th>{% endif %}
+      {% if has_targets %}<th{% if split_targets_on_gap %} title="Adjusted for each split's gradient"{% endif %}>Target{% if split_targets_on_gap %} (graded){% endif %}</th>{% endif %}
     </tr>
   </thead>
   <tbody>
@@ -77,8 +90,14 @@
       {% if has_targets %}
       <td>
         {% if split.target_speed_mps %}
-          {{ split.target_speed_mps | split_target(split_targets_as, split.get("target_mode")) }}
-          {% set delta = split.avg_speed_mps | speed_delta(split.target_speed_mps, split_targets_as, split.get("target_mode")) %}
+          {# Judged on GAP: the target at this split's gradient, i.e. the
+             actual speed whose GAP is the target (target x actual / GAP). #}
+          {% set gap_speed = split.get("gap_speed_mps") %}
+          {% set graded = split_targets_on_gap and gap_speed and split.avg_speed_mps %}
+          {% set shown_target = split.target_speed_mps * split.avg_speed_mps / gap_speed if graded else split.target_speed_mps %}
+          <span data-testid="split-target">{{ shown_target | split_target(split_targets_as, split.get("target_mode")) }}</span>
+          {% if graded %}<br><span class="muted" data-testid="split-flat-target" title="The target on flat ground">flat {{ split.target_speed_mps | split_target(split_targets_as, split.get("target_mode")) }}</span>{% endif %}
+          {% set delta = split.avg_speed_mps | speed_delta(shown_target, split_targets_as, split.get("target_mode")) %}
           {% if delta %}<br><span class="{{ verdict_class }}">{{ delta }}</span>{% endif %}
         {% else %}—{% endif %}
       </td>

@@ -83,3 +83,19 @@ def test_split_display_seconds_add_up_to_the_rounded_running_total() -> None:
 def test_split_display_seconds_skips_a_split_without_a_duration() -> None:
     shown = split_display_seconds([{"duration_seconds": 60.0}, {}, {"duration_seconds": 60.0}])
     assert shown == [60, None, 60]
+
+
+def test_speed_delta_adds_up_with_the_numbers_shown() -> None:
+    """Issue #254 report: 7.76 km/h against a 7.94 km/h target shows as 7.8
+    and 7.9, so the difference must read 0.1, not the unrounded 0.18."""
+    assert format_speed_delta(7.76 / 3.6, 7.94 / 3.6, "speed") == "▲ 0.1 km/h slow"
+
+
+def test_speed_delta_is_at_least_one_step_when_off_target() -> None:
+    # Off target by more than the band, but both round to 4.1 km/h.
+    assert format_speed_delta(4.06 / 3.6, 4.14 / 3.6, "speed") == "▲ 0.1 km/h slow"
+
+
+def test_pace_delta_adds_up_with_the_paces_shown() -> None:
+    # 5:20.4 and 5:10.6 /km show as 5:20 and 5:11: 9 s, not the unrounded 10.
+    assert format_speed_delta(1000 / 320.4, 1000 / 310.6, "pace") == "▲ 9 s/km slow"

@@ -90,16 +90,18 @@ def _split_plan_backfill(
     otherwise never rewritten, except to add target modes (issue #226) the
     GPX carries but the row lacks: a GPX uploaded from a newer app to a
     server older than #226 kept its sat:split_target_modes, which only a
-    reanalysis can pick up."""
+    reanalysis can pick up. The same goes for targets_on_gap (issue #254)."""
     if parsed is None:
         return None
     parsed_json = _split_plan_to_json(parsed)
     if stored is None:
         return parsed_json
-    if any(k in stored for k in _TARGET_MODE_KEYS):
-        return None
-    modes = {k: parsed_json[k] for k in _TARGET_MODE_KEYS if k in parsed_json}
-    return {**stored, **modes} if modes else None
+    added: dict[str, Any] = {}
+    if not any(k in stored for k in _TARGET_MODE_KEYS):
+        added = {k: parsed_json[k] for k in _TARGET_MODE_KEYS if k in parsed_json}
+    if "targets_on_gap" in parsed_json and "targets_on_gap" not in stored:
+        added["targets_on_gap"] = parsed_json["targets_on_gap"]
+    return {**stored, **added} if added else None
 
 
 def _analyze(

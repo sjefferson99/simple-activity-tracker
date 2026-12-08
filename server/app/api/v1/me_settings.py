@@ -1,5 +1,6 @@
-"""The caller's own settings (issue #245, API level 6). For now that's max
-heart rate, which sets the heart rate zones on the phone and the web."""
+"""The caller's own settings: max heart rate (issue #245, API level 6), which
+sets the heart rate zones on the phone and the web, and whether new split
+plans judge their targets on grade adjusted pace (issue #254, API level 8)."""
 
 from typing import Annotated
 
@@ -18,7 +19,11 @@ router = APIRouter(prefix="/api/v1/me", tags=["me"])
 
 def _settings(session: Session, user: User) -> UserSettingsResponse:
     max_hr = max_heart_rate(session, user)
-    return UserSettingsResponse(max_hr_bpm=max_hr.set_bpm, observed_max_hr_bpm=max_hr.observed_bpm)
+    return UserSettingsResponse(
+        max_hr_bpm=max_hr.set_bpm,
+        observed_max_hr_bpm=max_hr.observed_bpm,
+        split_targets_on_gap_default=user.split_targets_on_gap_default,
+    )
 
 
 @router.get("/settings", response_model=UserSettingsResponse)
@@ -44,5 +49,14 @@ def patch_my_settings(
             target_id=user.id,
             client_ip=request.client.host if request.client else "unknown",
             fields="max_hr_bpm",
+        )
+    if "split_targets_on_gap_default" in body.model_fields_set:
+        user.split_targets_on_gap_default = body.split_targets_on_gap_default
+        log_audit_event(
+            "settings.updated",
+            actor_id=user.id,
+            target_id=user.id,
+            client_ip=request.client.host if request.client else "unknown",
+            fields="split_targets_on_gap_default",
         )
     return _settings(session, user)

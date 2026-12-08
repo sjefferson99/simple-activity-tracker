@@ -79,10 +79,15 @@ from app.analysis.track import Point, Track, drop_inaccurate_points
 # overall avg_moving_gap_speed_mps (moving distance at its grade-adjusted
 # equivalent over moving time); other activities have neither key. Verdicts
 # are still judged on actual speed.
+# 19: targets judged on grade adjusted pace (issue #254, step 2). A plan
+# with sat:split_targets_on_gap has its splits' verdicts judged on
+# gap_speed_mps instead of avg_speed_mps, and the result gains
+# split_targets_on_gap: true. Without GAP (a ride, no altitude) the plan's
+# targets are judged on actual speed as before and the key is absent.
 # Bump this whenever the result shape or algorithm changes, then run
 # `simple-activity-tracker-server reanalyze --all` on each deployment so
 # stored analyses catch up — the web UI reads stored results as-is.
-ANALYSIS_VERSION = 18
+ANALYSIS_VERSION = 19
 
 # Green within ±1.3% of target speed (about ±4 s/km at 5:00/km), red outside
 # in either direction — one relative band for pace and speed targets alike
@@ -492,6 +497,9 @@ class _SplitSizing:
     custom_splits: tuple[tuple[float, float | None], ...] = ()
     rolling_target_mode: TargetMode = "exact"
     custom_target_modes: tuple[TargetMode, ...] = ()
+    # Judge verdicts on grade adjusted pace (issue #254); only ever set when
+    # the activity has GAP.
+    on_gap: bool = False
 
     def size_of(self, index: int) -> float:
         """1-based split index."""
@@ -542,6 +550,7 @@ def _compute_splits(
     rolling_target = split_plan.rolling_target_mps if split_plan else None
     rolling_mode: TargetMode = split_plan.rolling_target_mode if split_plan else "exact"
     custom_modes = tuple(split_plan.custom_target_modes) if split_plan else ()
+    on_gap = judges_on_gap(split_plan, gap_factors)
 
     if boundary_meters is not None:
         sizing = _SplitSizing(
@@ -550,6 +559,7 @@ def _compute_splits(
             custom_splits=custom_splits,
             rolling_target_mode=rolling_mode,
             custom_target_modes=custom_modes,
+            on_gap=on_gap,
         )
         splits = _compute_distance_splits(steps, first_point, sizing, gap_factors)
     else:
@@ -559,6 +569,7 @@ def _compute_splits(
             custom_splits=custom_splits,
             rolling_target_mode=rolling_mode,
             custom_target_modes=custom_modes,
+            on_gap=on_gap,
         )
         splits = _compute_time_splits(
             steps,
@@ -622,6 +633,8 @@ def _compute_distance_splits(
             target_mode = sizing.mode_of(builder.index)
             lat, lon = _interpolate_latlon(step, fraction)
             builder.add_gap(step, next_boundary, gap_factor)
+            gap_speed = builder.gap_speed(duration_s)
+            judged_speed = gap_speed if sizing.on_gap else avg_speed
             splits.append(
                 {
                     "index": builder.index,
@@ -631,9 +644,9 @@ def _compute_distance_splits(
                     "distance_m": split_distance_m,
                     "target_speed_mps": target_speed_mps,
                     "target_mode": target_mode,
-                    "verdict": _verdict(avg_speed, target_speed_mps, target_mode or "exact"),
+                    "verdict": _verdict(judged_speed, target_speed_mps, target_mode or "exact"),
                     "avg_hr_bpm": builder.hr.value,
-                    "gap_speed_mps": builder.gap_speed(duration_s),
+                    "gap_speed_mps": gap_speed,
                     "boundary": {
                         "t_s": crossing_time_s,
                         "dist_m": next_boundary,
@@ -681,6 +694,8 @@ def _compute_time_splits(
         avg_speed = split_distance_m / duration_s if duration_s > 0 else 0.0
         target_speed_mps = sizing.target_of(builder.index)
         target_mode = sizing.mode_of(builder.index)
+        gap_speed = builder.gap_speed(duration_s)
+        judged_speed = gap_speed if sizing.on_gap else avg_speed
         splits.append(
             {
                 "index": builder.index,
@@ -690,9 +705,9 @@ def _compute_time_splits(
                 "distance_m": split_distance_m,
                 "target_speed_mps": target_speed_mps,
                 "target_mode": target_mode,
-                "verdict": _verdict(avg_speed, target_speed_mps, target_mode or "exact"),
+                "verdict": _verdict(judged_speed, target_speed_mps, target_mode or "exact"),
                 "avg_hr_bpm": builder.hr.value,
-                "gap_speed_mps": builder.gap_speed(duration_s),
+                "gap_speed_mps": gap_speed,
                 "boundary": {
                     "t_s": next_boundary,
                     "dist_m": crossing_distance_m,
@@ -1040,6 +1055,14 @@ def _fill_sparse_readings(points: list[Point]) -> list[Point]:
     ]
 
 
+def judges_on_gap(split_plan: SplitPlanData | None, gap_factors: list[float] | None) -> bool:
+    """Whether the splits' verdicts are judged on grade adjusted pace
+    (issue #254): the plan asks for it and this activity has GAP. A plan
+    that asks on a ride or a track without altitude is judged on actual
+    pace, since there's nothing else to judge it on."""
+    return split_plan is not None and split_plan.targets_on_gap and gap_factors is not None
+
+
 def _continuous_elevations(steps: list[_Step], first_point: Point) -> list[float | None]:
     """The elevation at the start and at each step's end, with any change
     *between* steps taken out: across a pause (a new track segment) or a
@@ -1194,4 +1217,6 @@ class AnalyzerV1:
             # step credits no distance, so it adds nothing here either.
             gap_distance_m = sum(s.distance_m * f for s, f in zip(steps, gap_factors, strict=True))
             result["avg_moving_gap_speed_mps"] = gap_distance_m / moving_s if moving_s > 0 else None
+        if judges_on_gap(split_plan, gap_factors):
+            result["split_targets_on_gap"] = True
         return result

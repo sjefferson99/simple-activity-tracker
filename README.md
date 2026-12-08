@@ -59,6 +59,12 @@ without pausing still counts toward the split. The rules (issues #99, #152, #154
   ceiling, where going slower is fine) or **no slower than** (red only when too slow).
   A bounded target shows as ≤ or ≥ before the number, which way round depending on
   whether the number is a pace or a speed. The ±1.3% band still applies at the bound.
+- **A plan can be judged on grade adjusted pace** (issue #254). GAP is the pace on flat
+  ground that would take the same effort, so a slow climb isn't a missed target; a
+  descent earns only a little. The server judges such a plan's runs and walks on each
+  split's GAP (where the track has altitude; otherwise on actual pace), and the web
+  page colours the GAP column instead. Settings has a default for new plans. The
+  phone still judges live splits on actual pace for now.
 - **No verdict for the first 10 s** of each split, while the average
   is meaningless.
 - **Hysteresis while a split is in progress.** Once a split reads on target, it stays
