@@ -2,7 +2,7 @@ from datetime import UTC
 
 import fitparse
 
-from app.analysis.track import Point, Segment, Track, plausible_hr
+from app.analysis.track import Point, Segment, Track, plausible_cadence, plausible_hr
 
 _SEMICIRCLES_TO_DEGREES = 180 / 2**31
 
@@ -52,6 +52,12 @@ def parse_fit(data: bytes) -> Track:
             if ele is None:
                 ele = fields.get("altitude")
             hr = fields.get("heart_rate")
+            # Issue #253: rpm cycling, one foot's steps per minute running,
+            # with the fraction in a separate field on devices that log it.
+            cadence = fields.get("cadence")
+            fraction = fields.get("fractional_cadence")
+            if isinstance(cadence, int | float) and isinstance(fraction, int | float):
+                cadence += fraction
             points.append(
                 Point(
                     lat=lat_semi * _SEMICIRCLES_TO_DEGREES,
@@ -59,6 +65,11 @@ def parse_fit(data: bytes) -> Track:
                     ele=ele,
                     time=time if time.tzinfo is not None else time.replace(tzinfo=UTC),
                     hr_bpm=plausible_hr(float(hr)) if isinstance(hr, int | float) else None,
+                    cadence=(
+                        plausible_cadence(float(cadence))
+                        if isinstance(cadence, int | float)
+                        else None
+                    ),
                 )
             )
     except fitparse.FitParseError as exc:

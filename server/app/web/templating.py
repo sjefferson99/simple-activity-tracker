@@ -5,6 +5,7 @@ from app.security_headers import csp_nonce
 from app.version import APP_VERSION
 from app.web.formatting import (
     format_bpm,
+    format_cadence,
     format_distance_km,
     format_duration,
     format_effort_distance,
@@ -22,6 +23,7 @@ from app.web.paths import TEMPLATES_DIR
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 templates.env.filters["kmh"] = format_kmh
 templates.env.filters["bpm"] = format_bpm
+templates.env.filters["cadence"] = format_cadence
 templates.env.filters["distance_km"] = format_distance_km
 templates.env.filters["duration"] = format_duration
 templates.env.filters["pace"] = format_pace

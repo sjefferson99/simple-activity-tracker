@@ -6,7 +6,7 @@ from typing import Literal
 import gpxpy
 import gpxpy.gpx
 
-from app.analysis.track import Point, Segment, Track, plausible_hr
+from app.analysis.track import Point, Segment, Track, plausible_cadence, plausible_hr
 
 
 class GpxParseError(Exception):
@@ -94,20 +94,33 @@ def _local_name(tag: object) -> str:
     return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
 
 
-def _point_hr_bpm(gpx_point: gpxpy.gpx.GPXTrackPoint) -> float | None:
-    """Heart rate from the Garmin TrackPointExtension's <hr> (issue #244).
-    Matched by local name at any depth and in any namespace, since producers
-    use TrackPointExtension v1 (the phone, Strava) or v2 (newer Garmin), and
-    a few put <hr> directly under <extensions>. None when absent,
-    unparseable or implausible (see plausible_hr)."""
+def _point_extension_value(gpx_point: gpxpy.gpx.GPXTrackPoint, name: str) -> float | None:
+    """The first <name> element's number in the point's extensions, matched
+    by local name at any depth and in any namespace, since producers use
+    Garmin's TrackPointExtension v1 (the phone, Strava) or v2 (newer Garmin),
+    and a few put it directly under <extensions>. None when absent or
+    unparseable."""
     for element in gpx_point.extensions:
         for child in element.iter():
-            if _local_name(child.tag) == "hr":
+            if _local_name(child.tag) == name:
                 try:
-                    return plausible_hr(float((child.text or "").strip()))
+                    return float((child.text or "").strip())
                 except ValueError:
                     return None
     return None
+
+
+def _point_hr_bpm(gpx_point: gpxpy.gpx.GPXTrackPoint) -> float | None:
+    """Heart rate from the Garmin TrackPointExtension's <hr> (issue #244),
+    None when absent, unparseable or implausible (see plausible_hr)."""
+    return plausible_hr(_point_extension_value(gpx_point, "hr"))
+
+
+def _point_cadence(gpx_point: gpxpy.gpx.GPXTrackPoint) -> float | None:
+    """Cadence from the Garmin TrackPointExtension's <cad> (issue #253),
+    found the same way as <hr>. None when absent, unparseable or implausible
+    (see plausible_cadence)."""
+    return plausible_cadence(_point_extension_value(gpx_point, "cad"))
 
 
 def parse_gpx(data: bytes) -> Track:
@@ -148,6 +161,7 @@ def parse_gpx(data: bytes) -> Track:
                     speed_mps=_point_speed_mps(p),
                     pressure_hpa=_point_pressure_hpa(p),
                     hr_bpm=_point_hr_bpm(p),
+                    cadence=_point_cadence(p),
                 )
                 for p in gpx_segment.points
                 if p.time is not None

@@ -16,6 +16,17 @@ def format_bpm(bpm: float | None) -> str:
     return f"{bpm:.0f} bpm"
 
 
+def format_cadence(cad: float | None, activity_type: str) -> str:
+    """A cadence (issue #253) as Strava shows it: "88 rpm" for a ride, and
+    steps per minute on foot, which is twice the stored one-foot value:
+    "172 spm"."""
+    if cad is None:
+        return "—"
+    if activity_type == "cycling":
+        return f"{cad:.0f} rpm"
+    return f"{cad * 2:.0f} spm"
+
+
 def format_distance_km(meters: float | None) -> str:
     if meters is None:
         return "—"

@@ -57,6 +57,13 @@
   <div class="chart-container">
     <div id="chart"></div>
   </div>
+  {# Issue #253: cadence on its own chart, sharing the x axis and cursor. #}
+  {% if activity.analysis.result.get('cadence') %}
+  <h3>Cadence ({% if activity.activity_type == "cycling" %}rpm{% else %}steps per minute{% endif %})</h3>
+  <div class="chart-container">
+    <div id="cadence_chart" data-testid="cadence-chart"></div>
+  </div>
+  {% endif %}
 </div>
 {% endif %}
 
@@ -117,6 +124,17 @@
     <div class="stat" data-testid="max-hr">
       <div class="value">{{ heart_rate.max_bpm | bpm }}</div>
       <div class="label">Max heart rate</div>
+    </div>
+    {% endif %}
+    {% set cadence = result.get('cadence') %}
+    {% if cadence %}
+    <div class="stat" data-testid="avg-cadence">
+      <div class="value">{{ cadence.avg_cad | cadence(activity.activity_type) }}</div>
+      <div class="label">Avg cadence</div>
+    </div>
+    <div class="stat" data-testid="max-cadence">
+      <div class="value">{{ cadence.max_cad | cadence(activity.activity_type) }}</div>
+      <div class="label">Max cadence</div>
     </div>
     {% endif %}
   </div>
@@ -316,6 +334,7 @@
     // table currently on screen.
     let splitMarkersLayer = null;
     let chartInstance = null;
+    let cadenceChartInstance = null;
     let mapHasView = false;
     let currentSplits = {{ (activity.analysis.result.splits if activity.analysis.status == "done" else []) | tojson }};
 
@@ -426,6 +445,9 @@
       // hook below reads currentSplits at paint time, so a repaint is all
       // that's needed. A full redraw() issued before uPlot's deferred first
       // paint permanently wipes the series lines.
+      if (cadenceChartInstance) {
+        cadenceChartInstance.redraw(false);
+      }
       if (chartInstance) {
         chartInstance.redraw(false);
       }
@@ -465,6 +487,12 @@
       // and only those get the line and its axis.
       const hasHr = series.some((s) => s.hr_bpm != null);
       const hr = series.map((s) => (s.hr_bpm != null ? s.hr_bpm : null));
+      // Cadence (issue #253) is stored in Garmin's unit: rpm for a ride,
+      // one foot's steps per minute on foot, shown doubled as Strava does.
+      const cadenceEl = document.getElementById('cadence_chart');
+      const cadenceFactor = {{ 1 if activity.activity_type == "cycling" else 2 }};
+      const cadenceLabel = {{ ("Cadence (rpm)" if activity.activity_type == "cycling" else "Cadence (spm)") | tojson }};
+      const cadence = series.map((s) => (s.cad != null ? s.cad * cadenceFactor : null));
       // x-axis values and matching label/formatter/split-boundary accessor
       // per unit (issue #58) — 'time' is moving-time seconds (the original
       // axis), 'km'/'mi' are cumulative distance. Switching units rebuilds
@@ -596,10 +624,59 @@
             scales: { x: { time: false } },
             series: seriesOpts,
             axes,
+            cursor: { sync: { key: 'activity-charts' } },
             hooks: { draw: [drawSplitLines], setCursor: [syncMapToCursor] },
           },
           data,
           chartEl
+        );
+        if (cadenceEl) {
+          buildCadenceChart(x, unit, axes.length - 2);
+        }
+      }
+
+      // Same x axis, split lines and synced cursor as the chart above. Blank
+      // right-hand axes, one per axis the chart above has there, keep the
+      // two plots' x positions lined up.
+      function buildCadenceChart(x, unit, rightAxes) {
+        if (cadenceChartInstance) {
+          cadenceChartInstance.destroy();
+        }
+        const axes = [
+          unit === 'time' ? { values: (u, ticks) => ticks.map(formatHms) } : {},
+          { scale: 'cad', side: 3 },
+        ];
+        for (let i = 0; i < rightAxes; i++) {
+          axes.push({
+            scale: 'cad',
+            side: 1,
+            values: () => [],
+            grid: { show: false },
+            ticks: { show: false },
+          });
+        }
+        cadenceChartInstance = new uPlot(
+          {
+            width: cadenceEl.clientWidth || 600,
+            height: 160,
+            scales: { x: { time: false } },
+            series: [
+              unit === 'time'
+                ? { label: x.label, value: (u, v) => (v == null ? '--' : formatHms(v)) }
+                : { label: x.label },
+              {
+                label: cadenceLabel,
+                stroke: '#9333ea',
+                scale: 'cad',
+                value: (u, v) => (v == null ? '--' : Math.round(v)),
+              },
+            ],
+            axes,
+            cursor: { sync: { key: 'activity-charts' } },
+            hooks: { draw: [drawSplitLines], setCursor: [syncMapToCursor] },
+          },
+          [x.data, cadence],
+          cadenceEl
         );
       }
 

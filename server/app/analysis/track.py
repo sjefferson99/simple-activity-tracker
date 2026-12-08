@@ -30,6 +30,13 @@ class Point:
     # exports use), a TCX HeartRateBpm or a FIT record's heart_rate. None
     # when the file has none for this point.
     hr_bpm: float | None = None
+    # Cadence at this fix (issue #253), in Garmin's unit: revolutions per
+    # minute for cycling, one foot's steps per minute (half the step rate)
+    # for running and walking. From a GPX's gpxtpx:cad (the phone writes it
+    # from its accelerometer), a TCX <Cadence>/<RunCadence> or a FIT record's
+    # cadence. None when the file has none for this point. 0 is a real
+    # reading (coasting, standing).
+    cadence: float | None = None
 
 
 @dataclass(frozen=True)
@@ -81,6 +88,19 @@ def plausible_hr(value: float | None) -> float | None:
     if value is None or value != value:  # None or NaN
         return None
     return value if _MIN_PLAUSIBLE_HR_BPM <= value <= _MAX_PLAUSIBLE_HR_BPM else None
+
+
+# Garmin stores cadence in one byte; 255 is FIT's "invalid". Nobody pedals or
+# strides at more than this, so anything higher is a glitch.
+_MAX_PLAUSIBLE_CADENCE = 250.0
+
+
+def plausible_cadence(value: float | None) -> float | None:
+    """`value` if it's a believable cadence (0 included: coasting), else
+    None. Shared by every parser, like plausible_hr."""
+    if value is None or value != value:  # None or NaN
+        return None
+    return value if 0.0 <= value <= _MAX_PLAUSIBLE_CADENCE else None
 
 
 def drop_inaccurate_points(points: list[Point]) -> list[Point]:

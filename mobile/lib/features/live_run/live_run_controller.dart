@@ -41,6 +41,7 @@ import '../../domain/tracking/metrics_engine.dart';
 import '../../domain/tracking/calibrated_display_speed.dart';
 import '../../domain/tracking/motion_window.dart';
 import '../../domain/tracking/pressure_window.dart';
+import '../../domain/tracking/gpx_cadence.dart';
 import '../../domain/tracking/heart_rate_zones.dart';
 import '../../domain/tracking/run_clock.dart';
 import '../../domain/tracking/run_phase.dart';
@@ -476,6 +477,11 @@ class LiveRunController extends Notifier<LiveRunState> {
       pressureSdHpa: pressure?.sdHpa,
       motionRmsMps2: motion?.rmsMps2,
       cadenceHz: motion?.cadenceHz,
+      cadence: gpxCadence(
+        motion,
+        _activityMode!,
+        speedMps: sample.hasSpeed ? sample.speedMps : null,
+      ),
       heartRateBpm: ref.read(heartRateControllerProvider).bpmAt(now),
     );
 

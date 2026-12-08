@@ -30,6 +30,7 @@ def _expected(gpx_path: Path) -> dict:
 def test_contract_gpx_files_exist() -> None:
     assert {p.name for p in _CASES} >= {
         "barometer.gpx",
+        "cadence.gpx",
         "custom-plan.gpx",
         "rolling-target.gpx",
         "custom-target-modes.gpx",
@@ -65,6 +66,11 @@ def test_server_reads_what_the_app_means(gpx_path: Path) -> None:
     assert points[0].accuracy_m == expected["first_point"]["accuracy_m"]
     assert points[0].speed_mps == expected["first_point"]["speed_mps"]
     assert points[0].pressure_hpa == expected["first_point"].get("pressure_hpa")
+    # Standard Garmin gpxtpx:hr and gpxtpx:cad (issues #243, #253): absent
+    # from the expected file means the app wrote none.
+    assert points[0].hr_bpm == expected["first_point"].get("hr_bpm")
+    assert points[0].cadence == expected["first_point"].get("cadence")
+    assert [p.cadence for p in points] == expected.get("cadences", [None] * len(points))
     assert track.clock_spans is not None
     assert [
         [start.isoformat(), end.isoformat() if end else None] for start, end in track.clock_spans

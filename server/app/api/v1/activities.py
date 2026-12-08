@@ -476,14 +476,16 @@ def _insert_from_strava_row(
     return StravaInsertOutcome(status="skipped", reason="Activity already exists")
 
 
-def _point_data_counts(track: Track) -> tuple[int, int, int]:
-    """(points, points with heart rate, points with altitude): what a
-    re-import compares to decide whether a regenerated GPX is better."""
+def _point_data_counts(track: Track) -> tuple[int, int, int, int]:
+    """(points, points with heart rate, points with altitude, points with
+    cadence): what a re-import compares to decide whether a regenerated GPX
+    is better."""
     points = [p for segment in track.segments for p in segment.points]
     return (
         len(points),
         sum(1 for p in points if p.hr_bpm is not None),
         sum(1 for p in points if p.ele is not None),
+        sum(1 for p in points if p.cadence is not None),
     )
 
 
@@ -492,8 +494,8 @@ def _update_from_strava_row(
 ) -> StravaInsertOutcome:
     """Strava re-import (issue #244): replaces an already-imported activity's
     GPX with the one regenerated from the export, and reanalyses it, but
-    only when the new file adds data the stored one lacks (heart rate,
-    chiefly, which TCX and FIT conversions used to drop) without losing any
+    only when the new file adds data the stored one lacks (heart rate and
+    cadence, chiefly, which TCX and FIT conversions used to drop) without losing any
     points, so re-running an import never makes an activity worse. The
     title, notes, tags, type, virtual flag and split fields stay as they
     are. The old GPX is returned for the caller to delete after committing."""
@@ -507,7 +509,7 @@ def _update_from_strava_row(
     new_counts = _point_data_counts(new_track)
     if old_counts is not None and not (
         new_counts[0] >= old_counts[0]
-        and (new_counts[1] > old_counts[1] or new_counts[2] > old_counts[2])
+        and any(new > old for new, old in zip(new_counts[1:], old_counts[1:], strict=True))
     ):
         return StravaInsertOutcome(status="skipped", reason="No new data")
 

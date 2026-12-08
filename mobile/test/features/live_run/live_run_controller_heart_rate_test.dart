@@ -17,6 +17,9 @@ import 'package:simple_activity_tracker/core/heart_rate/paired_strap_store.dart'
 import 'package:simple_activity_tracker/core/location/location_permission_state.dart';
 import 'package:simple_activity_tracker/core/location/location_sample.dart';
 import 'package:simple_activity_tracker/core/location/location_service.dart';
+import 'package:simple_activity_tracker/core/sensors/motion_service.dart';
+import 'package:simple_activity_tracker/core/tracking/activity_mode_controller.dart';
+import 'package:simple_activity_tracker/domain/tracking/activity_mode.dart';
 import 'package:simple_activity_tracker/core/sync/file_run_store.dart';
 import 'package:simple_activity_tracker/core/sync/sync_service.dart';
 import 'package:simple_activity_tracker/features/live_run/live_run_controller.dart';
@@ -98,6 +101,8 @@ void main() {
 
   late FakeHeartRateService strap;
   late _ManualLocationService gps;
+  late FakeMotionService motion;
+  late MotionService motionService;
 
   ProviderContainer container({
     PairedStrap? paired,
@@ -115,7 +120,7 @@ void main() {
       overrides: [
         locationServiceProvider.overrideWithValue(gps),
         barometerServiceProvider.overrideWithValue(FakeBarometerService()),
-        motionServiceProvider.overrideWithValue(FakeMotionService()),
+        motionServiceProvider.overrideWithValue(motionService),
         heartRateServiceProvider.overrideWithValue(strap),
         pairedStrapStoreProvider.overrideWithValue(
           FakePairedStrapStore(paired),
@@ -142,6 +147,8 @@ void main() {
   setUp(() {
     strap = FakeHeartRateService();
     gps = _ManualLocationService();
+    motion = FakeMotionService();
+    motionService = motion;
   });
 
   test('with a max heart rate, the live metrics carry the zone (issue #245)', () async {
@@ -275,4 +282,67 @@ void main() {
       );
     },
   );
+
+  // Cadence (issue #253): the accelerometer feeds gpxtpx:cad only when it
+  // finds a clear rhythm. The detector itself is tested in
+  // motion_window_test.dart and the conversion in gpx_cadence_test.dart.
+  test('motion without a clear rhythm writes no cadence', () async {
+    final c = container();
+    await pumpEventQueue();
+    final controller = c.read(liveRunControllerProvider.notifier);
+    await controller.start();
+    motion
+      ..emit(9.0)
+      ..emit(11.0);
+    await pumpEventQueue();
+    gps.emit(0);
+    await pumpEventQueue();
+    await controller.stop();
+
+    final record = (await c.read(runStoreProvider).listAll()).single;
+    final xml = File(record.gpxPath).readAsStringSync();
+    expect(xml, contains('<trkpt'));
+    expect(xml, isNot(contains('gpxtpx')));
+  });
+
+  // Integration build: main logs motion diagnostics on rides too (#184), so
+  // a ride listens; gpxCadence still records no cadence on one.
+  test('a run and a ride both listen to the accelerometer', () async {
+    final c = container();
+    await pumpEventQueue();
+    final controller = c.read(liveRunControllerProvider.notifier);
+    await controller.start();
+    expect(motion.hasListener, isTrue);
+    await controller.stop();
+    expect(motion.hasListener, isFalse);
+
+    await c
+        .read(activityModeControllerProvider.notifier)
+        .select(ActivityMode.cycling);
+    await controller.start();
+    expect(motion.hasListener, isTrue);
+    await controller.stop();
+  });
+
+  test('a phone with no accelerometer still records the run', () async {
+    motionService = _NoAccelerometer();
+    final c = container();
+    await pumpEventQueue();
+    final controller = c.read(liveRunControllerProvider.notifier);
+    await controller.start();
+    await pumpEventQueue();
+    gps.emit(0);
+    await pumpEventQueue();
+    expect(c.read(liveRunControllerProvider), isA<LiveRunActive>());
+    await controller.stop();
+
+    final record = (await c.read(runStoreProvider).listAll()).single;
+    expect(File(record.gpxPath).readAsStringSync(), contains('<trkpt'));
+  });
+}
+
+class _NoAccelerometer implements MotionService {
+  @override
+  Stream<double> get accelerationMagnitude =>
+      Stream.error(StateError('No accelerometer'));
 }

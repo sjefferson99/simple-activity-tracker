@@ -80,6 +80,9 @@ final _cases = <String, _Case>{
     ),
     pressureHpa: null,
   ),
+  // Issue #253: standard Garmin gpxtpx:cad (one foot's steps per minute on a
+  // run), next to gpxtpx:hr, on every fix but the last (no clear rhythm).
+  'cadence': (plan: SplitPlan.defaultPlan, pressureHpa: null),
   // Issue #271: sat:split_targets_on_gap, a rolling target judged on grade
   // adjusted pace, on a phone with a barometer (which live GAP needs).
   'targets-on-gap': (
@@ -91,6 +94,10 @@ final _cases = <String, _Case>{
     pressureHpa: 1013.25,
   ),
 };
+
+/// Each case's (heart rate, cadence) on every fix; none for the others, so
+/// their files keep showing a run without either.
+const _garminReadings = <String, (int, int)>{'cadence': (152, 86)};
 
 /// When each case's run clock ran (`sat:clock_spans`, issue #161): Start 8 s
 /// before the first fix, Stop 2 s after the last; custom-plan also pauses
@@ -105,11 +112,12 @@ final _pauses = <String, List<(DateTime, DateTime)>>{
   'barometer': [],
   'custom-target-modes': [],
   'rolling-target-mode': [],
+  'cadence': [],
   'targets-on-gap': [],
 };
 
 /// 12 fixes, 10 s apart, ~30 m apart heading north — a steady 3 m/s jog.
-List<TrackPoint> _points(double? pressureHpa) => [
+List<TrackPoint> _points(String name, double? pressureHpa) => [
   for (var i = 0; i < 12; i++)
     TrackPoint(
       latitude: 51.5 + i * 0.00027,
@@ -126,6 +134,8 @@ List<TrackPoint> _points(double? pressureHpa) => [
       verticalAccuracyMeters: pressureHpa == null ? null : 3.5,
       motionRmsMps2: pressureHpa == null ? null : 4.567,
       cadenceHz: pressureHpa == null ? null : 2.83,
+      heartRateBpm: _garminReadings[name]?.$1,
+      cadence: i < 11 ? _garminReadings[name]?.$2 : null,
     ),
 ];
 
@@ -171,7 +181,13 @@ Map<String, dynamic> _expected(
     'speed_mps': points.first.speedMps,
     if (points.first.pressureHpa != null)
       'pressure_hpa': points.first.pressureHpa,
+    if (points.first.heartRateBpm != null)
+      'hr_bpm': points.first.heartRateBpm,
+    if (points.first.cadence != null) 'cadence': points.first.cadence,
   },
+  // Only where some fix has one, so older cases' files are as before.
+  if (points.any((p) => p.cadence != null))
+    'cadences': [for (final p in points) p.cadence],
   'clock_spans': _expectedSpans(name),
 };
 
@@ -189,7 +205,7 @@ void main() {
       final written = File('${tempDir.path}/$name.gpx');
       final clock = RunClock(startedAt: _startedAt);
       final log = RunGpxLog(written, plan, ActivityMode.running, clock: clock);
-      final points = _points(pressureHpa);
+      final points = _points(name, pressureHpa);
       final pauses = [..._pauses[name]!];
       for (final point in points) {
         if (pauses.isNotEmpty && point.timestamp.isAfter(pauses.first.$2)) {

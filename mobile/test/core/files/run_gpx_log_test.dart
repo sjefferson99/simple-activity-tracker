@@ -362,6 +362,43 @@ void main() {
     expect(points[1].typedExtensions?.garmin?.trackPointV1?.heartRate, isNull);
   });
 
+  test('cadence is written as Garmin gpxtpx:cad, after hr and only where present '
+      '(issue #253)', () async {
+    final file = File('${tempDir.path}/run.gpx');
+    final log = RunGpxLog(file, _defaultSplitPlan, ActivityMode.running);
+    final start = DateTime.utc(2026, 1, 1, 9);
+    TrackPoint at(int s, {int? hr, int? cadence}) => TrackPoint(
+      latitude: 51.5 + s * 0.0001,
+      longitude: -0.1,
+      timestamp: start.add(Duration(seconds: s)),
+      accuracyMeters: 5,
+      heartRateBpm: hr,
+      cadence: cadence,
+    );
+
+    log.addPoint(at(0, hr: 131, cadence: 86));
+    log.addPoint(at(1, cadence: 87));
+    log.addPoint(at(2));
+    await log.flush();
+
+    final xml = await file.readAsString();
+    expect(
+      xml,
+      contains('xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1"'),
+    );
+    expect(
+      xml.replaceAll(RegExp(r'\s'), ''),
+      contains('<gpxtpx:hr>131</gpxtpx:hr><gpxtpx:cad>86</gpxtpx:cad>'),
+    );
+
+    final points = GpxReader().fromString(xml).trks.single.trksegs.single.trkpts;
+    expect(
+      points.map((p) => p.typedExtensions?.garmin?.trackPointV1?.cadence),
+      [86, 87, null],
+    );
+    expect(points[1].typedExtensions?.garmin?.trackPointV1?.heartRate, isNull);
+  });
+
   test('a file with no heart rate declares no Garmin namespace', () async {
     final file = File('${tempDir.path}/run.gpx');
     final log = RunGpxLog(file, _defaultSplitPlan, ActivityMode.running);
