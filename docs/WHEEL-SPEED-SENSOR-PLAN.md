@@ -16,8 +16,8 @@ Not in this issue:
 - **Indoor trainer rides with no GPS at all.** A ride can't start tracking without a first fix, and
   the server analyses a GPX by its positions. Both need their own design, so they get a separate
   issue.
-- **The server using the wheel distance.** The phone records it (W8); the website still works out
-  distance from GPX positions until a server follow-up reads `sat:wheel_distance`.
+- **The server using the wheel distance.** The phone records it (W8). Done in
+  [#281](https://github.com/sjefferson99/simple-activity-tracker/issues/281): see "On the server" below.
 - **Auto-calibrating the wheel size against GPS.**
 
 ## Decisions
@@ -62,6 +62,26 @@ nothing between samples, and feeding the same reading twice is ignored.
 
 Known small losses, all under about a second of riding: the turns between a drop and the next
 connection's first reading, and the first GPS part of a segment that straddles a restart.
+
+## On the server (issue #281, analysis version 21)
+
+The analyzer (`server/app/analysis/v1.py`, `_wheel_credits`) follows the phone from the GPX alone:
+
+- Where two consecutive fixes both carry `sat:wheel_distance`, the step credits the difference
+  instead of the GPS distance, and counts as moving time if the wheel turned. A GPS jump on such a
+  step is ignored, since its distance doesn't come from the positions.
+- The phone keeps writing an unchanged wheel distance while the sensor is connected but silent, and
+  hands distance to GPS once the wheel has been quiet for more than 5 s. So a flat stretch of up to
+  5 s credits nothing (the wheel covers it), and a longer one goes to GPS, the whole stretch.
+- A step with a reading at one end only, or a difference that is negative or faster than the
+  plausibility cap plus 2 s of slack, goes to GPS.
+- Splits, best efforts, average speed and the chart's distance axis follow from the credited
+  distance. The speed chart is still from positions.
+
+Approximations: the server judges the 5 s on fix times rather than the wheel's arrival times, and
+can't tell a stopped bike whose sensor still notifies (the phone credits nothing) from a silent
+sensor (GPS), so a long stop is judged by GPS's moving gate, which credits a stationary bike
+nothing in practice.
 
 ## Verify on a device
 

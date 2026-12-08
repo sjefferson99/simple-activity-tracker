@@ -90,10 +90,17 @@ from app.analysis.track import Point, Track, drop_inaccurate_points
 # (null where that stretch has none); activities without have neither. The
 # average is time-weighted like heart rate's but leaves out zeros (coasting,
 # standing), as Garmin and Strava do.
+# 21: a ride's wheel speed sensor (issue #281). Where consecutive fixes both
+# carry sat:wheel_distance (the metres the phone credited from the wheel so
+# far), the step credits their difference instead of the GPS position delta,
+# and counts as moving time if the wheel turned, matching the phone's
+# distance. A flat wheel stretch longer than 5 s, and anywhere without wheel
+# readings, is GPS as before. Distance, moving time, average speed, splits
+# and best efforts all follow. Rides without a sensor are unchanged.
 # Bump this whenever the result shape or algorithm changes, then run
 # `simple-activity-tracker-server reanalyze --all` on each deployment so
 # stored analyses catch up — the web UI reads stored results as-is.
-ANALYSIS_VERSION = 20
+ANALYSIS_VERSION = 21
 
 # Green within ±1.3% of target speed (about ±4 s/km at 5:00/km), red outside
 # in either direction — one relative band for pace and speed targets alike
@@ -162,6 +169,13 @@ _ENTER_CONFIRM_FIXES = 3
 # Mirrors mobile's _noiseFloorMeters: the position-delta fallback used when
 # a step has no usable chip speed at all (an old GPX, a non-mobile import).
 _NOISE_FLOOR_METERS = 1.2
+
+# Mirror the phone's wheel speed sensor rules (issue #281; mobile
+# MetricsEngine, docs/WHEEL-SPEED-SENSOR-PLAN.md W7): GPS takes distance back
+# once the wheel has been quiet for more than 5 s, and a wheel reading more
+# than the plausibility cap plus 2 s of slack is a glitch.
+_WHEEL_SILENT_AFTER_S = 5.0
+_WHEEL_SLACK_S = 2.0
 
 
 def distance_and_duration_from_result(result: dict[str, object] | None) -> tuple[float, float]:
@@ -405,6 +419,50 @@ class _ElapsedClock:
         return elapsed
 
 
+def _wheel_credits(points: list[Point], max_implied_speed_mps: float) -> list[float | None]:
+    """What a ride's wheel speed sensor credited for each consecutive pair of
+    `points` (issue #281), from their cumulative sat:wheel_distance: the
+    difference where the wheel turned, 0 where it covered the step without
+    turning, None where GPS decides as usual.
+
+    Mirrors how the phone shares distance (docs/WHEEL-SPEED-SENSOR-PLAN.md,
+    W7): the wheel comes first while it reports, and once it has been quiet
+    for more than _WHEEL_SILENT_AFTER_S, GPS takes the stretch since its last
+    turn. The phone keeps writing an unchanged wheel distance while the
+    sensor is connected but silent, so a flat stretch is the wheel's (0)
+    only when it is that short; a longer one goes to GPS. A pair without
+    both readings, or whose difference is negative or implausibly fast,
+    also goes to GPS."""
+    credits: list[float | None] = []
+    for prev, curr in itertools.pairwise(points):
+        if prev.wheel_distance_m is None or curr.wheel_distance_m is None:
+            credits.append(None)
+            continue
+        delta = curr.wheel_distance_m - prev.wheel_distance_m
+        dt = max((curr.time - prev.time).total_seconds(), 0.0)
+        # The phone's own restart rule: more than the cap plus 2 s of slack.
+        if delta < 0 or delta > max_implied_speed_mps * (dt + _WHEEL_SLACK_S):
+            credits.append(None)
+        else:
+            credits.append(delta)
+
+    # Flat runs (consecutive zero credits) longer than the silence limit go
+    # back to GPS, the whole run, as the phone credits the held part too.
+    i = 0
+    while i < len(credits):
+        if credits[i] != 0.0:
+            i += 1
+            continue
+        end = i
+        while end + 1 < len(credits) and credits[end + 1] == 0.0:
+            end += 1
+        run_s = (points[end + 1].time - points[i].time).total_seconds()
+        if run_s > _WHEEL_SILENT_AFTER_S:
+            credits[i : end + 1] = [None] * (end + 1 - i)
+        i = end + 1
+    return credits
+
+
 def _build_steps(
     segments: list[list[Point]], max_implied_speed_mps: float, clock: _ElapsedClock
 ) -> list[_Step]:
@@ -413,11 +471,14 @@ def _build_steps(
     cum_time = 0.0
     detector = _StationaryDetector()
     for points in segments:
-        for prev, curr in itertools.pairwise(points):
+        wheel_credits = _wheel_credits(points, max_implied_speed_mps)
+        for (prev, curr), wheel_m in zip(itertools.pairwise(points), wheel_credits, strict=True):
             position_distance = haversine_distance_meters(prev, curr)
             speed = speed_mps_between(prev, curr)
             dt = (curr.time - prev.time).total_seconds()
-            if speed is not None and speed > max_implied_speed_mps:
+            # A GPS jump doesn't matter where the wheel covers the step: its
+            # distance doesn't come from the positions.
+            if wheel_m is None and speed is not None and speed > max_implied_speed_mps:
                 # v1 behaviour: drop the step entirely rather than try to
                 # re-anchor (unlike the phone's live filter, which needs to
                 # keep tracking through a jump) — a finished GPX is analysed
@@ -438,6 +499,14 @@ def _build_steps(
             # sat:speed is still read above, for the stationary gate only.
             credited_distance = position_distance if is_moving else 0.0
             credited_dt = max(dt, 0.0) if is_moving else 0.0
+            if wheel_m is not None:
+                # Issue #281: the wheel's distance instead, as on the phone,
+                # which also counts the step as moving time if it turned. The
+                # gate above still sees every step, so it is in the right
+                # state when GPS takes over.
+                is_moving = wheel_m > 0
+                credited_distance = wheel_m
+                credited_dt = max(dt, 0.0) if is_moving else 0.0
 
             cum_distance += credited_distance
             cum_time += credited_dt
