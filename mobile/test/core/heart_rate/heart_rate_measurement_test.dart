@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_activity_tracker/core/heart_rate/heart_rate_measurement.dart';
+import 'package:simple_activity_tracker/core/ble/ble_sensor_service.dart';
 
 void main() {
   group('parseHeartRateMeasurement', () {

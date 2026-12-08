@@ -351,6 +351,20 @@ final MetricSpec _heartRateSpec = MetricSpec(
   heartRateZone: (metrics) => metrics.heartRate?.zone,
 );
 
+/// Rides only, while a cadence sensor is connected (issue #266), the same
+/// way the heart rate tile follows its strap.
+final MetricSpec _cadenceSpec = MetricSpec(
+  id: 'cadence',
+  label: _staticLabel('Cadence (rpm)'),
+  description:
+      'Pedal revolutions per minute from your Bluetooth cadence sensor. '
+      'Reads 0 when you stop pedalling, and "--" while the sensor is '
+      'connected but hasn\'t sent a rate yet.',
+  valueOf: (metrics, currentSpeedMps, unit) =>
+      metrics.cadence?.rpm?.toString() ?? '--',
+  visibleWhen: (metrics) => metrics.cadence != null,
+);
+
 /// The Phase 1 static layout, used for [ActivityMode.running]. `avg_speed`,
 /// `elapsed`, `distance` are shared with [_cyclingMetricSpecs] — only the two
 /// pace-oriented split tiles differ.
@@ -375,6 +389,7 @@ final List<MetricSpec> _cyclingMetricSpecs = [
   _maxSpeedSpec,
   _elevationGainSpec,
   _heartRateSpec,
+  _cadenceSpec,
 ];
 
 /// Kept for callers that haven't migrated to [metricSpecsFor] yet — equal to
@@ -391,7 +406,8 @@ List<MetricSpec> metricSpecsFor(ActivityMode mode) => switch (mode) {
 };
 
 /// The tiles actually shown for [metrics]: [metricSpecsFor] minus any whose
-/// [MetricSpec.visibleWhen] says no (the heart rate tile with no strap).
+/// [MetricSpec.visibleWhen] says no (the heart rate tile with no strap, the
+/// cadence tile with no cadence sensor).
 List<MetricSpec> visibleMetricSpecs(ActivityMode mode, LiveMetrics metrics) => [
   for (final spec in metricSpecsFor(mode))
     if (spec.isVisible(metrics)) spec,

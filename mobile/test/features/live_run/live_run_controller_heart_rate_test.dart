@@ -11,9 +11,10 @@ import 'package:package_info_plus_platform_interface/package_info_data.dart';
 import 'package:package_info_plus_platform_interface/package_info_platform_interface.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:simple_activity_tracker/core/auth/auth_service.dart';
+import 'package:simple_activity_tracker/core/cadence/cadence_sensor_controller.dart';
 import 'package:simple_activity_tracker/core/heart_rate/heart_rate_controller.dart';
 import 'package:simple_activity_tracker/core/heart_rate/heart_rate_zone_controller.dart';
-import 'package:simple_activity_tracker/core/heart_rate/paired_strap_store.dart';
+import 'package:simple_activity_tracker/core/ble/paired_sensor_store.dart';
 import 'package:simple_activity_tracker/core/location/location_permission_state.dart';
 import 'package:simple_activity_tracker/core/location/location_sample.dart';
 import 'package:simple_activity_tracker/core/location/location_service.dart';
@@ -29,7 +30,7 @@ import 'package:wakelock_plus_platform_interface/messages.g.dart';
 import '../../fakes/fake_api_client.dart';
 import '../../fakes/fake_barometer_service.dart';
 import '../../fakes/fake_connectivity_monitor.dart';
-import '../../fakes/fake_heart_rate_service.dart';
+import '../../fakes/fake_ble_sensor_service.dart';
 import '../../fakes/fake_motion_service.dart';
 import '../../fakes/fake_run_store.dart';
 
@@ -99,13 +100,15 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   _installFakeWakelockPlatform();
 
-  late FakeHeartRateService strap;
+  late FakeBleSensorService strap;
+  late FakeBleSensorService crank;
   late _ManualLocationService gps;
   late FakeMotionService motion;
   late MotionService motionService;
 
   ProviderContainer container({
-    PairedStrap? paired,
+    PairedSensor? paired,
+    PairedSensor? pairedCadence,
     Map<String, String> storage = const {},
   }) {
     FlutterSecureStoragePlatform.instance = TestFlutterSecureStoragePlatform(
@@ -123,7 +126,11 @@ void main() {
         motionServiceProvider.overrideWithValue(motionService),
         heartRateServiceProvider.overrideWithValue(strap),
         pairedStrapStoreProvider.overrideWithValue(
-          FakePairedStrapStore(paired),
+          FakePairedSensorStore([?paired]),
+        ),
+        cadenceSensorServiceProvider.overrideWithValue(crank),
+        pairedCadenceSensorStoreProvider.overrideWithValue(
+          FakePairedSensorStore([?pairedCadence]),
         ),
         // stop() starts a sync pass, which needs the connectivity plugin
         // unit tests don't have.
@@ -141,11 +148,13 @@ void main() {
     addTearDown(c.dispose);
     // Instantiate it now so a paired strap connects before the run starts.
     c.read(heartRateControllerProvider);
+    c.read(cadenceSensorControllerProvider);
     return c;
   }
 
   setUp(() {
-    strap = FakeHeartRateService();
+    strap = FakeBleSensorService();
+    crank = FakeBleSensorService();
     gps = _ManualLocationService();
     motion = FakeMotionService();
     motionService = motion;
@@ -153,7 +162,7 @@ void main() {
 
   test('with a max heart rate, the live metrics carry the zone (issue #245)', () async {
     final c = container(
-      paired: const PairedStrap(id: 'AA:BB', name: 'TICKR'),
+      paired: const PairedSensor(id: 'AA:BB', name: 'TICKR'),
       storage: {'max_hr_set_bpm': '200'},
     );
     c.read(heartRateZoneControllerProvider);
@@ -162,7 +171,7 @@ void main() {
 
     final controller = c.read(liveRunControllerProvider.notifier);
     await controller.start();
-    strap.emitReading(165);
+    strap.emitHeartRate(165);
     await pumpEventQueue();
     gps.emit(0);
     await pumpEventQueue();
@@ -174,11 +183,11 @@ void main() {
   });
 
   test('without a max heart rate there is no zone', () async {
-    final c = container(paired: const PairedStrap(id: 'AA:BB', name: 'TICKR'));
+    final c = container(paired: const PairedSensor(id: 'AA:BB', name: 'TICKR'));
     await pumpEventQueue();
     final controller = c.read(liveRunControllerProvider.notifier);
     await controller.start();
-    strap.emitReading(165);
+    strap.emitHeartRate(165);
     await pumpEventQueue();
     gps.emit(0);
     await pumpEventQueue();
@@ -209,18 +218,18 @@ void main() {
   test('a connected strap: bpm in the live metrics and in every point of the '
       'GPX, but not in the finished summary', () async {
     final c = container(
-      paired: const PairedStrap(id: 'AA:BB', name: 'TICKR'),
+      paired: const PairedSensor(id: 'AA:BB', name: 'TICKR'),
     );
     await pumpEventQueue();
     expect(c.read(heartRateControllerProvider).isConnected, isTrue);
 
     final controller = c.read(liveRunControllerProvider.notifier);
     await controller.start();
-    strap.emitReading(138);
+    strap.emitHeartRate(138);
     await pumpEventQueue();
     gps.emit(0);
     await pumpEventQueue();
-    strap.emitReading(141);
+    strap.emitHeartRate(141);
     await pumpEventQueue();
     gps.emit(1);
     await pumpEventQueue();
@@ -246,7 +255,7 @@ void main() {
     'the strap dropping mid-run hides the tile and stops recording HR',
     () async {
       final c = container(
-        paired: const PairedStrap(id: 'AA:BB', name: 'TICKR'),
+        paired: const PairedSensor(id: 'AA:BB', name: 'TICKR'),
       );
       await pumpEventQueue();
       c.read(heartRateControllerProvider.notifier).retryDelays = const [
@@ -255,7 +264,7 @@ void main() {
 
       final controller = c.read(liveRunControllerProvider.notifier);
       await controller.start();
-      strap.emitReading(150);
+      strap.emitHeartRate(150);
       await pumpEventQueue();
       gps.emit(0);
       await pumpEventQueue();
@@ -322,6 +331,112 @@ void main() {
     await controller.start();
     expect(motion.hasListener, isTrue);
     await controller.stop();
+  });
+
+  // Cycling cadence from a Bluetooth sensor (issue #266).
+  group('cadence sensor', () {
+    const sensor = PairedSensor(id: 'CC:DD', name: 'RPM Cadence');
+
+    Future<ProviderContainer> ride() async {
+      final c = container(pairedCadence: sensor);
+      await c
+          .read(activityModeControllerProvider.notifier)
+          .select(ActivityMode.cycling);
+      await pumpEventQueue();
+      expect(c.read(cadenceSensorControllerProvider).isConnected, isTrue);
+      return c;
+    }
+
+    test('a ride records the crank rpm as gpxtpx:cad and shows the tile, '
+        'not in the finished summary', () async {
+      final c = await ride();
+      final controller = c.read(liveRunControllerProvider.notifier);
+      await controller.start();
+      crank.emitCrank(10, 0);
+      await pumpEventQueue();
+      gps.emit(0);
+      await pumpEventQueue();
+      // Two turns in one second: 120 rpm.
+      crank.emitCrank(12, 1024);
+      await pumpEventQueue();
+      gps.emit(1);
+      await pumpEventQueue();
+
+      final active = c.read(liveRunControllerProvider) as LiveRunActive;
+      expect(active.metrics.cadence, isNotNull);
+      expect(active.metrics.cadence!.rpm, 120);
+
+      await controller.stop();
+      final finished = c.read(liveRunControllerProvider) as LiveRunFinished;
+      expect(finished.metrics.cadence, isNull);
+
+      final record = (await c.read(runStoreProvider).listAll()).single;
+      final gpx = GpxReader().fromString(
+        File(record.gpxPath).readAsStringSync(),
+      );
+      // The first fix has only the baseline: no rate yet.
+      expect(
+        gpx.trks.single.trksegs.single.trkpts.map(
+          (p) => p.typedExtensions?.garmin?.trackPointV1?.cadence,
+        ),
+        [null, 120],
+      );
+    });
+
+    test('a ride with no sensor connected has no cadence tile', () async {
+      final c = container();
+      await c
+          .read(activityModeControllerProvider.notifier)
+          .select(ActivityMode.cycling);
+      await pumpEventQueue();
+      final controller = c.read(liveRunControllerProvider.notifier);
+      await controller.start();
+      gps.emit(0);
+      await pumpEventQueue();
+      final active = c.read(liveRunControllerProvider) as LiveRunActive;
+      expect(active.metrics.cadence, isNull);
+      await controller.stop();
+    });
+
+    test('a run ignores a connected cadence sensor', () async {
+      final c = container(pairedCadence: sensor);
+      await pumpEventQueue();
+      expect(c.read(cadenceSensorControllerProvider).isConnected, isTrue);
+      final controller = c.read(liveRunControllerProvider.notifier);
+      await controller.start();
+      crank.emitCrank(10, 0);
+      crank.emitCrank(12, 1024);
+      await pumpEventQueue();
+      gps.emit(0);
+      await pumpEventQueue();
+
+      final active = c.read(liveRunControllerProvider) as LiveRunActive;
+      expect(active.metrics.cadence, isNull);
+      await controller.stop();
+      final record = (await c.read(runStoreProvider).listAll()).single;
+      expect(File(record.gpxPath).readAsStringSync(), isNot(contains('gpxtpx:cad')));
+    });
+
+    test('a ride start nudges a disconnected sensor to reconnect', () async {
+      crank.connectSucceeds = false;
+      final c = container(pairedCadence: sensor);
+      c.read(cadenceSensorControllerProvider.notifier).retryDelays = const [
+        Duration(hours: 1),
+      ];
+      await c
+          .read(activityModeControllerProvider.notifier)
+          .select(ActivityMode.cycling);
+      await pumpEventQueue();
+      expect(crank.connectCalls, hasLength(1));
+
+      crank.connectSucceeds = true;
+      final controller = c.read(liveRunControllerProvider.notifier);
+      await controller.start();
+      await pumpEventQueue();
+      expect(crank.connectCalls, hasLength(2));
+      expect(c.read(cadenceSensorControllerProvider).isConnected, isTrue);
+      await controller.stop();
+    });
   });
 
   test('a phone with no accelerometer still records the run', () async {
