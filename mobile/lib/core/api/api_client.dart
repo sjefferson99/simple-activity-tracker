@@ -236,11 +236,12 @@ abstract class ApiClient {
   /// `serverApiLevel >= ApiLevels.userSettings`.
   Future<UserSettingsDto> getMySettings({required String baseUrl, required String token});
 
-  /// Sets (or, with null, clears) the max heart rate. Sent as a PATCH, so a
-  /// setting this app doesn't know about is never touched.
-  Future<UserSettingsDto> patchMyMaxHeartRate({
+  /// Changes only the fields [patch] marks as present (a PATCH), so a
+  /// setting this app doesn't know about is never touched: max HR from level
+  /// 6, resting HR and zones from level 9 (`ApiLevels.heartRateZoneSettings`).
+  Future<UserSettingsDto> patchMySettings({
     required String baseUrl,
     required String token,
-    required int? maxHrBpm,
+    required UserSettingsPatchDto patch,
   });
 }

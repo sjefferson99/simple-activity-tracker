@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.orm import Session
 
 from app.deps import db_session
-from app.heart_rate_settings import max_heart_rate
+from app.heart_rate_settings import max_heart_rate, zone_scheme
 from app.progress import (
     TREND_ROLLING_WINDOW,
     Granularity,
@@ -105,6 +105,7 @@ def progress_page(
             "activity_records": [] if is_all else activity_records(stats, selected),
             # Issue #245: one max HR per person, so the same on every tab.
             "hr_max": max_heart_rate(session, user),
+            "hr_zones_in_bpm": zone_scheme(user).basis == "bpm",
         }
     )
     return templates.TemplateResponse(request, "progress.html", context)

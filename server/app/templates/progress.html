@@ -153,7 +153,7 @@
       <tr data-testid="record-max-hr">
         <th scope="row">Max heart rate, past year</th>
         <td>{{ hr_max.observed_bpm }} bpm</td>
-        <td class="muted">Highest held for about 10 s in any activity.{% if hr_max.set_bpm is not none %} Your zones use the {{ hr_max.set_bpm }} bpm you set.{% else %} Your heart rate zones use this.{% endif %} <a href="/settings#heart-rate">Change</a></td>
+        <td class="muted">Highest held for about 10 s in any activity.{% if hr_zones_in_bpm %} Your zones are set in bpm.{% elif hr_max.set_bpm is not none %} Your zones use the {{ hr_max.set_bpm }} bpm you set.{% else %} Your heart rate zones use this.{% endif %} <a href="/settings#heart-rate">Change</a></td>
       </tr>
     </tbody>
   </table>

@@ -604,8 +604,14 @@ class FakeApiClient implements ApiClient {
   /// thrown by both settings calls instead.
   UserSettingsDto mySettings = const UserSettingsDto();
   ApiException? settingsFailure;
-  final List<int?> maxHeartRatePatches = [];
+  final List<Map<String, dynamic>> settingsPatches = [];
   int getMySettingsCallCount = 0;
+
+  /// The max HR of each patch that carried one, in order.
+  List<int?> get maxHeartRatePatches => [
+    for (final p in settingsPatches)
+      if (p.containsKey('max_hr_bpm')) p['max_hr_bpm'] as int?,
+  ];
 
   @override
   Future<UserSettingsDto> getMySettings({required String baseUrl, required String token}) async {
@@ -616,17 +622,21 @@ class FakeApiClient implements ApiClient {
   }
 
   @override
-  Future<UserSettingsDto> patchMyMaxHeartRate({
+  Future<UserSettingsDto> patchMySettings({
     required String baseUrl,
     required String token,
-    required int? maxHrBpm,
+    required UserSettingsPatchDto patch,
   }) async {
     final failure = settingsFailure;
     if (failure != null) throw failure;
-    maxHeartRatePatches.add(maxHrBpm);
+    settingsPatches.add(patch.toJson());
     mySettings = UserSettingsDto(
-      maxHrBpm: maxHrBpm,
+      maxHrBpm: patch.hasMaxHr ? patch.maxHrBpm : mySettings.maxHrBpm,
       observedMaxHrBpm: mySettings.observedMaxHrBpm,
+      restingHrBpm: patch.hasRestingHr ? patch.restingHrBpm : mySettings.restingHrBpm,
+      hrZones: patch.hasZones
+          ? (patch.hrZones?.isDefault ?? true ? null : patch.hrZones)
+          : mySettings.hrZones,
     );
     return mySettings;
   }

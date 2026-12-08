@@ -336,12 +336,12 @@ final MetricSpec _heartRateSpec = MetricSpec(
   description:
       'Beats per minute from your Bluetooth heart rate strap. Shows "--" '
       'while the strap is connected but not reading, e.g. if it has lost '
-      'skin contact. With a max heart rate (set in Settings, or the highest '
-      'recorded in the past year) it also shows your zone, 1 to 5, in its '
-      'colour.',
+      'skin contact. Once you have heart rate zones (set in Settings; zones '
+      'on % of max heart rate use the highest recorded in the past year '
+      'until you set a max) it also shows your zone, 1 to 5, in its colour.',
   valueOf: (metrics, currentSpeedMps, unit) =>
       metrics.heartRate?.bpm?.toString() ?? '--',
-  // Issue #245: the zone under the bpm, once there's a max heart rate.
+  // Issues #245, #248: the zone under the bpm, once there are zones.
   detail: (metrics, unit) => switch (metrics.heartRate?.zone) {
     null => null,
     0 => 'Below zone 1',

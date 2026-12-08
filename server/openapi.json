@@ -588,6 +588,35 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HeartRateZonesSetting": {
+        "description": "A user's own heart rate zones (issue #248, API level 9): the floor of\neach of the five zones, as `basis` says. `percent_max_hr` is % of max HR\n(the default, 50/60/70/80/90); `percent_hr_reserve` is % of heart rate\nreserve (Karvonen: resting + (max - resting) * pct / 100), which falls\nback to % of max HR while no resting HR is set; `bpm` is the floors\nthemselves, needing no max HR. Floors are whole numbers, strictly\nincreasing, 0-100 for a % basis and 30-240 for bpm.",
+        "properties": {
+          "basis": {
+            "enum": [
+              "percent_max_hr",
+              "percent_hr_reserve",
+              "bpm"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "floors": {
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 5,
+            "minItems": 5,
+            "title": "Floors",
+            "type": "array"
+          }
+        },
+        "required": [
+          "basis",
+          "floors"
+        ],
+        "title": "HeartRateZonesSetting",
+        "type": "object"
+      },
       "ImportResult": {
         "properties": {
           "failed": {
@@ -2194,8 +2223,18 @@
         "type": "object"
       },
       "UserSettingsPatch": {
-        "description": "Only the fields present change, so an older app can never clear a\nsetting it doesn't know about. `max_hr_bpm: null` clears it (back to the\nhighest recorded).",
+        "description": "Only the fields present change, so an older app can never clear a\nsetting it doesn't know about. `max_hr_bpm: null` clears it (back to the\nhighest recorded), `resting_hr_bpm: null` clears it, and `hr_zones: null`\nresets the zones to the default.",
         "properties": {
+          "hr_zones": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeartRateZonesSetting"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "max_hr_bpm": {
             "anyOf": [
               {
@@ -2209,6 +2248,19 @@
             ],
             "title": "Max Hr Bpm"
           },
+          "resting_hr_bpm": {
+            "anyOf": [
+              {
+                "maximum": 99.0,
+                "minimum": 30.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resting Hr Bpm"
+          },
           "split_targets_on_gap_default": {
             "default": false,
             "title": "Split Targets On Gap Default",
@@ -2219,8 +2271,18 @@
         "type": "object"
       },
       "UserSettingsResponse": {
-        "description": "The caller's settings (issue #245, API level 6). Zones are 50/60/70/\n80/90 % of the effective max HR: `max_hr_bpm` when set, otherwise\n`observed_max_hr_bpm`.",
+        "description": "The caller's settings (issue #245, API level 6). Zones are worked out\nfrom the effective max HR: `max_hr_bpm` when set, otherwise\n`observed_max_hr_bpm`.",
         "properties": {
+          "hr_zones": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeartRateZonesSetting"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "max_hr_bpm": {
             "anyOf": [
               {
@@ -2242,6 +2304,17 @@
               }
             ],
             "title": "Observed Max Hr Bpm"
+          },
+          "resting_hr_bpm": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resting Hr Bpm"
           },
           "split_targets_on_gap_default": {
             "default": false,
@@ -2300,7 +2373,7 @@
   },
   "info": {
     "title": "Simple Activity Tracker Server",
-    "version": "8"
+    "version": "9"
   },
   "openapi": "3.1.0",
   "paths": {

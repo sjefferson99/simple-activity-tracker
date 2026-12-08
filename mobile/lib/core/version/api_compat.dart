@@ -8,7 +8,7 @@ library;
 /// The server API level this app was built against. Always equal to the
 /// server's `API_LEVEL` in the same commit (`server/app/api_compat.py`) —
 /// test/core/version/api_compat_test.dart fails if they drift.
-const kAppApiLevel = 8;
+const kAppApiLevel = 9;
 
 /// The oldest server API level this app still supports. Raise it only when
 /// deliberately dropping support for older servers — every server release so
@@ -61,6 +61,11 @@ abstract final class ApiLevels {
   /// `/me/settings` has `split_targets_on_gap_default`. The GPX carries it
   /// regardless, as `sat:split_targets_on_gap`.
   static const splitTargetsOnGap = 8;
+
+  /// Editable heart rate zones (issue #248): `/me/settings` has
+  /// `resting_hr_bpm` and `hr_zones` (basis and five floors; null = the
+  /// default 50/60/70/80/90 % of max HR).
+  static const heartRateZoneSettings = 9;
 }
 
 enum ServerCompatibility {

@@ -1,28 +1,71 @@
 {% if success %}<p style="color: var(--ok);" role="status">Saved.</p>{% endif %}
 {% if error %}<div class="error-banner" role="alert">{{ error }}</div>{% endif %}
-<form hx-put="/settings/heart-rate" hx-target="#heart-rate-area">
+<form hx-put="/settings/heart-rate" hx-target="#heart-rate-area" id="heart-rate-form"
+      data-observed-max="{{ hr_max.observed_bpm if hr_max.observed_bpm is not none else '' }}"
+      data-default-pcts="{{ default_zone_pcts | join(',') }}" data-basis="{{ hr_form.zone_basis }}">
   <label for="max_hr_bpm">Max heart rate (bpm)</label>
   <input type="number" id="max_hr_bpm" name="max_hr_bpm" min="{{ max_hr_min }}" max="{{ max_hr_max }}" step="1"
-         value="{{ hr_max.set_bpm if hr_max.set_bpm is not none else '' }}"
+         value="{{ hr_form.max_hr_bpm }}"
          placeholder="{{ hr_max.observed_bpm if hr_max.observed_bpm is not none else '' }}"
          style="width: 8rem;">
+  <p class="muted" data-testid="observed-max-hr">
+    {% if hr_max.observed_bpm is not none %}Highest held in the past year: {{ hr_max.observed_bpm }} bpm.{% else %}No heart rate recorded in the past year.{% endif %}
+    Leave blank to use {% if hr_max.observed_bpm is not none %}that{% else %}the highest recorded once there is one{% endif %}.
+  </p>
+
+  <label for="resting_hr_bpm">Resting heart rate (bpm)</label>
+  <input type="number" id="resting_hr_bpm" name="resting_hr_bpm" min="{{ resting_hr_min }}" max="{{ resting_hr_max }}" step="1"
+         value="{{ hr_form.resting_hr_bpm }}" style="width: 8rem;">
+  <p class="muted">Optional. Needed for zones on heart rate reserve: your resting heart rate is best taken on waking, before getting up.</p>
+
+  <fieldset data-testid="hr-zone-basis">
+    <legend>Zones are set as</legend>
+    {% for value, label in zone_bases %}
+    <label style="display: block; font-weight: normal;">
+      <input type="radio" name="zone_basis" value="{{ value }}"{% if hr_form.zone_basis == value %} checked{% endif %}>
+      {{ label | capitalize }}{% if value == "percent_hr_reserve" %} (Karvonen){% endif %}
+    </label>
+    {% endfor %}
+  </fieldset>
+
+  <table data-testid="hr-zone-floors">
+    <thead><tr><th>Zone</th><th>Starts at</th></tr></thead>
+    <tbody>
+      {% for i in range(5) %}
+      <tr>
+        <td><label for="zone_floor_{{ i + 1 }}">Z{{ i + 1 }}</label></td>
+        <td>
+          <input type="number" id="zone_floor_{{ i + 1 }}" name="zone_floor" step="1" required
+                 value="{{ hr_form.zone_floors[i] if hr_form.zone_floors | length > i else '' }}"
+                 style="width: 6rem;">
+          <span class="zone-floor-unit">{% if hr_form.zone_basis == "bpm" %}bpm{% else %}%{% endif %}</span>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted">Each zone starts above the one before. Percentages are 0–100; bpm {{ zone_floor_min_bpm }}–{{ zone_floor_max_bpm }}.</p>
   <button type="submit">Save</button>
+  <button type="button" class="secondary" hx-delete="/settings/heart-rate/zones" hx-target="#heart-rate-area"
+          data-testid="hr-zones-reset">Reset zones to defaults</button>
 </form>
-<p class="muted" data-testid="observed-max-hr">
-  {% if hr_max.observed_bpm is not none %}Highest held in the past year: {{ hr_max.observed_bpm }} bpm.{% else %}No heart rate recorded in the past year.{% endif %}
-  Leave blank to use {% if hr_max.observed_bpm is not none %}that{% else %}the highest recorded once there is one{% endif %}.
-</p>
+
+{% if hr.reserve_fallback %}
+<p class="muted" data-testid="hr-reserve-fallback">Your zones are set on heart rate reserve, but there's no resting heart rate, so they're % of max heart rate until you set one.</p>
+{% endif %}
 {% if hr_zones %}
 <table data-testid="hr-zone-table">
-  <thead><tr><th>Zone</th><th>% of max</th><th>Heart rate</th></tr></thead>
+  <thead><tr><th>Zone</th>{% if hr.basis != "bpm" %}<th>{% if hr.basis == "percent_hr_reserve" %}% of reserve{% else %}% of max{% endif %}</th>{% endif %}<th>Heart rate</th></tr></thead>
   <tbody>
     {% for zone in hr_zones %}
     <tr>
       <td><span class="zone-swatch" style="background: {{ zone.colour }};"></span>Z{{ zone.number }}</td>
-      <td>{{ zone_pcts[loop.index0] }}{% if loop.last %}+{% else %}–{{ zone_pcts[loop.index] }}{% endif %}%</td>
+      {% if hr.basis != "bpm" %}<td>{{ hr.scheme.floors[loop.index0] }}{% if loop.last %}+{% else %}–{{ hr.scheme.floors[loop.index] }}{% endif %}%</td>{% endif %}
       <td>{{ zone_range_text(zone) }}</td>
     </tr>
     {% endfor %}
   </tbody>
 </table>
+{% elif hr.basis != "bpm" %}
+<p class="muted" data-testid="hr-zones-need-max">Set a max heart rate, or record an activity with heart rate, to see your zones in bpm.</p>
 {% endif %}
