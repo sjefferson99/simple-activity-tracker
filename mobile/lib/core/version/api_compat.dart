@@ -8,7 +8,7 @@ library;
 /// The server API level this app was built against. Always equal to the
 /// server's `API_LEVEL` in the same commit (`server/app/api_compat.py`) —
 /// test/core/version/api_compat_test.dart fails if they drift.
-const kAppApiLevel = 7;
+const kAppApiLevel = 8;
 
 /// The oldest server API level this app still supports. Raise it only when
 /// deliberately dropping support for older servers — every server release so
@@ -55,6 +55,12 @@ abstract final class ApiLevels {
   /// splits a `target_mode`, and an activity's `split_plan` returns them.
   /// The GPX carries them regardless, as `sat:split_target_modes`.
   static const splitTargetModes = 7;
+
+  /// Targets judged on grade adjusted pace (issue #254): split plans take
+  /// `targets_on_gap`, an activity's `split_plan` returns it, and
+  /// `/me/settings` has `split_targets_on_gap_default`. The GPX carries it
+  /// regardless, as `sat:split_targets_on_gap`.
+  static const splitTargetsOnGap = 8;
 }
 
 enum ServerCompatibility {

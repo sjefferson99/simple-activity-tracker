@@ -219,6 +219,8 @@ class SplitPlanOut(BaseModel):
     # mode per custom split (empty when every target is "exact").
     rolling_target_mode: TargetMode = "exact"
     custom_target_modes: list[TargetMode] = Field(default_factory=list)
+    # Issue #254 (API level 8): judge the targets on grade adjusted pace.
+    targets_on_gap: bool = False
 
 
 class SplitLayoutSplit(BaseModel):
@@ -268,6 +270,11 @@ class SplitPlanIn(BaseModel):
     custom_target_modes: list[TargetMode] | None = Field(
         default=None, max_length=SPLIT_CONFIG_MAX_CUSTOM_SPLITS
     )
+    # Issue #254 (API level 8): judge the targets on grade adjusted pace
+    # rather than actual pace, on runs and walks with altitude. Omitted
+    # means false: the server never applies the user's default itself, so
+    # an older app saving a plan back can't switch it on unasked.
+    targets_on_gap: bool = False
     # How an editor groups custom_splits into repeat blocks (issue #233).
     # custom_splits stays the expanded list that runs, so older apps and the
     # analyzer never need this; when given it must expand to exactly
@@ -348,6 +355,9 @@ def split_plan_in_to_json(plan: SplitPlanIn) -> dict[str, object]:
         stored["rolling_target_mode"] = plan.rolling_target_mode
     if plan.custom_target_modes is not None:
         stored["custom_target_modes"] = list(plan.custom_target_modes)
+    # Issue #254, only when set, so a plan without it is stored as before.
+    if plan.targets_on_gap:
+        stored["targets_on_gap"] = True
     if plan.layout is not None:
         stored["layout"] = [
             {"repeat": e.repeat, "splits": [[size, target] for size, target in e.splits]}
@@ -772,6 +782,10 @@ class UserSettingsResponse(BaseModel):
     # Highest heart rate held for ~10 s in any activity in the past year
     # (read-only); null when none has heart rate.
     observed_max_hr_bpm: int | None
+    # Issue #254 (API level 8): whether new split plans judge their targets
+    # on grade adjusted pace. Clients apply it when creating a plan; each
+    # plan's own targets_on_gap is what counts.
+    split_targets_on_gap_default: bool = False
 
 
 class UserSettingsPatch(BaseModel):
@@ -782,6 +796,7 @@ class UserSettingsPatch(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     max_hr_bpm: int | None = Field(default=None, ge=MAX_HR_MIN_BPM, le=MAX_HR_MAX_BPM)
+    split_targets_on_gap_default: bool = False
 
 
 class LiveSharingRequest(BaseModel):

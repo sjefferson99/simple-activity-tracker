@@ -320,6 +320,9 @@ class SplitPlanData:
     # which is also what a GPX from before #226 means).
     rolling_target_mode: TargetMode = "exact"
     custom_target_modes: list[TargetMode] = field(default_factory=list)
+    # Issue #254, from sat:split_targets_on_gap: judge the targets on grade
+    # adjusted pace rather than actual pace (where the activity has GAP).
+    targets_on_gap: bool = False
 
     @property
     def is_custom(self) -> bool:
@@ -398,6 +401,7 @@ def parse_split_plan(data: bytes) -> SplitPlanData | None:
     plan_raw: str | None = None
     targets_as_raw: str | None = None
     modes_raw: str | None = None
+    on_gap_raw: str | None = None
     for element in gpx.extensions:
         tag = getattr(element, "tag", None)
         if tag == f"{{{_SPLIT_EXTENSIONS_NS}}}split_target":
@@ -408,6 +412,8 @@ def parse_split_plan(data: bytes) -> SplitPlanData | None:
             targets_as_raw = (element.text or "").strip()
         elif tag == f"{{{_SPLIT_EXTENSIONS_NS}}}split_target_modes":
             modes_raw = (element.text or "").strip()
+        elif tag == f"{{{_SPLIT_EXTENSIONS_NS}}}split_targets_on_gap":
+            on_gap_raw = (element.text or "").strip()
 
     custom_splits: list[tuple[float, float | None]] = []
     rolling_target_mps: float | None = None
@@ -446,4 +452,6 @@ def parse_split_plan(data: bytes) -> SplitPlanData | None:
         targets_as=targets_as,
         rolling_target_mode=rolling_target_mode,
         custom_target_modes=custom_target_modes,
+        # sat:split_targets_on_gap (issue #254): "true", or absent.
+        targets_on_gap=on_gap_raw == "true",
     )

@@ -1455,6 +1455,11 @@
             ],
             "title": "Targets As",
             "type": "string"
+          },
+          "targets_on_gap": {
+            "default": false,
+            "title": "Targets On Gap",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1531,6 +1536,11 @@
             ],
             "title": "Targets As",
             "type": "string"
+          },
+          "targets_on_gap": {
+            "default": false,
+            "title": "Targets On Gap",
+            "type": "boolean"
           }
         },
         "required": [
@@ -2198,6 +2208,11 @@
               }
             ],
             "title": "Max Hr Bpm"
+          },
+          "split_targets_on_gap_default": {
+            "default": false,
+            "title": "Split Targets On Gap Default",
+            "type": "boolean"
           }
         },
         "title": "UserSettingsPatch",
@@ -2227,6 +2242,11 @@
               }
             ],
             "title": "Observed Max Hr Bpm"
+          },
+          "split_targets_on_gap_default": {
+            "default": false,
+            "title": "Split Targets On Gap Default",
+            "type": "boolean"
           }
         },
         "required": [
@@ -2280,7 +2300,7 @@
   },
   "info": {
     "title": "Simple Activity Tracker Server",
-    "version": "7"
+    "version": "8"
   },
   "openapi": "3.1.0",
   "paths": {

@@ -16,7 +16,12 @@ from app.heart_rate_settings import activity_zone_context
 from app.repositories.activity_analyses import SqlAlchemyActivityAnalysisRepository
 from app.repositories.users import SqlAlchemyUserRepository
 from app.sharing import get_history_visible_activity
-from app.web.activities import _activity_view, splits_fragment_response, splits_reset_response
+from app.web.activities import (
+    _activity_view,
+    splits_fragment_response,
+    splits_judged_response,
+    splits_reset_response,
+)
 from app.web.deps import WebUser
 from app.web.templating import templates
 
@@ -80,7 +85,9 @@ def shared_activity_splits(
     activity = get_history_visible_activity(session, user.id, activity_id)
     if activity is None:
         return _not_found(request, user)
-    return splits_fragment_response(request, activity, split_type, split_value)
+    return splits_fragment_response(
+        request, activity, split_type, split_value, f"/shared/activities/{activity.id}"
+    )
 
 
 @router.get("/{activity_id}/splits/reset")
@@ -93,4 +100,24 @@ def shared_activity_splits_reset(
     activity = get_history_visible_activity(session, user.id, activity_id)
     if activity is None:
         return _not_found(request, user)
-    return splits_reset_response(request, session, activity)
+    return splits_reset_response(request, session, activity, f"/shared/activities/{activity.id}")
+
+
+@router.get("/{activity_id}/splits/judged")
+def shared_activity_splits_judged(
+    activity_id: str,
+    request: Request,
+    user: WebUser,
+    session: Annotated[Session, Depends(db_session)],
+    on_gap: Annotated[bool, Query()] = False,
+) -> Response:
+    activity = get_history_visible_activity(session, user.id, activity_id)
+    if activity is None:
+        return _not_found(request, user)
+    return splits_judged_response(
+        request,
+        session,
+        activity,
+        on_gap=on_gap,
+        base_path=f"/shared/activities/{activity.id}",
+    )

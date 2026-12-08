@@ -488,6 +488,8 @@ def _default_form_context(user: object) -> dict[str, object]:
         "plan_kind": "rolling",
         "rolling_target": "",
         "rolling_mode": "exact",
+        # Issue #254: a new plan starts from the user's default.
+        "targets_on_gap": bool(getattr(user, "split_targets_on_gap_default", False)),
         "custom_entries": [_Entry(rows=[_CustomRow(size="", target="")])],
         "error": None,
         "name_conflict": None,
@@ -514,6 +516,7 @@ def _form_context_from_config(config: SplitConfig) -> dict[str, object]:
         "plan_kind": "custom" if is_custom else "rolling",
         "rolling_target": rolling_target,
         "rolling_mode": parse_target_mode(plan.get("rolling_target_mode")),
+        "targets_on_gap": plan.get("targets_on_gap") is True,
         "custom_entries": entries,
         "error": None,
         "name_conflict": None,
@@ -717,6 +720,7 @@ def add_custom_row(
     plan_kind: Annotated[str, Form()] = "custom",
     rolling_target: Annotated[str, Form()] = "",
     rolling_mode: Annotated[str, Form()] = "exact",
+    targets_on_gap: Annotated[bool, Form()] = False,
     split_size: Annotated[list[str] | None, Form()] = None,
     split_target: Annotated[list[str] | None, Form()] = None,
     split_mode: Annotated[list[str] | None, Form()] = None,
@@ -818,6 +822,7 @@ def add_custom_row(
         "plan_kind": plan_kind,
         "rolling_target": rolling_target,
         "rolling_mode": parse_target_mode(rolling_mode),
+        "targets_on_gap": targets_on_gap,
         "custom_entries": entries,
         "error": None,
         "name_conflict": None,
@@ -988,6 +993,7 @@ def create_or_update_split_config(
     plan_kind: Annotated[str, Form()] = "rolling",
     rolling_target: Annotated[str, Form()] = "",
     rolling_mode: Annotated[str, Form()] = "exact",
+    targets_on_gap: Annotated[bool, Form()] = False,
     split_size: Annotated[list[str] | None, Form()] = None,
     split_target: Annotated[list[str] | None, Form()] = None,
     split_mode: Annotated[list[str] | None, Form()] = None,
@@ -1017,6 +1023,7 @@ def create_or_update_split_config(
             "plan_kind": plan_kind,
             "rolling_target": rolling_target,
             "rolling_mode": parse_target_mode(rolling_mode),
+            "targets_on_gap": targets_on_gap,
             "custom_entries": entries,
             "error": error,
             "name_conflict": name_conflict,
@@ -1054,6 +1061,7 @@ def create_or_update_split_config(
             entries=form_entries(),
             rolling_mode=rolling_mode,
         )
+        plan_input["targets_on_gap"] = targets_on_gap
     except SplitConfigFormError as exc:
         return _rerender(str(exc))
 

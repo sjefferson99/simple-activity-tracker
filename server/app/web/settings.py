@@ -47,6 +47,28 @@ def settings_page(
     return templates.TemplateResponse(request, "settings.html", context)
 
 
+@router.put("/settings/split-targets", dependencies=[Depends(require_htmx_header)])
+def set_split_targets_default(
+    request: Request,
+    user: WebUser,
+    session: Annotated[Session, Depends(db_session)],
+    targets_on_gap: Annotated[bool, Form()] = False,
+) -> Response:
+    """Issue #254: whether new split plans start judged on grade adjusted
+    pace. Existing plans keep their own setting."""
+    user.split_targets_on_gap_default = targets_on_gap
+    log_audit_event(
+        "settings.updated",
+        actor_id=user.id,
+        target_id=user.id,
+        client_ip=request.client.host if request.client else "unknown",
+        fields="split_targets_on_gap_default",
+    )
+    return templates.TemplateResponse(
+        request, "partials/split_targets_form.html", {"user": user, "success": True}
+    )
+
+
 def _heart_rate_context(session: Session, user: User) -> dict[str, object]:
     hr_max = max_heart_rate(session, user)
     effective = hr_max.effective_bpm
