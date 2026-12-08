@@ -486,10 +486,15 @@ void main() {
       await pumpEventQueue();
       gps.emit(0);
       await pumpEventQueue();
-      // 5 turns of a 2 m wheel in one second: 10 m/s.
+      // 5 turns of a 2 m wheel in one second: 10 m/s. The wheel counts
+      // from its first turn on, so this reading only starts the count.
       wheel.emitWheel(105, 1024);
       await pumpEventQueue();
       gps.emit(1);
+      await pumpEventQueue();
+      wheel.emitWheel(110, 2048);
+      await pumpEventQueue();
+      gps.emit(2);
       await pumpEventQueue();
 
       final active = c.read(liveRunControllerProvider) as LiveRunActive;
@@ -499,13 +504,15 @@ void main() {
       await controller.stop();
       final record = (await c.read(runStoreProvider).listAll()).single;
       final points = trackPoints(record.gpxPath);
+      // Before the wheel has turned it isn't the ride's wheel yet.
       expect(points.map((p) => p.extensions['sat:wheel_distance']), [
+        null,
         '0.00',
         '10.00',
       ]);
-      // The first fix has only the baseline: no rate yet.
       expect(points.map((p) => p.extensions['sat:wheel_speed']), [
         null,
+        '10.000',
         '10.000',
       ]);
       expect(record.summary.distanceMeters, closeTo(10, 1e-9));
@@ -548,6 +555,10 @@ void main() {
       await pumpEventQueue();
       gps.emit(1);
       await pumpEventQueue();
+      wheel.emitWheelAndCrank(8, 2048, 14, 2048);
+      await pumpEventQueue();
+      gps.emit(2);
+      await pumpEventQueue();
 
       final active = c.read(liveRunControllerProvider) as LiveRunActive;
       expect(active.metrics.cadence!.rpm, 120);
@@ -574,6 +585,10 @@ void main() {
       crank.emitWheelAndCrank(4, 1024, 12, 1024);
       await pumpEventQueue();
       gps.emit(1);
+      await pumpEventQueue();
+      crank.emitWheelAndCrank(8, 2048, 14, 2048);
+      await pumpEventQueue();
+      gps.emit(2);
       await pumpEventQueue();
 
       final active = c.read(liveRunControllerProvider) as LiveRunActive;

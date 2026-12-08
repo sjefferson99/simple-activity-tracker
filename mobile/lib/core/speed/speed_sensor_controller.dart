@@ -76,12 +76,19 @@ class WheelSource {
 /// Where a ride's wheel speed comes from: the speed sensor in use, else a
 /// combo sensor paired as the cadence sensor. Null when neither is
 /// connected and sending wheel data.
+///
+/// A sensor's wheel counts only once the wheel has turned on this
+/// connection: a combo sensor fitted without its wheel magnet (or with a
+/// stuck counter) sends wheel data that never moves, and taken at its word
+/// it would hold the ride's distance at 0 instead of leaving it to GPS.
 WheelSource? wheelSourceOf(SpeedSensorState speed, CadenceSensorState cadence) {
   for (final state in [speed, cadence]) {
     final link = state.inUseLink;
     final reading = link?.connectedReading;
     final at = link?.latestAt;
-    if (reading == null || at == null || !reading.hasWheelData) continue;
+    if (reading == null || at == null || reading.wheel.revolutions <= 0) {
+      continue;
+    }
     return WheelSource(
       sensorId: state.inUseId!,
       reading: reading.wheel,
