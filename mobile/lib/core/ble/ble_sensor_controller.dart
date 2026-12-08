@@ -391,6 +391,9 @@ abstract class BleSensorController<R> extends Notifier<BleSensorState<R>> {
     }
     _inUseId = inUse;
     final conflict = candidates.length >= 2 ? candidates : const <String>[];
+    // "Decide later" lasts only while the same sensors stay connected: once
+    // the question goes away (one dropped), it's asked again next time.
+    if (conflict.isEmpty) _dismissed = const {};
     state = BleSensorState<R>(
       paired: List.unmodifiable(_paired),
       links: Map.unmodifiable(_linkStates),

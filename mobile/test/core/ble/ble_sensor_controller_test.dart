@@ -115,6 +115,24 @@ void main() {
     expect(read().conflict, ['AA', 'BB']);
   });
 
+  test(
+    '"decide later" lasts until one drops: reconnecting asks again',
+    () async {
+      await start();
+      notifier().dismissConflict();
+      service.unreachable.add('BB');
+      service.dropConnection(id: 'BB');
+      await _settle();
+      expect(read().conflict, isEmpty);
+      // Back in range: the 5 ms retry reconnects it.
+      service.unreachable.clear();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await _settle();
+      expect(read().conflict, ['AA', 'BB']);
+      expect(read().needsChoice, isTrue);
+    },
+  );
+
   test('the choice is forgotten once nothing has been connected for a '
       'while, so the other bike\'s sensor is used next time', () async {
     await start(forgetChoiceAfter: const Duration(milliseconds: 40));
