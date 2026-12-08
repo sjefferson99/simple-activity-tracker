@@ -19,12 +19,17 @@ class SplitPlanDto {
   final SplitTargetMode rollingTargetMode;
   final List<SplitTargetMode> customTargetModes;
 
+  /// Whether the targets were judged on grade adjusted pace (issue #271):
+  /// absent from servers before API level 8, which means false.
+  final bool targetsOnGap;
+
   const SplitPlanDto({
     required this.rollingTargetMps,
     required this.customSplits,
     required this.targetsAs,
     this.rollingTargetMode = SplitTargetMode.exact,
     this.customTargetModes = const [],
+    this.targetsOnGap = false,
   });
 
   factory SplitPlanDto.fromJson(Map<String, dynamic> json) => SplitPlanDto(
@@ -45,5 +50,6 @@ class SplitPlanDto {
       ],
       _ => const [],
     },
+    targetsOnGap: json['targets_on_gap'] == true,
   );
 }

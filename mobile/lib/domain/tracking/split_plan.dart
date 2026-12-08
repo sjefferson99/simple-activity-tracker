@@ -192,6 +192,12 @@ class SplitPlan {
   /// Display-only — targets are always stored as speed in m/s.
   final bool targetsAsPace;
 
+  /// Judge the targets on grade adjusted pace rather than actual pace
+  /// (issue #271), on runs and walks with a barometer; without one the run
+  /// is judged on actual pace. Written to the GPX as
+  /// `sat:split_targets_on_gap` so the server judges it the same way.
+  final bool targetsOnGap;
+
   const SplitPlan({
     required this.base,
     this.rollingTargetSpeedMps,
@@ -199,6 +205,7 @@ class SplitPlan {
     this.customSplits = const [],
     this.customLayout = const [],
     this.targetsAsPace = true,
+    this.targetsOnGap = false,
   });
 
   static const SplitPlan defaultPlan = SplitPlan(
@@ -273,6 +280,11 @@ class SplitPlan {
     ].join(';');
   }
 
+  /// The value written to the GPX's `sat:split_targets_on_gap` extension
+  /// (issues #254, #271): the literal `true`, or null (no element) when the
+  /// targets are judged on actual pace, so such a GPX is unchanged.
+  String? get gpxTargetsOnGapValue => targetsOnGap ? 'true' : null;
+
   double get _baseSizeInPlanUnits => switch (base.kind) {
     SplitKind.distanceKm => base.value * 1000.0,
     SplitKind.distanceMi => base.value * metersPerMile,
@@ -316,6 +328,7 @@ class SplitPlan {
     if (customLayout.isNotEmpty)
       'customLayout': [for (final e in customLayout) e.toJson()],
     'targetsAsPace': targetsAsPace,
+    if (targetsOnGap) 'targetsOnGap': true,
   };
 
   /// Parses a previously-persisted plan, or null if the JSON is malformed —
@@ -360,6 +373,7 @@ class SplitPlan {
         customSplits: customSplits,
         customLayout: customLayout,
         targetsAsPace: json['targetsAsPace'] as bool? ?? true,
+        targetsOnGap: json['targetsOnGap'] == true,
       );
     } catch (_) {
       return null;
@@ -429,6 +443,7 @@ class SplitPlan {
     List<PlannedSplit>? customSplits,
     List<PlanEntry>? customEntries,
     bool? targetsAsPace,
+    bool? targetsOnGap,
   }) {
     // [customEntries] (the editor's grouped form) sets both the flat list
     // and the layout; a bare [customSplits] replaces the plan with single
@@ -455,6 +470,7 @@ class SplitPlan {
       customSplits: splits,
       customLayout: layout,
       targetsAsPace: targetsAsPace ?? this.targetsAsPace,
+      targetsOnGap: targetsOnGap ?? this.targetsOnGap,
     );
   }
 
@@ -466,7 +482,8 @@ class SplitPlan {
       other.rollingTargetMode == rollingTargetMode &&
       _listEquals(other.customSplits, customSplits) &&
       _listEquals(other.customLayout, customLayout) &&
-      other.targetsAsPace == targetsAsPace;
+      other.targetsAsPace == targetsAsPace &&
+      other.targetsOnGap == targetsOnGap;
 
   @override
   int get hashCode => Object.hash(
@@ -476,6 +493,7 @@ class SplitPlan {
     Object.hashAll(customSplits),
     Object.hashAll(customLayout),
     targetsAsPace,
+    targetsOnGap,
   );
 }
 

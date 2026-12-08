@@ -34,6 +34,7 @@ def test_contract_gpx_files_exist() -> None:
         "rolling-target.gpx",
         "custom-target-modes.gpx",
         "rolling-target-mode.gpx",
+        "targets-on-gap.gpx",
     }
 
 
@@ -54,6 +55,9 @@ def test_server_reads_what_the_app_means(gpx_path: Path) -> None:
     assert [plan.custom_target_mode(i) for i in range(len(plan.custom_splits))] == expected.get(
         "custom_target_modes", ["exact"] * len(plan.custom_splits)
     )
+
+    # Issue #271: absent from the expected file means judged on actual pace.
+    assert plan.targets_on_gap == expected.get("targets_on_gap", False)
 
     track = parse_gpx(data)
     points = [p for segment in track.segments for p in segment.points]

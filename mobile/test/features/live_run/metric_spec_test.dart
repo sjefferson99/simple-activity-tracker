@@ -713,7 +713,8 @@ void main() {
 
     test('every other tile is always visible', () {
       for (final spec in metricSpecsFor(ActivityMode.running)) {
-        if (spec.id == 'heart_rate') continue;
+        // Heart rate needs a strap; GAP a barometer (issue #271).
+        if (spec.id == 'heart_rate' || spec.id == 'grade_adjusted_pace') continue;
         expect(spec.isVisible(zero), isTrue, reason: spec.id);
       }
     });

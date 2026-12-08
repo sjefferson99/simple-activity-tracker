@@ -71,6 +71,19 @@ double? currentSplitAvgSpeedMps(LiveMetrics metrics) {
   return elapsedSeconds <= 0 ? null : metrics.currentSplitDistanceMeters / elapsedSeconds;
 }
 
+/// Whether [metrics]'s splits are judged on grade adjusted pace (issue
+/// #271): the plan asks, and the run has GAP (a barometer, on a run or
+/// walk). Otherwise they're judged on actual pace, as the server does for
+/// an activity without GAP.
+bool judgesOnGap(LiveMetrics metrics) =>
+    metrics.currentSplit.targetsOnGap && metrics.gap != null;
+
+/// The split in progress's speed so far as its target is judged: its grade
+/// adjusted speed when [judgesOnGap], else [currentSplitAvgSpeedMps].
+double? judgedCurrentSplitSpeedMps(LiveMetrics metrics) => judgesOnGap(metrics)
+    ? metrics.gap!.currentSplitSpeedMps
+    : currentSplitAvgSpeedMps(metrics);
+
 /// How far through the split in progress [metrics] is, 0..1, by distance or
 /// moving time according to the split's kind.
 double currentSplitProgress(LiveMetrics metrics) {
@@ -100,7 +113,7 @@ class LiveSplitVerdictTracker {
       _verdict = null;
     }
     _verdict = liveSplitVerdict(
-      avgSpeedMps: currentSplitAvgSpeedMps(metrics),
+      avgSpeedMps: judgedCurrentSplitSpeedMps(metrics),
       targetSpeedMps: metrics.currentSplit.targetSpeedMps,
       elapsedInSplit: metrics.currentSplitElapsed,
       progress: currentSplitProgress(metrics),
