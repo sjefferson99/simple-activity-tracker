@@ -30,9 +30,15 @@ class SplitAudioCue {
   final CurrentSplitInfo split;
 
   /// This split's average speed so far (over its elapsed time), for the
-  /// verdict TTS's "by how much" figure. Null at the split's very start,
-  /// or for a [SplitAudioCueKind.splitChanged] cue, which doesn't use it.
+  /// verdict TTS's "by how much" figure: its grade adjusted speed when
+  /// [onGap]. Null at the split's very start, or for a
+  /// [SplitAudioCueKind.splitChanged] cue, which doesn't use it.
   final double? avgSpeedMps;
+
+  /// Whether [avgSpeedMps] and [verdict] are on grade adjusted pace (issue
+  /// #271), so the announcement can say so. Always false for a
+  /// [SplitAudioCueKind.splitChanged] cue.
+  final bool onGap;
 
   /// True iff this [SplitAudioCueKind.splitChanged] cue is the exact tick a
   /// custom plan's splits are exhausted and tracking rolls on at the plan's
@@ -47,6 +53,7 @@ class SplitAudioCue {
     required this.split,
     required this.avgSpeedMps,
     required this.rolledOntoRollingSplits,
+    this.onGap = false,
   });
 
   const SplitAudioCue.splitChanged({
@@ -64,12 +71,14 @@ class SplitAudioCue {
     required SplitVerdict verdict,
     required CurrentSplitInfo split,
     required double? avgSpeedMps,
+    bool onGap = false,
   }) : this._(
          kind: SplitAudioCueKind.verdict,
          verdict: verdict,
          split: split,
          avgSpeedMps: avgSpeedMps,
          rolledOntoRollingSplits: false,
+         onGap: onGap,
        );
 
   @override
@@ -159,7 +168,8 @@ SplitAudioCue? detectSplitAudioCue({
   return SplitAudioCue.verdict(
     verdict: currentVerdict,
     split: current.currentSplit,
-    avgSpeedMps: currentSplitAvgSpeedMps(current),
+    avgSpeedMps: judgedCurrentSplitSpeedMps(current),
+    onGap: judgesOnGap(current),
   );
 }
 

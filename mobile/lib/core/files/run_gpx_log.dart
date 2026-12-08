@@ -166,6 +166,10 @@ class RunGpxLog {
           // and older servers simply judge every target exactly.
           '$_extensionsPrefix:split_target_modes':
               ?_splitPlan.gpxTargetModesValue,
+          // Judge the targets on grade adjusted pace (issues #254, #271),
+          // only when set; older servers ignore it and judge actual pace.
+          '$_extensionsPrefix:split_targets_on_gap':
+              ?_splitPlan.gpxTargetsOnGapValue,
         },
         // When the run's clock ran (issue #161): splits are timed on this
         // clock — since Start, stopped only by Pause — and the fixes alone

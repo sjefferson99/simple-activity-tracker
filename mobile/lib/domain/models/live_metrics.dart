@@ -1,3 +1,4 @@
+import '../tracking/grade_adjusted_pace.dart';
 import '../tracking/split_target.dart';
 import 'current_split_info.dart';
 import 'split.dart';
@@ -70,6 +71,10 @@ class LiveMetrics {
   /// controller, not [MetricsEngine], like [currentSplitVerdict].
   final LiveHeartRate? heartRate;
 
+  /// Grade adjusted pace figures (issue #271), stamped in by the controller
+  /// from the barometer. Null with no barometer, and for cycling.
+  final LiveGap? gap;
+
   const LiveMetrics({
     required this.elapsed,
     required this.distanceMeters,
@@ -83,6 +88,7 @@ class LiveMetrics {
     this.elapsedWallClock = Duration.zero,
     this.currentSplitVerdict,
     this.heartRate,
+    this.gap,
   });
 
   LiveMetrics copyWith({Duration? elapsedWallClock}) => LiveMetrics(
@@ -98,6 +104,7 @@ class LiveMetrics {
     elevationGainMeters: elevationGainMeters,
     currentSplitVerdict: currentSplitVerdict,
     heartRate: heartRate,
+    gap: gap,
   );
 
   /// A copy with [currentSplitVerdict] replaced (null included, which
@@ -115,6 +122,7 @@ class LiveMetrics {
     elevationGainMeters: elevationGainMeters,
     currentSplitVerdict: verdict,
     heartRate: heartRate,
+    gap: gap,
   );
 
   /// A copy with [heartRate] replaced (null included).
@@ -131,6 +139,24 @@ class LiveMetrics {
     elevationGainMeters: elevationGainMeters,
     currentSplitVerdict: currentSplitVerdict,
     heartRate: heartRate,
+    gap: gap,
+  );
+
+  /// A copy with [gap] replaced (null included).
+  LiveMetrics withGap(LiveGap? gap) => LiveMetrics(
+    elapsed: elapsed,
+    elapsedWallClock: elapsedWallClock,
+    distanceMeters: distanceMeters,
+    avgSpeedMps: avgSpeedMps,
+    completedSplits: completedSplits,
+    currentSplitElapsed: currentSplitElapsed,
+    currentSplitDistanceMeters: currentSplitDistanceMeters,
+    currentSplit: currentSplit,
+    maxSpeedMps: maxSpeedMps,
+    elevationGainMeters: elevationGainMeters,
+    currentSplitVerdict: currentSplitVerdict,
+    heartRate: heartRate,
+    gap: gap,
   );
 
   static const zero = LiveMetrics(

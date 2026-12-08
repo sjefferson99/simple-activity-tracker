@@ -130,4 +130,31 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('Splits'), findsNothing);
   });
+
+  testWidgets('judged on GAP (issue #271), the delta is from the split GAP', (tester) async {
+    final gapSplit = _split(index: 1, avgSpeedMps: 3.0, targetSpeedMps: 3.33, verdict: 'on_target')
+      ..['gap_speed_mps'] = 3.33;
+    await _pump(tester, {
+      'split_type': 'distance_km',
+      'split_targets_as': 'speed',
+      'split_targets_on_gap': true,
+      'splits': [gapSplit],
+    });
+
+    expect(find.text('Targets judged on grade adjusted pace'), findsOneWidget);
+    expect(find.textContaining('on target'), findsOneWidget);
+  });
+
+  testWidgets('without split_targets_on_gap, GAP is ignored', (tester) async {
+    final gapSplit = _split(index: 1, avgSpeedMps: 3.0, targetSpeedMps: 3.33, verdict: 'too_slow')
+      ..['gap_speed_mps'] = 3.33;
+    await _pump(tester, {
+      'split_type': 'distance_km',
+      'split_targets_as': 'speed',
+      'splits': [gapSplit],
+    });
+
+    expect(find.text('Targets judged on grade adjusted pace'), findsNothing);
+    expect(find.textContaining('on target'), findsNothing);
+  });
 }

@@ -32,3 +32,11 @@ requires that the server didn't silently ignore any field.
   two filters can't drift apart (issue #181). Regenerate after a deliberate
   algorithm change, on both sides at once, with
   `uv run python -m tests.fixtures.generate_elevation_contract` from `server/`.
+- `gap/cost-factor.json`: the grade adjusted pace cost factor at a spread of
+  gradients, and the model's constants (issues #254, #271). The server's
+  analysis (`server/tests/test_gap.py`) and the app's live GAP tile
+  (`mobile/test/domain/tracking/grade_adjusted_pace_test.dart`) both check it.
+  Regenerate after a deliberate model change, on both sides at once, with
+  `uv run python -m tests.fixtures.generate_gap_contract` from `server/`.
+  `gpx/targets-on-gap.gpx` carries `sat:split_targets_on_gap` (`true`, written
+  only when set).

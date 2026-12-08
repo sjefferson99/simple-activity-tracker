@@ -39,4 +39,16 @@ With the 0.9 floor, the stored runs come out with GAP 0.5–4% faster than actua
    - `/me/settings` and the web Settings page hold `split_targets_on_gap_default`. The web editor starts a new plan from it. The API never applies it itself: an older app saving a plan back without the field gets actual pace, not a silent switch.
    - The activity page colours the GAP column instead of pace and works out the target difference from GAP; the split configs list says "judged on GAP".
    - The GPX golden for the new extension comes with step 3, when the app starts writing it.
-3. **Mobile.** A GAP metric tile and the per-plan option, driving the tile colour and audio cues. The live gradient comes from GPS altitude, which is probably too noisy without #184, so turn it on only once replay shows it's stable.
+3. **Mobile** (#271).
+   - `mobile/lib/domain/tracking/grade_adjusted_pace.dart` mirrors `gap.py`'s cost factor and constants. Both test suites check `contract/gap/cost-factor.json` (regenerate from `server/` with `uv run python -m tests.fixtures.generate_gap_contract`).
+   - **Live gradient from the barometer only**: a least-squares slope of barometric height against credited distance over the last 40 m (live can't centre the window), needing at least 20 m of it. Standing still updates the latest height rather than adding points; a resume starts the window again. With no barometer there's no GAP: the tile is hidden and a GAP plan is judged on actual pace.
+   - A **GAP tile** (runs and walks, barometer only): the current pace graded at the current slope, with the slope and the activity's average GAP beneath.
+   - **Per-plan "Judge targets on grade adjusted pace"** switch on the Splits screen. Judged on GAP, the Split and Last split tiles show and colour GAP (marked "GAP"), and the correction cue says "Grade adjusted pace is …". The GPX carries `sat:split_targets_on_gap` (golden `contract/gpx/targets-on-gap.gpx`); saved configs and live sessions send `targets_on_gap` only to a level-8 server. The activity screen's splits take the delta from `gap_speed_mps` when the analysis has `split_targets_on_gap`.
+
+## Live replay (Dec 2026)
+
+`mobile/tool/replay_gap.dart` runs a GPX with `sat:pressure_hpa` through the live path. Over the 10 runs in the barometer captures (5–6 km loops, pocket and hand):
+
+- Live GAP comes out 0.4–4.9% faster than pace overall; the server's GPS-based GAP for the same files 0.5–2.5%. The difference is mostly the server's GPS profile under-reading these routes (34–43 m of climb against the watches' 41–61 m, the #184 finding), not barometer noise: smoothing the barometric height in time (τ up to 10 s) or widening the window to 80 m lowers the live gradient's RMS only from ~3.9% to ~3.1%.
+- Two phone models carried on the same run agree split by split (e.g. +2.5/+2.4%, +7.9/+8.4%, +16.6/+17.2%), and overall within 0.5 points.
+- So the 40 m window is kept to match the server. Expect live and analysed GAP to differ by a point or two on hilly runs until the server's elevation profile is barometric (#184 step 2). Per-fix gradient moves a few percent, so the tile jitters; split verdicts are on split averages and are steady.

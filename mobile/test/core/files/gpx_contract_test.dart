@@ -80,6 +80,16 @@ final _cases = <String, _Case>{
     ),
     pressureHpa: null,
   ),
+  // Issue #271: sat:split_targets_on_gap, a rolling target judged on grade
+  // adjusted pace, on a phone with a barometer (which live GAP needs).
+  'targets-on-gap': (
+    plan: const SplitPlan(
+      base: SplitPreference.defaultPreference,
+      rollingTargetSpeedMps: 3.0,
+      targetsOnGap: true,
+    ),
+    pressureHpa: 1013.25,
+  ),
 };
 
 /// When each case's run clock ran (`sat:clock_spans`, issue #161): Start 8 s
@@ -95,6 +105,7 @@ final _pauses = <String, List<(DateTime, DateTime)>>{
   'barometer': [],
   'custom-target-modes': [],
   'rolling-target-mode': [],
+  'targets-on-gap': [],
 };
 
 /// 12 fixes, 10 s apart, ~30 m apart heading north — a steady 3 m/s jog.
@@ -152,6 +163,8 @@ Map<String, dynamic> _expected(
         plan.targetModeOf(i).wireName,
     ],
   },
+  // Only when set, so older cases' files are as before.
+  if (plan.targetsOnGap) 'targets_on_gap': true,
   'point_count': points.length,
   'first_point': {
     'accuracy_m': points.first.accuracyMeters,

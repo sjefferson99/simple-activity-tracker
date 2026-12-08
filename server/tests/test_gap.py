@@ -236,3 +236,13 @@ def test_a_height_change_while_paused_is_not_a_climb() -> None:
     )
     for split in result["splits"]:
         assert split["gap_speed_mps"] == pytest.approx(split["avg_speed_mps"], rel=1e-6)
+
+
+def test_contract_fixture_matches_the_model() -> None:
+    # contract/gap/cost-factor.json is what the app's live GAP tile checks
+    # itself against (issue #271), so it must be what this model gives.
+    import json
+
+    from tests.fixtures.generate_gap_contract import _OUT, build
+
+    assert json.loads(_OUT.read_text(encoding="utf-8")) == build()

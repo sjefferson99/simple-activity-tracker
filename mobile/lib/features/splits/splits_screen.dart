@@ -373,6 +373,22 @@ class _TargetsAsSection extends StatelessWidget {
           onSelectionChanged: (selection) =>
               notifier.select(plan.copyWith(targetsAsPace: selection.first)),
         ),
+        const SizedBox(height: 8),
+        // Issue #271: recorded in the GPX, so the server judges the
+        // activity the same way after upload.
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Judge targets on grade adjusted pace'),
+          subtitle: const Text(
+            'Compare each split with its target as if it were run on flat '
+            'ground, so a slow climb isn\'t counted as a miss. Live, this '
+            'needs a phone with a barometer; without one, splits are judged '
+            'on actual pace.',
+          ),
+          value: plan.targetsOnGap,
+          onChanged: (value) =>
+              notifier.select(plan.copyWith(targetsOnGap: value)),
+        ),
       ],
     );
   }

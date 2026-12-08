@@ -71,7 +71,14 @@ String? splitVerdictAnnouncement(SplitAudioCue cue, SpeedUnit unit) {
 
   final mode = cue.split.targetMode;
   final delta = speakTargetDelta(avg, target, unit, mode);
-  final noun = unit.isPace ? 'Pace' : 'Speed';
+  // Judged on grade adjusted pace (issue #271): say so, since the figure
+  // isn't the pace the runner's watch shows.
+  final noun = switch ((cue.onGap, unit.isPace)) {
+    (true, true) => 'Grade adjusted pace',
+    (true, false) => 'Grade adjusted speed',
+    (false, true) => 'Pace',
+    (false, false) => 'Speed',
+  };
   final targetSpeech = speakSpeedOrPace(target, unit);
   return '$noun is $delta, target ${unit.isPace ? 'pace' : 'speed'} is '
       '${_speakBound(mode)}$targetSpeech.';
