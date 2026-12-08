@@ -78,6 +78,10 @@ def test_wheel_covers_a_gps_jump() -> None:
     points[10] = _point(10, 60.0, lat=51.52)
     result = _analyze(points)
     assert result["distance_meters"] == pytest.approx(19 * 6.0)
+    assert result["moving_seconds"] == pytest.approx(19.0)
+    # The bad fix stays out of the chart: no speed spike from its position.
+    speeds = [s["speed_mps"] for s in result["series"] if s["speed_mps"] is not None]
+    assert max(speeds) < 10.0
 
 
 def test_gps_before_and_after_the_wheel() -> None:

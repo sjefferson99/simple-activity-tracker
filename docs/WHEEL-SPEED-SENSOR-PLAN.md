@@ -68,8 +68,9 @@ connection's first reading, and the first GPS part of a segment that straddles a
 The analyzer (`server/app/analysis/v1.py`, `_wheel_credits`) follows the phone from the GPX alone:
 
 - Where two consecutive fixes both carry `sat:wheel_distance`, the step credits the difference
-  instead of the GPS distance, and counts as moving time if the wheel turned. A GPS jump on such a
-  step is ignored, since its distance doesn't come from the positions.
+  instead of the GPS distance, and counts as moving time if the wheel turned. A step dropped for a
+  GPS jump is still left out, so its bad position stays off the chart and split markers, but its
+  wheel distance is added to the next kept step the wheel covers.
 - The phone keeps writing an unchanged wheel distance while the sensor is connected but silent, and
   hands distance to GPS once the wheel has been quiet for more than 5 s. So a flat stretch of up to
   5 s credits nothing (the wheel covers it), and a longer one goes to GPS, the whole stretch.

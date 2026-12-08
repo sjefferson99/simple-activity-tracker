@@ -472,17 +472,24 @@ def _build_steps(
     detector = _StationaryDetector()
     for points in segments:
         wheel_credits = _wheel_credits(points, max_implied_speed_mps)
+        # Wheel distance and moving time from steps dropped for a GPS jump
+        # (issue #281), carried to the next kept step the wheel covers.
+        held_wheel_m = 0.0
+        held_wheel_s = 0.0
         for (prev, curr), wheel_m in zip(itertools.pairwise(points), wheel_credits, strict=True):
             position_distance = haversine_distance_meters(prev, curr)
             speed = speed_mps_between(prev, curr)
             dt = (curr.time - prev.time).total_seconds()
-            # A GPS jump doesn't matter where the wheel covers the step: its
-            # distance doesn't come from the positions.
-            if wheel_m is None and speed is not None and speed > max_implied_speed_mps:
+            if speed is not None and speed > max_implied_speed_mps:
                 # v1 behaviour: drop the step entirely rather than try to
                 # re-anchor (unlike the phone's live filter, which needs to
                 # keep tracking through a jump) — a finished GPX is analysed
-                # once, so simply excluding the bad step is enough.
+                # once, so simply excluding the bad step is enough. Its bad
+                # position stays out of the chart and split markers even when
+                # the wheel covers it; the wheel's distance is kept for later.
+                if wheel_m is not None and wheel_m > 0:
+                    held_wheel_m += wheel_m
+                    held_wheel_s += max(dt, 0.0)
                 continue
 
             is_moving = detector.accepts(
@@ -504,9 +511,14 @@ def _build_steps(
                 # which also counts the step as moving time if it turned. The
                 # gate above still sees every step, so it is in the right
                 # state when GPS takes over.
-                is_moving = wheel_m > 0
-                credited_distance = wheel_m
-                credited_dt = max(dt, 0.0) if is_moving else 0.0
+                credited_distance = wheel_m + held_wheel_m
+                credited_dt = (max(dt, 0.0) if wheel_m > 0 else 0.0) + held_wheel_s
+                is_moving = credited_distance > 0
+            # Held wheel distance goes to the next kept step only if the
+            # wheel covers it; if GPS took over, it's lost, as any dropped
+            # step's distance is.
+            held_wheel_m = 0.0
+            held_wheel_s = 0.0
 
             cum_distance += credited_distance
             cum_time += credited_dt
