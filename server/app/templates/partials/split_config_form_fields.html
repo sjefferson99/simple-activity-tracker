@@ -209,6 +209,13 @@
   </fieldset>
   {% endif %}
 
+  {# Issue #254. #}
+  <label class="radio-label" title="Grade adjusted pace: the pace on flat ground that would take the same effort, so a slow climb isn't a missed target. Runs and walks with altitude only; anything else is judged on actual pace.">
+    <input type="checkbox" name="targets_on_gap" value="true" data-testid="targets-on-gap"
+           {% if targets_on_gap %}checked{% endif %}>
+    Judge targets on grade adjusted pace
+  </label>
+
   {% include "partials/split_config_preview.html" %}
 
   <div class="toolbar">

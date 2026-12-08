@@ -93,6 +93,8 @@ class SplitConfigDto {
         customSplits,
       ),
       targetsAsPace: (json['targets_as'] as String?) != 'speed',
+      // Issue #271 (API level 8+): absent from older servers, i.e. false.
+      targetsOnGap: json['targets_on_gap'] == true,
     );
   }
 
@@ -209,12 +211,19 @@ class SplitConfigSaveRequestDto {
   bool get sendsTargetModes =>
       plan.hasBoundTargets && serverApiLevel >= ApiLevels.splitTargetModes;
 
+  /// Whether this save keeps [plan]'s "judge targets on GAP" (issue #271)
+  /// on the server. An older server judges actual pace; a level-0 one
+  /// rejects unknown fields.
+  bool get sendsTargetsOnGap =>
+      plan.targetsOnGap && serverApiLevel >= ApiLevels.splitTargetsOnGap;
+
   Map<String, dynamic> toJson() => {
     'name': name,
     'plan': splitPlanWireJson(
       plan,
       includeLayout: sendsLayout,
       includeTargetModes: sendsTargetModes,
+      includeTargetsOnGap: sendsTargetsOnGap,
     ),
     if (overwrite) 'overwrite': true,
     if (sendsFolder) 'folder': folder!.trim(),
@@ -230,11 +239,14 @@ class SplitConfigSaveRequestDto {
 /// saved config sends the repeat-block `layout` ([includeLayout]), and only
 /// to a server new enough for it. Target modes (issue #226) are only sent
 /// with [includeTargetModes] (a server at [ApiLevels.splitTargetModes]+),
-/// and only when some target isn't exact.
+/// and only when some target isn't exact. `targets_on_gap` (issue #271) is
+/// only sent with [includeTargetsOnGap] (a server at
+/// [ApiLevels.splitTargetsOnGap]+), and only when set.
 Map<String, dynamic> splitPlanWireJson(
   SplitPlan plan, {
   bool includeLayout = false,
   bool includeTargetModes = false,
+  bool includeTargetsOnGap = false,
 }) => {
   'split_type': plan.base.gpxSplitType,
   'split_value': plan.base.value,
@@ -253,6 +265,7 @@ Map<String, dynamic> splitPlanWireJson(
     else
       'rolling_target_mode': plan.rollingTargetMode.wireName,
   },
+  if (includeTargetsOnGap && plan.targetsOnGap) 'targets_on_gap': true,
   if (includeLayout && plan.hasRepeatBlocks)
     'layout': [
       for (final entry in plan.customLayout)

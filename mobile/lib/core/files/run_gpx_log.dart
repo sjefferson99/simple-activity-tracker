@@ -90,6 +90,25 @@ class RunGpxLog {
           if (point.speedMps != null)
             '$_extensionsPrefix:speed': '${point.speedMps}',
           '$_extensionsPrefix:has_speed': '${point.hasSpeed}',
+          // Mean reading over the second before the fix, for elevation work
+          // (issue #184): absent, not a placeholder, with no barometer.
+          if (point.pressureHpa != null)
+            '$_extensionsPrefix:pressure_hpa': '${point.pressureHpa}',
+          // Elevation-tuning diagnostics (docs/BAROMETER-PLAN.md), each
+          // absent when unavailable.
+          if (point.pressureSdHpa != null)
+            '$_extensionsPrefix:pressure_sd': point.pressureSdHpa!
+                .toStringAsFixed(4),
+          if (point.verticalAccuracyMeters != null)
+            '$_extensionsPrefix:vertical_accuracy':
+                '${point.verticalAccuracyMeters}',
+          if (point.motionRmsMps2 != null)
+            '$_extensionsPrefix:motion_rms': point.motionRmsMps2!
+                .toStringAsFixed(3),
+          if (point.cadenceHz != null)
+            '$_extensionsPrefix:cadence_hz': point.cadenceHz!.toStringAsFixed(
+              2,
+            ),
         },
         // Heart rate (issue #243) in the standard Garmin TrackPointExtension
         // that Strava, Garmin Connect and most tools read, rather than a new
@@ -152,6 +171,10 @@ class RunGpxLog {
           // and older servers simply judge every target exactly.
           '$_extensionsPrefix:split_target_modes':
               ?_splitPlan.gpxTargetModesValue,
+          // Judge the targets on grade adjusted pace (issues #254, #271),
+          // only when set; older servers ignore it and judge actual pace.
+          '$_extensionsPrefix:split_targets_on_gap':
+              ?_splitPlan.gpxTargetsOnGapValue,
         },
         // When the run's clock ran (issue #161): splits are timed on this
         // clock — since Start, stopped only by Pause — and the fixes alone

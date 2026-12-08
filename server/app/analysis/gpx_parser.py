@@ -1,3 +1,4 @@
+import math
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Literal
@@ -25,6 +26,7 @@ _ACCURACY_TAG = f"{{{_EXTENSIONS_NS}}}accuracy"
 _HAS_ACCURACY_TAG = f"{{{_EXTENSIONS_NS}}}has_accuracy"
 _SPEED_TAG = f"{{{_EXTENSIONS_NS}}}speed"
 _HAS_SPEED_TAG = f"{{{_EXTENSIONS_NS}}}has_speed"
+_PRESSURE_TAG = f"{{{_EXTENSIONS_NS}}}pressure_hpa"
 _CLOCK_SPANS_TAG = f"{{{_EXTENSIONS_NS}}}clock_spans"
 
 
@@ -71,6 +73,19 @@ def _point_speed_mps(gpx_point: gpxpy.gpx.GPXTrackPoint) -> float | None:
         return float(speed_text)
     except ValueError:
         return None
+
+
+def _point_pressure_hpa(gpx_point: gpxpy.gpx.GPXTrackPoint) -> float | None:
+    """The point's sat:pressure_hpa extension value (issue #184), or None if
+    absent, unparseable or not a usable pressure."""
+    for element in gpx_point.extensions:
+        if getattr(element, "tag", None) == _PRESSURE_TAG:
+            try:
+                pressure = float(element.text or "")
+            except ValueError:
+                return None
+            return pressure if math.isfinite(pressure) and pressure > 0 else None
+    return None
 
 
 def _local_name(tag: object) -> str:
@@ -144,6 +159,7 @@ def parse_gpx(data: bytes) -> Track:
                     time=_as_utc(p.time),
                     accuracy_m=_point_accuracy_m(p),
                     speed_mps=_point_speed_mps(p),
+                    pressure_hpa=_point_pressure_hpa(p),
                     hr_bpm=_point_hr_bpm(p),
                     cadence=_point_cadence(p),
                 )
@@ -318,6 +334,9 @@ class SplitPlanData:
     # which is also what a GPX from before #226 means).
     rolling_target_mode: TargetMode = "exact"
     custom_target_modes: list[TargetMode] = field(default_factory=list)
+    # Issue #254, from sat:split_targets_on_gap: judge the targets on grade
+    # adjusted pace rather than actual pace (where the activity has GAP).
+    targets_on_gap: bool = False
 
     @property
     def is_custom(self) -> bool:
@@ -396,6 +415,7 @@ def parse_split_plan(data: bytes) -> SplitPlanData | None:
     plan_raw: str | None = None
     targets_as_raw: str | None = None
     modes_raw: str | None = None
+    on_gap_raw: str | None = None
     for element in gpx.extensions:
         tag = getattr(element, "tag", None)
         if tag == f"{{{_SPLIT_EXTENSIONS_NS}}}split_target":
@@ -406,6 +426,8 @@ def parse_split_plan(data: bytes) -> SplitPlanData | None:
             targets_as_raw = (element.text or "").strip()
         elif tag == f"{{{_SPLIT_EXTENSIONS_NS}}}split_target_modes":
             modes_raw = (element.text or "").strip()
+        elif tag == f"{{{_SPLIT_EXTENSIONS_NS}}}split_targets_on_gap":
+            on_gap_raw = (element.text or "").strip()
 
     custom_splits: list[tuple[float, float | None]] = []
     rolling_target_mps: float | None = None
@@ -444,4 +466,6 @@ def parse_split_plan(data: bytes) -> SplitPlanData | None:
         targets_as=targets_as,
         rolling_target_mode=rolling_target_mode,
         custom_target_modes=custom_target_modes,
+        # sat:split_targets_on_gap (issue #254): "true", or absent.
+        targets_on_gap=on_gap_raw == "true",
     )

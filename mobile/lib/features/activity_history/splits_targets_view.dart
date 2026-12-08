@@ -45,6 +45,9 @@ class SplitsTargetsView extends StatelessWidget {
       targetsAs: targetsAs,
     );
     final hasTargets = splits.any((s) => readDouble(s, 'target_speed_mps') != null);
+    // Issue #271: the server judged the targets on grade adjusted pace
+    // (API level 8+; absent, or anything but true, means actual pace).
+    final onGap = analysisResult['split_targets_on_gap'] == true;
     // Rounded like the screen's Time, but by running total so the list adds
     // up to it (issue #161).
     final shownDurations = splitDisplayDurations([
@@ -60,6 +63,11 @@ class SplitsTargetsView extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text('Splits', style: Theme.of(context).textTheme.titleSmall),
+        if (hasTargets && onGap)
+          Text(
+            'Targets judged on grade adjusted pace',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
         const SizedBox(height: 8),
         for (final (i, split) in splits.indexed)
           _SplitTargetRow(
@@ -67,6 +75,7 @@ class SplitsTargetsView extends StatelessWidget {
             shownDuration: shownDurations[i],
             speedUnit: speedUnit,
             showTarget: hasTargets,
+            onGap: onGap,
           ),
       ],
     );
@@ -92,12 +101,14 @@ class _SplitTargetRow extends StatelessWidget {
   final Duration shownDuration;
   final SpeedUnit speedUnit;
   final bool showTarget;
+  final bool onGap;
 
   const _SplitTargetRow({
     required this.split,
     required this.shownDuration,
     required this.speedUnit,
     required this.showTarget,
+    this.onGap = false,
   });
 
   @override
@@ -108,6 +119,11 @@ class _SplitTargetRow extends StatelessWidget {
     final index = readInt(split, 'index')!;
     final distanceM = readDouble(split, 'distance_m')!;
     final avgSpeedMps = readDouble(split, 'avg_speed_mps');
+    // Judged on GAP, the verdict and delta are about the split's grade
+    // adjusted speed; a split without one was judged on actual pace.
+    final judgedSpeedMps = onGap
+        ? readDouble(split, 'gap_speed_mps') ?? avgSpeedMps
+        : avgSpeedMps;
     final targetSpeedMps = readDouble(split, 'target_speed_mps');
     // Issue #226: missing from servers before API level 7 (every target
     // judged exactly then), so read tolerantly; unknown values are exact.
@@ -148,9 +164,9 @@ class _SplitTargetRow extends StatelessWidget {
               ),
               if (showTarget)
                 Text(
-                  targetSpeedMps == null || avgSpeedMps == null
+                  targetSpeedMps == null || judgedSpeedMps == null
                       ? '—'
-                      : formatTargetDelta(avgSpeedMps, targetSpeedMps, speedUnit, targetMode),
+                      : formatTargetDelta(judgedSpeedMps, targetSpeedMps, speedUnit, targetMode),
                   style: TextStyle(fontSize: 12, color: valueColor),
                 ),
             ],

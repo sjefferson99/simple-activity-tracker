@@ -24,6 +24,20 @@ class TrackPoint {
   /// measured-but-null speed.
   final bool hasSpeed;
 
+  /// Mean barometer reading over the second before this fix, in
+  /// hectopascals (issue #184).
+  /// Null on a phone with no barometer, or if the sensor stopped reporting.
+  final double? pressureHpa;
+
+  /// Elevation-tuning diagnostics (docs/BAROMETER-PLAN.md), each null when
+  /// unavailable: the spread of the readings averaged into [pressureHpa],
+  /// GPS altitude accuracy, and the accelerometer's shake (m/s², gravity
+  /// removed) and dominant rhythm over the moments before this fix.
+  final double? pressureSdHpa;
+  final double? verticalAccuracyMeters;
+  final double? motionRmsMps2;
+  final double? cadenceHz;
+
   /// Heart rate from a connected strap when this fix arrived (issue #243),
   /// null with no strap or no recent reading. Written to the GPX as the
   /// standard Garmin `gpxtpx:hr`.
@@ -44,6 +58,11 @@ class TrackPoint {
     this.elevationMeters,
     this.speedMps,
     this.hasSpeed = false,
+    this.pressureHpa,
+    this.pressureSdHpa,
+    this.verticalAccuracyMeters,
+    this.motionRmsMps2,
+    this.cadenceHz,
     this.heartRateBpm,
     this.cadence,
   });
@@ -57,12 +76,21 @@ class TrackPoint {
         hasAccuracy: hasAccuracy,
         speedMps: speedMps,
         hasSpeed: hasSpeed,
+        pressureHpa: pressureHpa,
+        pressureSdHpa: pressureSdHpa,
+        verticalAccuracyMeters: verticalAccuracyMeters,
+        motionRmsMps2: motionRmsMps2,
+        cadenceHz: cadenceHz,
         heartRateBpm: bpm,
         cadence: cadence,
       );
 
   factory TrackPoint.fromSample(
     LocationSample sample, {
+    double? pressureHpa,
+    double? pressureSdHpa,
+    double? motionRmsMps2,
+    double? cadenceHz,
     int? heartRateBpm,
     int? cadence,
   }) =>
@@ -75,6 +103,11 @@ class TrackPoint {
         hasAccuracy: sample.hasAccuracy,
         speedMps: sample.speedMps,
         hasSpeed: sample.hasSpeed,
+        pressureHpa: pressureHpa,
+        pressureSdHpa: pressureSdHpa,
+        verticalAccuracyMeters: sample.verticalAccuracyMeters,
+        motionRmsMps2: motionRmsMps2,
+        cadenceHz: cadenceHz,
         heartRateBpm: heartRateBpm,
         cadence: cadence,
       );

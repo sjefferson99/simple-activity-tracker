@@ -33,6 +33,11 @@ class CurrentSplitInfo {
   /// How [targetSpeedMps] is judged (issue #226); exact without a target.
   final SplitTargetMode targetMode;
 
+  /// Whether the plan judges targets on grade adjusted pace (issue #271).
+  /// Plan-wide; it only takes effect on a run with GAP (a barometer), see
+  /// [judgesOnGap] in live_split_verdict.dart.
+  final bool targetsOnGap;
+
   const CurrentSplitInfo({
     required this.index,
     required this.plannedCount,
@@ -40,6 +45,7 @@ class CurrentSplitInfo {
     required this.size,
     required this.targetSpeedMps,
     this.targetMode = SplitTargetMode.exact,
+    this.targetsOnGap = false,
   });
 
   @override
@@ -50,7 +56,8 @@ class CurrentSplitInfo {
       other.sizeKind == sizeKind &&
       other.size == size &&
       other.targetSpeedMps == targetSpeedMps &&
-      other.targetMode == targetMode;
+      other.targetMode == targetMode &&
+      other.targetsOnGap == targetsOnGap;
 
   @override
   int get hashCode => Object.hash(
@@ -60,5 +67,6 @@ class CurrentSplitInfo {
     size,
     targetSpeedMps,
     targetMode,
+    targetsOnGap,
   );
 }

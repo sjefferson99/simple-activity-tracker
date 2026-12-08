@@ -1,0 +1,9 @@
+{% if success %}<p style="color: var(--ok);" role="status">Saved.</p>{% endif %}
+<form hx-put="/settings/split-targets" hx-target="#split-targets-area" hx-trigger="change">
+  <label class="radio-label">
+    <input type="checkbox" name="targets_on_gap" value="true" data-testid="targets-on-gap-default"
+           {% if user.split_targets_on_gap_default %}checked{% endif %}>
+    Judge new split plans' targets on grade adjusted pace
+  </label>
+</form>
+<p class="muted">Each plan can still be changed on its own.</p>

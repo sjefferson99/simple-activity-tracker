@@ -51,6 +51,7 @@ class LiveSessionRequestDto {
       'split_plan': splitPlanWireJson(
         splitPlan!,
         includeTargetModes: serverApiLevel >= ApiLevels.splitTargetModes,
+        includeTargetsOnGap: serverApiLevel >= ApiLevels.splitTargetsOnGap,
       ),
   };
 }

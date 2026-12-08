@@ -110,6 +110,7 @@ def _split_plan_out(activity: Activity) -> SplitPlanOut | None:
         custom_target_modes=[
             parse_target_mode(m) for m in activity.split_plan.get("custom_target_modes") or []
         ],
+        targets_on_gap=activity.split_plan.get("targets_on_gap") is True,
     )
 
 
@@ -148,6 +149,8 @@ def _split_plan_to_json(plan: SplitPlanData) -> dict[str, object]:
         stored["rolling_target_mode"] = plan.rolling_target_mode
     if any(m != "exact" for m in plan.custom_target_modes):
         stored["custom_target_modes"] = list(plan.custom_target_modes)
+    if plan.targets_on_gap:  # issue #254, likewise only when set
+        stored["targets_on_gap"] = True
     return stored
 
 

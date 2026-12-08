@@ -19,7 +19,9 @@ import '../../core/location/geolocator_location_service.dart';
 import '../../core/location/location_permission_state.dart';
 import '../../core/location/location_sample.dart';
 import '../../core/location/location_service.dart';
+import '../../core/sensors/barometer_service.dart';
 import '../../core/sensors/motion_service.dart';
+import '../../core/sensors/sensors_plus_barometer_service.dart';
 import '../../core/sensors/sensors_plus_motion_service.dart';
 import '../../core/sync/file_run_store.dart';
 import '../../core/sync/live_upload_service.dart';
@@ -34,11 +36,13 @@ import '../../domain/models/run_summary.dart';
 import '../../domain/models/sync_status.dart';
 import '../../domain/models/track_point.dart';
 import '../../domain/tracking/activity_mode.dart';
+import '../../domain/tracking/grade_adjusted_pace.dart';
 import '../../domain/tracking/metrics_engine.dart';
 import '../../domain/tracking/calibrated_display_speed.dart';
+import '../../domain/tracking/motion_window.dart';
+import '../../domain/tracking/pressure_window.dart';
 import '../../domain/tracking/gpx_cadence.dart';
 import '../../domain/tracking/heart_rate_zones.dart';
-import '../../domain/tracking/motion_window.dart';
 import '../../domain/tracking/run_clock.dart';
 import '../../domain/tracking/run_phase.dart';
 import '../../domain/tracking/live_split_verdict.dart';
@@ -65,6 +69,10 @@ final locationServiceProvider = Provider<LocationService>((ref) {
   return GeolocatorLocationService();
 });
 
+final barometerServiceProvider = Provider<BarometerService>((ref) {
+  return SensorsPlusBarometerService();
+});
+
 final motionServiceProvider = Provider<MotionService>((ref) {
   return SensorsPlusMotionService();
 });
@@ -87,6 +95,12 @@ class LiveRunController extends Notifier<LiveRunState> {
   /// Replaced at each start() to pick up the run's activity mode.
   CalibratedDisplaySpeed _displaySpeed =
       CalibratedDisplaySpeed.forMode(ActivityMode.running);
+  StreamSubscription<double>? _barometerSubscription;
+  final PressureWindow _pressureWindow = PressureWindow();
+
+  // Grade adjusted pace from the barometer (issue #271), runs and walks
+  // only. Null for cycling, or before a run.
+  LiveGapTracker? _gapTracker;
   StreamSubscription<double>? _motionSubscription;
   final MotionWindow _motionWindow = MotionWindow();
   MetricsEngine? _metricsEngine;
@@ -209,6 +223,9 @@ class LiveRunController extends Notifier<LiveRunState> {
       splitPlan: _splitPlan!,
       clock: _runClock,
     );
+    _gapTracker = _activityMode == ActivityMode.cycling
+        ? null
+        : LiveGapTracker();
     // After _metricsEngine so the cue can read its freshly-constructed
     // initial split-1 state — see _playActivityStartedCue's own doc.
     _playActivityStartedCue();
@@ -253,17 +270,24 @@ class LiveRunController extends Notifier<LiveRunState> {
     _tickTimer = Timer.periodic(tickInterval, (_) => _onTick());
   }
 
-  /// Best-effort, like the cadence it feeds: a phone without an
-  /// accelerometer (its stream errors at once) records exactly as before.
-  /// Not listened to at all on a ride, which has no phone cadence.
+  /// Best-effort, like the GPX diagnostics they feed: a phone without one of
+  /// these sensors (its stream errors at once) records exactly as before.
   void _listenToSensors() {
+    _pressureWindow.reset();
     _motionWindow.reset();
-    if (!phoneMeasuresCadence(_activityMode!)) return;
     _motionSubscription = ref
         .read(motionServiceProvider)
         .accelerationMagnitude
         .listen(
           (magnitude) => _motionWindow.add(magnitude, DateTime.now()),
+          onError: (Object _) {},
+          cancelOnError: true,
+        );
+    _barometerSubscription = ref
+        .read(barometerServiceProvider)
+        .pressureHpa
+        .listen(
+          (hpa) => _pressureWindow.add(hpa, DateTime.now()),
           onError: (Object _) {},
           cancelOnError: true,
         );
@@ -302,6 +326,7 @@ class LiveRunController extends Notifier<LiveRunState> {
     _displaySpeed.reset();
     _runClock?.resume(DateTime.now().toUtc());
     _metricsEngine?.resetSegmentAnchor();
+    _gapTracker?.resetAnchor();
     _gpxLog?.startNewSegment();
     ref.read(liveUploadServiceProvider).resume();
     _emitActive(RunPhase.tracking, speedMps: null, accuracyMeters: null);
@@ -356,6 +381,7 @@ class LiveRunController extends Notifier<LiveRunState> {
     _runClock = null;
     _activityMode = null;
     _splitPlan = null;
+    _gapTracker = null;
     _audioSettings = null;
     _previousMetricsForAudio = null;
     _lastVerdictCueElapsed = null;
@@ -418,6 +444,8 @@ class LiveRunController extends Notifier<LiveRunState> {
     _tickTimer = null;
     await _subscription?.cancel();
     _subscription = null;
+    await _barometerSubscription?.cancel();
+    _barometerSubscription = null;
     await _motionSubscription?.cancel();
     _motionSubscription = null;
 
@@ -441,16 +469,34 @@ class LiveRunController extends Notifier<LiveRunState> {
     _acquiringTimeoutTimer = null;
 
     final now = DateTime.now();
+    final pressure = _pressureWindow.at(now);
+    final motion = _motionWindow.at(now);
     final point = TrackPoint.fromSample(
       sample,
+      pressureHpa: pressure?.hpa,
+      pressureSdHpa: pressure?.sdHpa,
+      motionRmsMps2: motion?.rmsMps2,
+      cadenceHz: motion?.cadenceHz,
+      cadence: gpxCadence(
+        motion,
+        _activityMode!,
+        speedMps: sample.hasSpeed ? sample.speedMps : null,
+      ),
       heartRateBpm: ref.read(heartRateControllerProvider).bpmAt(now),
-      cadence: gpxCadence(_motionWindow.at(now), _activityMode!),
     );
 
     // The engine discards low-accuracy fixes so they can't inflate distance,
     // but the GPX deliberately keeps every fix — the file is the raw track,
     // and filtering is a display/metrics concern a viewer can redo itself.
     _metricsEngine?.addPoint(point);
+    final engine = _metricsEngine;
+    final hpa = point.pressureHpa;
+    if (engine != null) {
+      _gapTracker?.add(
+        engine.metrics.distanceMeters,
+        hpa == null ? null : pressureAltitudeMeters(hpa),
+      );
+    }
     _gpxLog?.addPoint(point);
     ref.read(liveUploadServiceProvider).addPoint(point);
 
@@ -486,8 +532,27 @@ class LiveRunController extends Notifier<LiveRunState> {
   LiveMetrics _currentMetrics() {
     final engine = _metricsEngine;
     engine?.advanceTo(DateTime.now().toUtc());
-    final timed = engine?.metrics ?? LiveMetrics.zero;
+    final timed = _withGap(engine?.metrics ?? LiveMetrics.zero);
     return timed.withCurrentSplitVerdict(_splitVerdictTracker.update(timed));
+  }
+
+  /// [metrics] with the grade adjusted figures stamped in (issue #271), so
+  /// the verdict below can be judged on them.
+  LiveMetrics _withGap(LiveMetrics metrics) {
+    final tracker = _gapTracker;
+    if (tracker == null) return metrics;
+    final last = metrics.lastCompletedSplit;
+    return metrics.withGap(
+      tracker.snapshot(
+        distanceMeters: metrics.distanceMeters,
+        splitStartDistanceMeters:
+            metrics.distanceMeters - metrics.currentSplitDistanceMeters,
+        currentSplitElapsed: metrics.currentSplitElapsed,
+        movingElapsed: metrics.elapsed,
+        lastSplitDistanceMeters: last?.distanceMeters,
+        lastSplitDuration: last?.duration,
+      ),
+    );
   }
 
   void _emitActive(
@@ -499,7 +564,10 @@ class LiveRunController extends Notifier<LiveRunState> {
         ? (state as LiveRunActive).accuracyMeters
         : 0.0;
 
-    final metrics = _currentMetrics().withHeartRate(_liveHeartRate());
+    final timed = _currentMetrics().withHeartRate(_liveHeartRate());
+    // The GAP tile's live figure (issue #271): the big readout's current
+    // speed, graded.
+    final metrics = timed.withGap(timed.gap?.withCurrentSpeed(speedMps));
     state = LiveRunActive(
       phase: phase,
       speedMps: speedMps,
@@ -584,6 +652,7 @@ class LiveRunController extends Notifier<LiveRunState> {
     size: plan.sizeOf(0),
     targetSpeedMps: plan.targetOf(0),
     targetMode: plan.targetModeOf(0),
+    targetsOnGap: plan.targetsOnGap,
   );
 
   /// Detects and plays a split audio cue (issue #125) for this tick, if any

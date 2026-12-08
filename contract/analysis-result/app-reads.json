@@ -9,7 +9,8 @@
     "best_efforts": "array",
     "splits": "array",
     "split_type": "string",
-    "split_targets_as": "string|null|optional"
+    "split_targets_as": "string|null|optional",
+    "split_targets_on_gap": "boolean|optional"
   },
   "elevation": {
     "gain_m": "number|null",
@@ -26,6 +27,7 @@
     "avg_speed_mps": "number|null",
     "target_speed_mps": "number|null|optional",
     "verdict": "string|null|optional",
-    "target_mode": "string|null|optional"
+    "target_mode": "string|null|optional",
+    "gap_speed_mps": "number|null|optional"
   }
 }

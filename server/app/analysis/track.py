@@ -20,6 +20,11 @@ class Point:
     # has_speed is what actually distinguishes the two (see mobile's
     # LocationSample.hasSpeed doc for why).
     speed_mps: float | None = None
+    # From the optional sat:pressure_hpa GPX extension (mobile only, issue
+    # #184): the phone's barometer reading around this fix. None when absent
+    # (no barometer, older app, imports). Parsed but not used by the analysis
+    # yet.
+    pressure_hpa: float | None = None
     # Heart rate at this fix (issue #244): a GPX's Garmin TrackPointExtension
     # gpxtpx:hr (what the phone writes since #243, and what Strava and Garmin
     # exports use), a TCX HeartRateBpm or a FIT record's heart_rate. None

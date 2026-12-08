@@ -24,8 +24,9 @@ import 'package:simple_activity_tracker/features/live_run/live_run_state.dart';
 import 'package:wakelock_plus_platform_interface/messages.g.dart';
 
 import '../../fakes/fake_api_client.dart';
-import '../../fakes/fake_connectivity_monitor.dart';
+import '../../fakes/fake_barometer_service.dart';
 import '../../fakes/fake_motion_service.dart';
+import '../../fakes/fake_connectivity_monitor.dart';
 import '../../fakes/fake_run_store.dart';
 
 /// `LiveRunController.start()` writes the run's GPX file under the app
@@ -114,6 +115,15 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   _installFakeWakelockPlatform();
 
+  late FakeBarometerService barometer;
+  late FakeMotionService motion;
+  late Directory tempDir;
+
+  setUp(() {
+    barometer = FakeBarometerService();
+    motion = FakeMotionService();
+  });
+
   ProviderContainer container(
     LocationService locationService, {
     List<Override> extraOverrides = const [],
@@ -121,9 +131,7 @@ void main() {
     FlutterSecureStoragePlatform.instance = TestFlutterSecureStoragePlatform(
       {},
     );
-    final tempDir = Directory.systemTemp.createTempSync(
-      'live_run_controller_test',
-    );
+    tempDir = Directory.systemTemp.createTempSync('live_run_controller_test');
     addTearDown(() => tempDir.deleteSync(recursive: true));
     PathProviderPlatform.instance = _FakePathProviderPlatform(tempDir.path);
     PackageInfoPlatform.instance = _FakePackageInfoPlatform();
@@ -131,7 +139,8 @@ void main() {
     final c = ProviderContainer(
       overrides: [
         locationServiceProvider.overrideWithValue(locationService),
-        motionServiceProvider.overrideWithValue(FakeMotionService()),
+        barometerServiceProvider.overrideWithValue(barometer),
+        motionServiceProvider.overrideWithValue(motion),
         ...extraOverrides,
       ],
     );
@@ -144,6 +153,72 @@ void main() {
   // fast-forward through, so the acquiring timeout itself is shrunk via the
   // @visibleForTesting seam instead of faking the clock.
   const testTimeout = Duration(milliseconds: 50);
+
+  /// Runs one fix through a real run and returns the GPX the app wrote.
+  /// [beforeFix] is whatever the sensors do ahead of that fix.
+  Future<String> recordOneFix(void Function() beforeFix) async {
+    final service = _NeverEmittingLocationService();
+    final c = container(
+      service,
+      extraOverrides: [
+        syncServiceProvider.overrideWithValue(
+          SyncService(
+            apiClient: FakeApiClient(),
+            runStore: FakeRunStore(),
+            authService: AuthService(apiClient: FakeApiClient()),
+            connectivity: FakeConnectivityMonitor(),
+            periodicRetryInterval: null,
+          ),
+        ),
+      ],
+    );
+    final controller = c.read(liveRunControllerProvider.notifier)
+      ..acquiringTimeout = const Duration(seconds: 30);
+    await controller.start();
+
+    beforeFix();
+    await pumpEventQueue();
+    service.emit(
+      LocationSample(
+        latitude: 51.5,
+        longitude: -0.1,
+        accuracyMeters: 5,
+        hasAccuracy: true,
+        timestamp: DateTime.now(),
+      ),
+    );
+    await pumpEventQueue();
+    await controller.stop();
+
+    final gpx = tempDir
+        .listSync(recursive: true)
+        .whereType<File>()
+        .singleWhere((file) => file.path.endsWith('.gpx'));
+    return gpx.readAsString();
+  }
+
+  test('each fix logs the barometer and motion around it in the GPX', () async {
+    final gpx = await recordOneFix(() {
+      barometer
+        ..emit(1013.0)
+        ..emit(1013.5);
+      motion
+        ..emit(9.0)
+        ..emit(11.0);
+    });
+    expect(gpx, contains('<sat:pressure_hpa>1013.25</sat:pressure_hpa>'));
+    expect(gpx, contains('<sat:pressure_sd>0.2500</sat:pressure_sd>'));
+    expect(gpx, contains('<sat:motion_rms>1.000</sat:motion_rms>'));
+    // Two samples are far too short for a cadence.
+    expect(gpx, isNot(contains('cadence_hz')));
+  });
+
+  test('a phone with no barometer records the fix without pressure', () async {
+    final gpx = await recordOneFix(barometer.failNoSensor);
+    expect(gpx, contains('<trkpt'));
+    expect(gpx, isNot(contains('pressure_')));
+    expect(gpx, isNot(contains('motion_rms')));
+  });
 
   test(
     'LiveRunAcquiring surfaces a timed-out message when no fix arrives in time',

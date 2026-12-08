@@ -30,6 +30,8 @@ def _type_ok(value: Any, expected: str) -> bool:
             return True
         if kind == "string" and isinstance(value, str):
             return True
+        if kind == "boolean" and isinstance(value, bool):
+            return True
         if kind == "object" and isinstance(value, dict):
             return True
         if kind == "array" and isinstance(value, list):

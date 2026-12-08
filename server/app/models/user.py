@@ -31,3 +31,8 @@ class User(Base):
     # Max heart rate the user set (issue #245), for heart rate zones. Null
     # means "use the highest recorded": see app.heart_rate_settings.
     max_hr_bpm: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Issue #254: whether new split plans judge their targets on grade
+    # adjusted pace. Only a default for the editors; each plan keeps its own.
+    split_targets_on_gap_default: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False
+    )

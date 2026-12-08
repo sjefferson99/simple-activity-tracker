@@ -29,11 +29,13 @@ def _expected(gpx_path: Path) -> dict:
 
 def test_contract_gpx_files_exist() -> None:
     assert {p.name for p in _CASES} >= {
+        "barometer.gpx",
         "cadence.gpx",
         "custom-plan.gpx",
         "rolling-target.gpx",
         "custom-target-modes.gpx",
         "rolling-target-mode.gpx",
+        "targets-on-gap.gpx",
     }
 
 
@@ -55,11 +57,15 @@ def test_server_reads_what_the_app_means(gpx_path: Path) -> None:
         "custom_target_modes", ["exact"] * len(plan.custom_splits)
     )
 
+    # Issue #271: absent from the expected file means judged on actual pace.
+    assert plan.targets_on_gap == expected.get("targets_on_gap", False)
+
     track = parse_gpx(data)
     points = [p for segment in track.segments for p in segment.points]
     assert len(points) == expected["point_count"]
     assert points[0].accuracy_m == expected["first_point"]["accuracy_m"]
     assert points[0].speed_mps == expected["first_point"]["speed_mps"]
+    assert points[0].pressure_hpa == expected["first_point"].get("pressure_hpa")
     # Standard Garmin gpxtpx:hr and gpxtpx:cad (issues #243, #253): absent
     # from the expected file means the app wrote none.
     assert points[0].hr_bpm == expected["first_point"].get("hr_bpm")

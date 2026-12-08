@@ -2,6 +2,7 @@ import '../../core/units/units.dart';
 import '../../domain/models/current_split_info.dart';
 import '../../domain/models/live_metrics.dart';
 import '../../domain/tracking/activity_mode.dart';
+import '../../domain/tracking/live_split_verdict.dart';
 import '../../domain/tracking/split_target.dart';
 
 /// Describes one metric tile: how to label it and how to derive its display
@@ -127,16 +128,21 @@ final MetricSpec _currentSplitSpec = MetricSpec(
       'as Time: only Pause stops it. Resets '
       'at each split boundary. When the split has a target, the tile turns '
       'green when you are within 1.3% of it (about 4 s/km at 5:00/km) and '
-      'red otherwise, with an arrow showing which way to adjust.',
+      'red otherwise, with an arrow showing which way to adjust. When the '
+      'plan judges targets on grade adjusted pace, this shows the split\'s '
+      'grade adjusted pace instead (marked GAP).',
+  // Judged on grade adjusted pace (issue #271), the figure shown is the
+  // one the colour and delta are about.
   valueOf: (metrics, currentSpeedMps, unit) =>
-      formatSpeedOrPace(_currentSplitAvgSpeedMps(metrics), unit),
+      formatSpeedOrPace(judgedCurrentSplitSpeedMps(metrics), unit),
   detail: (metrics, unit) {
     final split = metrics.currentSplit;
     final sizeText = _formatSplitSize(split, unit);
     final countText = split.plannedCount != null
         ? '${split.index}/${split.plannedCount}'
         : '${split.index}';
-    final header = 'Split $countText · $sizeText';
+    final header =
+        'Split $countText · $sizeText${judgesOnGap(metrics) ? ' · GAP' : ''}';
     final target = split.targetSpeedMps;
     if (target == null) return header;
 
@@ -148,7 +154,7 @@ final MetricSpec _currentSplitSpec = MetricSpec(
     final targetText =
         '${targetBoundSymbol(split.targetMode, unit)}'
         '${formatTargetForEditing(target, unit)}';
-    final avg = _currentSplitAvgSpeedMps(metrics);
+    final avg = judgedCurrentSplitSpeedMps(metrics);
     if (avg == null) return '$header @ $targetText';
     // While hysteresis holds the split on target (issue #154), say so rather
     // than showing a correction arrow under a green number. The reverse
@@ -217,13 +223,16 @@ final MetricSpec _lastSplitSpec = MetricSpec(
     final last = metrics.lastCompletedSplit;
     if (last == null) return formatSpeedOrPace(null, unit);
     // Split.index is already 1-based (see MetricsEngine).
-    return '#${last.index}  ${formatSpeedOrPace(last.avgSpeedMps, unit)}';
+    final gap = judgesOnGap(metrics) ? ' GAP' : '';
+    return '#${last.index}  '
+        '${formatSpeedOrPace(_lastSplitJudgedSpeedMps(metrics), unit)}$gap';
   },
   detail: (metrics, unit) {
     final last = metrics.lastCompletedSplit;
     final target = last?.targetSpeedMps;
-    if (last == null || target == null) return null;
-    return formatTargetDelta(last.avgSpeedMps, target, unit, last.targetMode);
+    final speed = _lastSplitJudgedSpeedMps(metrics);
+    if (last == null || target == null || speed == null) return null;
+    return formatTargetDelta(speed, target, unit, last.targetMode);
   },
   verdict: (metrics) {
     final last = metrics.lastCompletedSplit;
@@ -237,12 +246,54 @@ final MetricSpec _lastSplitSpec = MetricSpec(
     // the grace period, in which case it simply shows no verdict, the same
     // as it would have while in progress.
     return splitVerdict(
-      avgSpeedMps: last.avgSpeedMps,
+      avgSpeedMps: _lastSplitJudgedSpeedMps(metrics),
       targetSpeedMps: last.targetSpeedMps,
       elapsedInSplit: last.duration,
       mode: last.targetMode,
     );
   },
+);
+
+/// The last completed split's speed as its target is judged: grade adjusted
+/// when [judgesOnGap] (issue #271), else its actual average.
+double? _lastSplitJudgedSpeedMps(LiveMetrics metrics) {
+  final last = metrics.lastCompletedSplit;
+  if (last == null) return null;
+  return judgesOnGap(metrics)
+      ? metrics.gap!.lastSplitSpeedMps
+      : last.avgSpeedMps;
+}
+
+/// Grade adjusted pace right now (issue #271): the current pace or speed
+/// times the cost of the gradient over the last 40 m, from the barometer.
+/// Only on a phone with one: GPS altitude is too noisy for a live gradient.
+final MetricSpec _gapSpec = MetricSpec(
+  id: 'grade_adjusted_pace',
+  label: (unit) => unit.isPace ? 'GAP' : 'GAP speed',
+  description:
+      'Grade adjusted pace: the pace on flat ground that would take the '
+      'same effort as your current pace on the current slope, so a climb '
+      'reads faster and a descent a little slower; underneath, the slope '
+      'and the grade adjusted pace for the whole activity. The slope comes from '
+      'the barometer over the last 40 m. Descents earn at most a 10% '
+      'credit. Shown only on phones with a barometer.',
+  valueOf: (metrics, currentSpeedMps, unit) =>
+      formatSpeedOrPace(metrics.gap?.currentSpeedMps, unit),
+  detail: (metrics, unit) {
+    final gap = metrics.gap;
+    final gradient = gap?.gradient;
+    final String grade;
+    if (gradient == null) {
+      grade = 'Grade --';
+    } else {
+      final percent = gradient * 100;
+      final sign = percent >= 0.05 ? '+' : (percent <= -0.05 ? '−' : '');
+      grade = 'Grade $sign${percent.abs().toStringAsFixed(1)}%';
+    }
+    final avg = gap?.avgSpeedMps;
+    return avg == null ? grade : '$grade · avg ${formatSpeedOrPace(avg, unit)}';
+  },
+  visibleWhen: (metrics) => metrics.gap != null,
 );
 
 /// Cycling has no notion of a 1km "split pace" the way running does — swapped
@@ -310,6 +361,7 @@ final List<MetricSpec> _runningMetricSpecs = [
   _remainingSpec,
   _currentSplitSpec,
   _lastSplitSpec,
+  _gapSpec,
   _heartRateSpec,
 ];
 

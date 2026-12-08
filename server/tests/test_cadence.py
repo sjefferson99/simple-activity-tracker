@@ -201,6 +201,13 @@ def test_analysis_reports_avg_and_max_cadence() -> None:
     assert result["cadence"]["max_cad"] == 90.0
 
 
+def test_max_cadence_ignores_a_single_misread_fix() -> None:
+    """A phone fix whose step count was doubled (8 Dec 2026: a GPS speed blip
+    read a walk's steps as strides) doesn't become the activity's max."""
+    result = _analyse(_cad_gpx([80.0] * 20 + [160.0] + [80.0] * 9))
+    assert result["cadence"]["max_cad"] == 80.0
+
+
 def test_avg_cadence_leaves_out_zeros() -> None:
     """Coasting on a ride (cad 0) isn't pedalling at a lower cadence."""
     result = _analyse(_cad_gpx([90.0] * 15 + [0.0] * 15), activity_type="cycling")

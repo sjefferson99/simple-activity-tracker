@@ -27,6 +27,7 @@ import 'package:simple_activity_tracker/features/live_run/live_run_state.dart';
 import 'package:wakelock_plus_platform_interface/messages.g.dart';
 
 import '../../fakes/fake_api_client.dart';
+import '../../fakes/fake_barometer_service.dart';
 import '../../fakes/fake_connectivity_monitor.dart';
 import '../../fakes/fake_heart_rate_service.dart';
 import '../../fakes/fake_motion_service.dart';
@@ -118,6 +119,7 @@ void main() {
     final c = ProviderContainer(
       overrides: [
         locationServiceProvider.overrideWithValue(gps),
+        barometerServiceProvider.overrideWithValue(FakeBarometerService()),
         motionServiceProvider.overrideWithValue(motionService),
         heartRateServiceProvider.overrideWithValue(strap),
         pairedStrapStoreProvider.overrideWithValue(
@@ -303,7 +305,9 @@ void main() {
     expect(xml, isNot(contains('gpxtpx')));
   });
 
-  test('a run listens to the accelerometer; a ride never does', () async {
+  // Integration build: main logs motion diagnostics on rides too (#184), so
+  // a ride listens; gpxCadence still records no cadence on one.
+  test('a run and a ride both listen to the accelerometer', () async {
     final c = container();
     await pumpEventQueue();
     final controller = c.read(liveRunControllerProvider.notifier);
@@ -316,7 +320,7 @@ void main() {
         .read(activityModeControllerProvider.notifier)
         .select(ActivityMode.cycling);
     await controller.start();
-    expect(motion.hasListener, isFalse);
+    expect(motion.hasListener, isTrue);
     await controller.stop();
   });
 
