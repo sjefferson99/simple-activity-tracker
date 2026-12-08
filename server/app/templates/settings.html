@@ -10,7 +10,7 @@
 </div>
 <div class="card" id="heart-rate" style="max-width: 420px;">
   <h2>Heart rate zones</h2>
-  <p class="muted">Five zones, 50–60–70–80–90% of your max heart rate. Shown on your activities and in the app during an activity.</p>
+  <p class="muted">Five zones, shown on your activities and in the app during an activity. By default they start at 50, 60, 70, 80 and 90% of your max heart rate; set your own as % of max, % of heart rate reserve (max minus resting), or in bpm.</p>
   <div id="heart-rate-area">
     {% include "partials/heart_rate_form.html" %}
   </div>
@@ -40,4 +40,48 @@
     {% include "partials/session_list.html" %}
   </div>
 </div>
+{% endblock %}
+{% block scripts %}
+<script nonce="{{ csp_nonce(request) }}">
+  // Issue #248: switching how zones are set converts the five floors to the
+  // new basis (same bpm), using the max and resting heart rate in the form.
+  // Without what a conversion needs, a % basis starts from the defaults and
+  // bpm starts blank. The server validates whatever is saved.
+  (function () {
+    function num(el) {
+      const v = el ? parseFloat(el.value) : NaN;
+      return Number.isFinite(v) ? v : null;
+    }
+    function toBpm(basis, f, max, rest) {
+      if (basis === "bpm") return f;
+      if (max === null) return null;
+      if (basis === "percent_hr_reserve") return rest === null ? null : rest + (max - rest) * f / 100;
+      return max * f / 100;
+    }
+    function fromBpm(basis, b, max, rest) {
+      if (basis === "bpm") return b;
+      if (max === null) return null;
+      if (basis === "percent_hr_reserve") return rest === null || max <= rest ? null : (b - rest) / (max - rest) * 100;
+      return b / max * 100;
+    }
+    document.addEventListener("change", function (e) {
+      if (e.target.name !== "zone_basis") return;
+      const form = e.target.form;
+      const from = form.dataset.basis;
+      const to = e.target.value;
+      form.dataset.basis = to;
+      if (!from || from === to) return;
+      const max = num(form.querySelector("#max_hr_bpm")) ?? (parseFloat(form.dataset.observedMax) || null);
+      const rest = num(form.querySelector("#resting_hr_bpm"));
+      const defaults = form.dataset.defaultPcts.split(",");
+      form.querySelectorAll("input[name=zone_floor]").forEach(function (input, i) {
+        const f = num(input);
+        const b = f === null ? null : toBpm(from, f, max, rest);
+        const v = b === null ? null : fromBpm(to, b, max, rest);
+        input.value = v !== null ? Math.round(v) : (to === "bpm" ? "" : defaults[i]);
+      });
+      form.querySelectorAll(".zone-floor-unit").forEach(function (u) { u.textContent = to === "bpm" ? "bpm" : "%"; });
+    });
+  })();
+</script>
 {% endblock %}

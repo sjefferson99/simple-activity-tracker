@@ -40,3 +40,11 @@ requires that the server didn't silently ignore any field.
   `uv run python -m tests.fixtures.generate_gap_contract` from `server/`.
   `gpx/targets-on-gap.gpx` carries `sat:split_targets_on_gap` (`true`, written
   only when set).
+- `hr-zones/zones.json`: heart rate zones for a spread of zone schemes (% of
+  max HR, % of heart rate reserve, bpm) and max/resting heart rates: each
+  zone's starting bpm, its whole-bpm range, the zone of sample readings, and
+  which schemes validate (issue #248). The server
+  (`server/tests/test_hr_zone_settings.py`) and the app
+  (`mobile/test/domain/tracking/heart_rate_zones_test.dart`) both check it.
+  Regenerate after a deliberate model change, on both sides at once, with
+  `uv run python -m tests.fixtures.generate_hr_zones_contract` from `server/`.

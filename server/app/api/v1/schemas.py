@@ -12,7 +12,14 @@ from pydantic import (
 )
 
 from app.analysis.gpx_parser import TargetMode
-from app.analysis.hr_zones import MAX_HR_MAX_BPM, MAX_HR_MIN_BPM
+from app.analysis.hr_zones import (
+    MAX_HR_MAX_BPM,
+    MAX_HR_MIN_BPM,
+    RESTING_HR_MAX_BPM,
+    RESTING_HR_MIN_BPM,
+    ZoneBasis,
+    zone_scheme_error,
+)
 from app.validation import (
     EMAIL_MAX_LENGTH,
     LIVE_POINTS_MAX_PER_REQUEST,
@@ -772,9 +779,31 @@ class MySharesResponse(BaseModel):
     shares: list[ShareOut]
 
 
+class HeartRateZonesSetting(BaseModel):
+    """A user's own heart rate zones (issue #248, API level 9): the floor of
+    each of the five zones, as `basis` says. `percent_max_hr` is % of max HR
+    (the default, 50/60/70/80/90); `percent_hr_reserve` is % of heart rate
+    reserve (Karvonen: resting + (max - resting) * pct / 100), which falls
+    back to % of max HR while no resting HR is set; `bpm` is the floors
+    themselves, needing no max HR. Floors are whole numbers, strictly
+    increasing, 0-100 for a % basis and 30-240 for bpm."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    basis: ZoneBasis
+    floors: list[int] = Field(min_length=5, max_length=5)
+
+    @model_validator(mode="after")
+    def _valid_floors(self) -> "HeartRateZonesSetting":
+        error = zone_scheme_error(self.basis, self.floors)
+        if error is not None:
+            raise ValueError(error)
+        return self
+
+
 class UserSettingsResponse(BaseModel):
-    """The caller's settings (issue #245, API level 6). Zones are 50/60/70/
-    80/90 % of the effective max HR: `max_hr_bpm` when set, otherwise
+    """The caller's settings (issue #245, API level 6). Zones are worked out
+    from the effective max HR: `max_hr_bpm` when set, otherwise
     `observed_max_hr_bpm`."""
 
     # Set by the user; null means "use the highest recorded".
@@ -786,17 +815,26 @@ class UserSettingsResponse(BaseModel):
     # on grade adjusted pace. Clients apply it when creating a plan; each
     # plan's own targets_on_gap is what counts.
     split_targets_on_gap_default: bool = False
+    # Issue #248 (API level 9): resting heart rate, for zones on % of heart
+    # rate reserve. Null when not set.
+    resting_hr_bpm: int | None = None
+    # Issue #248 (API level 9): the user's own zones; null means the default,
+    # 50/60/70/80/90 % of max HR.
+    hr_zones: HeartRateZonesSetting | None = None
 
 
 class UserSettingsPatch(BaseModel):
     """Only the fields present change, so an older app can never clear a
     setting it doesn't know about. `max_hr_bpm: null` clears it (back to the
-    highest recorded)."""
+    highest recorded), `resting_hr_bpm: null` clears it, and `hr_zones: null`
+    resets the zones to the default."""
 
     model_config = ConfigDict(extra="ignore")
 
     max_hr_bpm: int | None = Field(default=None, ge=MAX_HR_MIN_BPM, le=MAX_HR_MAX_BPM)
     split_targets_on_gap_default: bool = False
+    resting_hr_bpm: int | None = Field(default=None, ge=RESTING_HR_MIN_BPM, le=RESTING_HR_MAX_BPM)
+    hr_zones: HeartRateZonesSetting | None = None
 
 
 class LiveSharingRequest(BaseModel):

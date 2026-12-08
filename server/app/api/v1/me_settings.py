@@ -1,17 +1,19 @@
 """The caller's own settings: max heart rate (issue #245, API level 6), which
-sets the heart rate zones on the phone and the web, and whether new split
-plans judge their targets on grade adjusted pace (issue #254, API level 8)."""
+sets the heart rate zones on the phone and the web, whether new split plans
+judge their targets on grade adjusted pace (issue #254, API level 8), and
+resting heart rate and the user's own zones (issue #248, API level 9)."""
 
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
-from app.api.v1.schemas import UserSettingsPatch, UserSettingsResponse
+from app.analysis.hr_zones import ZoneScheme
+from app.api.v1.schemas import HeartRateZonesSetting, UserSettingsPatch, UserSettingsResponse
 from app.audit import log_audit_event
 from app.auth.current_user import CurrentUser
 from app.deps import db_session
-from app.heart_rate_settings import max_heart_rate
+from app.heart_rate_settings import max_heart_rate, stored_zone_scheme, zone_scheme
 from app.models.user import User
 
 router = APIRouter(prefix="/api/v1/me", tags=["me"])
@@ -19,10 +21,15 @@ router = APIRouter(prefix="/api/v1/me", tags=["me"])
 
 def _settings(session: Session, user: User) -> UserSettingsResponse:
     max_hr = max_heart_rate(session, user)
+    scheme = zone_scheme(user)
     return UserSettingsResponse(
         max_hr_bpm=max_hr.set_bpm,
         observed_max_hr_bpm=max_hr.observed_bpm,
         split_targets_on_gap_default=user.split_targets_on_gap_default,
+        resting_hr_bpm=user.resting_hr_bpm,
+        hr_zones=None
+        if scheme.is_default
+        else HeartRateZonesSetting(basis=scheme.basis, floors=list(scheme.floors)),
     )
 
 
@@ -40,23 +47,31 @@ def patch_my_settings(
     user: CurrentUser,
     session: Annotated[Session, Depends(db_session)],
 ) -> UserSettingsResponse:
+    changed: list[str] = []
     if "max_hr_bpm" in body.model_fields_set:
         user.max_hr_bpm = body.max_hr_bpm
-        # The value itself is health data, so only the field name is logged.
-        log_audit_event(
-            "settings.updated",
-            actor_id=user.id,
-            target_id=user.id,
-            client_ip=request.client.host if request.client else "unknown",
-            fields="max_hr_bpm",
-        )
+        changed.append("max_hr_bpm")
     if "split_targets_on_gap_default" in body.model_fields_set:
         user.split_targets_on_gap_default = body.split_targets_on_gap_default
+        changed.append("split_targets_on_gap_default")
+    if "resting_hr_bpm" in body.model_fields_set:
+        user.resting_hr_bpm = body.resting_hr_bpm
+        changed.append("resting_hr_bpm")
+    if "hr_zones" in body.model_fields_set:
+        zones = body.hr_zones
+        user.hr_zones = (
+            None
+            if zones is None
+            else stored_zone_scheme(ZoneScheme(basis=zones.basis, floors=tuple(zones.floors)))
+        )
+        changed.append("hr_zones")
+    for field in changed:
+        # Heart rate values are health data, so only field names are logged.
         log_audit_event(
             "settings.updated",
             actor_id=user.id,
             target_id=user.id,
             client_ip=request.client.host if request.client else "unknown",
-            fields="split_targets_on_gap_default",
+            fields=field,
         )
     return _settings(session, user)

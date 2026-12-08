@@ -92,3 +92,28 @@ The emulator has no Bluetooth, so this needs a phone and a strap:
   the split verdict tint, since here the colour is the information). No zone without a max HR.
 - **Web**: activity page, a time-in-zone bar and table, and the chart's HR line coloured by zone
   (a uPlot gradient with hard stops at the zone floors); Progress → Records, the past-year max.
+
+## Editable zones (#248)
+
+- **Zone scheme**: always five zones, each given by its floor in one of three bases:
+  `percent_max_hr` (the default 50/60/70/80/90), `percent_hr_reserve` (Karvonen:
+  `rest + (max − rest) × pct / 100`) or `bpm` (the floors themselves, needing no max HR). Floors
+  are whole numbers, strictly increasing, 0–100 for a % basis and 30–240 bpm. The default is stored
+  as null, so "Reset to defaults" and never changing them are the same thing.
+- **Resting HR**: optional, 30–99 bpm (always below the lowest allowed max HR, so the reserve is
+  never zero). A reserve scheme with no resting HR is worked out as % of max HR with the same
+  numbers, and the pages say so. The web form and the app only offer the reserve basis once
+  there's a resting HR; the API accepts it regardless, so a phone that cleared resting HR offline
+  can't get its queued change rejected.
+- **Both sides compute zones the same way** from (scheme, max HR, resting HR):
+  `server/app/analysis/hr_zones.py` and `mobile/lib/domain/tracking/heart_rate_zones.dart`, checked
+  against the shared fixture `contract/hr-zones/zones.json`. Same rounding: a fractional floor
+  rounds up for display, and two floors in the same whole bpm make an empty zone ("none").
+- **Sync**: `/me/settings` gains `resting_hr_bpm` and `hr_zones` (API level 9). PATCH changes only
+  the fields present, so an older app that only knows max HR never clears the zones. The app
+  keeps a separate "waiting to sync" flag per field and sends only those; a level 6–8 server
+  takes max HR but not zones, which then stay on the phone.
+- **Web**: Settings → Heart rate zones edits max HR, resting HR, the basis and the five floors
+  (switching basis converts the floors at the same bpm), with "Reset zones to defaults". The
+  activity page says how the zones are set; time in zone and the chart's zone colours follow the
+  owner's scheme. No re-analysis: zones are summed from `heart_rate.seconds_by_bpm` when viewed.

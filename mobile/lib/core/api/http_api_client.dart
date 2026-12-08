@@ -643,17 +643,17 @@ class HttpApiClient implements ApiClient {
   }
 
   @override
-  Future<UserSettingsDto> patchMyMaxHeartRate({
+  Future<UserSettingsDto> patchMySettings({
     required String baseUrl,
     required String token,
-    required int? maxHrBpm,
+    required UserSettingsPatchDto patch,
   }) async {
     final response = await _send(
       () => _client
           .patch(
             _uri(baseUrl, '/api/v1/me/settings'),
             headers: {..._authHeaders(token), 'Content-Type': 'application/json'},
-            body: jsonEncode({'max_hr_bpm': maxHrBpm}),
+            body: jsonEncode(patch.toJson()),
           )
           .timeout(_requestTimeout),
     );

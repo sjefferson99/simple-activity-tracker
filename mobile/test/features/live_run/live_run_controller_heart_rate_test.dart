@@ -12,7 +12,7 @@ import 'package:package_info_plus_platform_interface/package_info_platform_inter
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:simple_activity_tracker/core/auth/auth_service.dart';
 import 'package:simple_activity_tracker/core/heart_rate/heart_rate_controller.dart';
-import 'package:simple_activity_tracker/core/heart_rate/max_heart_rate_controller.dart';
+import 'package:simple_activity_tracker/core/heart_rate/heart_rate_zone_controller.dart';
 import 'package:simple_activity_tracker/core/heart_rate/paired_strap_store.dart';
 import 'package:simple_activity_tracker/core/location/location_permission_state.dart';
 import 'package:simple_activity_tracker/core/location/location_sample.dart';
@@ -156,9 +156,9 @@ void main() {
       paired: const PairedStrap(id: 'AA:BB', name: 'TICKR'),
       storage: {'max_hr_set_bpm': '200'},
     );
-    c.read(maxHeartRateControllerProvider);
+    c.read(heartRateZoneControllerProvider);
     await pumpEventQueue();
-    expect(c.read(maxHeartRateControllerProvider).effectiveBpm, 200);
+    expect(c.read(heartRateZoneControllerProvider).effectiveBpm, 200);
 
     final controller = c.read(liveRunControllerProvider.notifier);
     await controller.start();

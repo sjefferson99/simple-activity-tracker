@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 
-import '../../core/heart_rate/max_heart_rate_controller.dart';
+import '../../core/heart_rate/heart_rate_zone_controller.dart';
 import '../../core/tracking/activity_mode_controller.dart';
 import '../../core/tracking/split_plan_controller.dart';
 import '../../core/units/units.dart';
@@ -169,7 +169,7 @@ class LiveRunScreen extends ConsumerWidget {
     // Loads max heart rate (and fetches the recorded max from the server) as
     // the app opens, so the heart rate tile has its zone from the first
     // reading (issue #245). Listened to, not watched: nothing here redraws.
-    ref.listen(maxHeartRateControllerProvider, (_, _) {});
+    ref.listen(heartRateZoneControllerProvider, (_, _) {});
 
     // The mode a run is actually recorded under — the source of truth once a
     // run has started/finished, since LiveRunController fixes it at start()

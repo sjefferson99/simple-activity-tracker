@@ -7,7 +7,13 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from app.analysis.hr_zones import seconds_in_zones, zone_for, zones
+from app.analysis.hr_zones import (
+    DEFAULT_ZONE_SCHEME,
+    seconds_in_zones,
+    zone_floors_bpm,
+    zone_for,
+    zones,
+)
 from app.analysis.v1 import AnalyzerV1, peak_hr_from_result
 from app.heart_rate_settings import zone_times
 from tests.conftest import HTMX, create_user, make_summary, web_login
@@ -16,17 +22,24 @@ from tests.test_heart_rate import _hr_gpx, _no_hr_gpx
 # --- zone model --------------------------------------------------------------
 
 
+def _pct(max_hr: int) -> tuple[float, ...]:
+    """The default zones' floors (50/60/70/80/90 % of max HR)."""
+    floors = zone_floors_bpm(DEFAULT_ZONE_SCHEME, max_hr)
+    assert floors is not None
+    return floors
+
+
 @pytest.mark.parametrize(
     ("bpm", "zone"),
     [(99, 0), (99.9, 0), (100, 1), (119, 1), (120, 2), (139.9, 2), (140, 3), (160, 4),
      (179, 4), (180, 5), (200, 5), (215, 5)],
 )  # fmt: skip
 def test_zone_for_uses_percent_of_max_floors(bpm: float, zone: int) -> None:
-    assert zone_for(bpm, 200) == zone
+    assert zone_for(bpm, _pct(200)) == zone
 
 
 def test_zones_in_whole_bpm_dont_overlap() -> None:
-    rows = zones(190)  # floors 95, 114, 133, 152, 171
+    rows = zones(_pct(190))  # floors 95, 114, 133, 152, 171
     assert [(z.min_bpm, z.max_bpm) for z in rows] == [
         (95, 113),
         (114, 132),
@@ -37,28 +50,28 @@ def test_zones_in_whole_bpm_dont_overlap() -> None:
     # Every whole bpm in a zone's displayed range is in that zone.
     for z in rows:
         top = z.max_bpm if z.max_bpm is not None else 200
-        assert all(zone_for(bpm, 190) == z.number for bpm in range(z.min_bpm, top + 1))
+        assert all(zone_for(bpm, _pct(190)) == z.number for bpm in range(z.min_bpm, top + 1))
 
 
 def test_zones_round_a_fractional_floor_up() -> None:
     # 187 * 0.7 = 130.9: 130 bpm is still Z2, so Z3 starts at 131.
-    assert zones(187)[2].min_bpm == 131
-    assert zone_for(130, 187) == 2
-    assert zone_for(131, 187) == 3
+    assert zones(_pct(187))[2].min_bpm == 131
+    assert zone_for(130, _pct(187)) == 2
+    assert zone_for(131, _pct(187)) == 3
 
 
 def test_seconds_in_zones_sums_by_zone_and_skips_malformed_entries() -> None:
     histogram = [[90, 5.0], [100, 10.0], [150, 20.0], [185, 3.0], "junk", [None, 1], [150]]
-    assert seconds_in_zones(histogram, 200) == [5.0, 10.0, 0.0, 20.0, 0.0, 3.0]
+    assert seconds_in_zones(histogram, _pct(200)) == [5.0, 10.0, 0.0, 20.0, 0.0, 3.0]
 
 
 def test_zone_times_lists_below_z1_only_when_used() -> None:
     result = {"heart_rate": {"seconds_by_bpm": [[150, 30.0], [190, 10.0]]}}
-    rows = zone_times(result, 200)
+    rows = zone_times(result, _pct(200))
     assert rows is not None
     assert [r.label for r in rows] == ["Z1", "Z2", "Z3", "Z4", "Z5"]
     assert [r.percent for r in rows] == [0, 0, 75, 0, 25]
-    with_low = zone_times({"heart_rate": {"seconds_by_bpm": [[80, 10.0]]}}, 200)
+    with_low = zone_times({"heart_rate": {"seconds_by_bpm": [[80, 10.0]]}}, _pct(200))
     assert with_low is not None and with_low[0].label == "Below Z1"
 
 
@@ -66,7 +79,7 @@ def test_zone_times_is_none_without_max_or_histogram() -> None:
     result = {"heart_rate": {"seconds_by_bpm": [[150, 30.0]]}}
     assert zone_times(result, None) is None
     # Analysed before ANALYSIS_VERSION 16: no histogram yet.
-    assert zone_times({"heart_rate": {"avg_bpm": 150, "max_bpm": 160}}, 200) is None
+    assert zone_times({"heart_rate": {"avg_bpm": 150, "max_bpm": 160}}, _pct(200)) is None
 
 
 # --- analyzer ----------------------------------------------------------------
@@ -134,6 +147,8 @@ def test_settings_start_empty(app_client, auth_headers) -> None:
         "max_hr_bpm": None,
         "observed_max_hr_bpm": None,
         "split_targets_on_gap_default": False,
+        "resting_hr_bpm": None,
+        "hr_zones": None,
     }
 
 
@@ -173,6 +188,8 @@ def test_observed_max_is_the_highest_peak_in_the_past_year(app_client, auth_head
         "max_hr_bpm": None,
         "observed_max_hr_bpm": 176,
         "split_targets_on_gap_default": False,
+        "resting_hr_bpm": None,
+        "hr_zones": None,
     }
 
 
@@ -252,7 +269,7 @@ def test_activity_page_shows_time_in_zones_from_the_observed_max(app_client, aut
     page = app_client.get(f"/activities/{activity_id}")
     assert 'data-testid="hr-zones"' in page.text
     assert 'data-testid="hr-zone-bar"' in page.text
-    assert "your max heart rate, 190 bpm (the highest held in the past year" in page.text
+    assert "your max heart rate, 190 bpm (max is the highest held in the past year" in page.text
     assert "171+ bpm" in page.text  # Z5 floor, 90% of 190
     assert '"from_bpm": 171.0' in page.text  # the chart's zone bands
 

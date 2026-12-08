@@ -14,7 +14,7 @@ import '../../core/files/run_export_service.dart';
 import '../../core/files/run_file_paths.dart';
 import '../../core/files/run_gpx_log.dart';
 import '../../core/heart_rate/heart_rate_controller.dart';
-import '../../core/heart_rate/max_heart_rate_controller.dart';
+import '../../core/heart_rate/heart_rate_zone_controller.dart';
 import '../../core/location/geolocator_location_service.dart';
 import '../../core/location/location_permission_state.dart';
 import '../../core/location/location_sample.dart';
@@ -600,11 +600,12 @@ class LiveRunController extends Notifier<LiveRunState> {
     final heartRate = ref.read(heartRateControllerProvider);
     if (!heartRate.isConnected) return null;
     final bpm = heartRate.bpmAt(DateTime.now());
-    // Issue #245: the zone, once there's a max HR (set, or recorded).
-    final maxHr = ref.read(maxHeartRateControllerProvider).effectiveBpm;
+    // Issues #245, #248: the zone, from the user's zones, once there are
+    // any (a % basis needs a max HR, set or recorded).
+    final floors = ref.read(heartRateZoneControllerProvider).floorsBpm;
     return LiveHeartRate(
       bpm: bpm,
-      zone: bpm != null && maxHr != null ? heartRateZoneFor(bpm, maxHr) : null,
+      zone: bpm != null && floors != null ? heartRateZoneFor(bpm, floors) : null,
     );
   }
 

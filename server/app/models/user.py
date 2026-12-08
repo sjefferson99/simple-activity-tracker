@@ -1,7 +1,8 @@
 import uuid
 from datetime import datetime
+from typing import Any
 
-from sqlalchemy import Boolean, Integer, String
+from sqlalchemy import JSON, Boolean, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
@@ -31,6 +32,13 @@ class User(Base):
     # Max heart rate the user set (issue #245), for heart rate zones. Null
     # means "use the highest recorded": see app.heart_rate_settings.
     max_hr_bpm: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Issue #248: resting heart rate, for zones on % of heart rate reserve
+    # (Karvonen). Null means not set.
+    resting_hr_bpm: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Issue #248: the user's own zones, {"basis": ..., "floors": [5 ints]}
+    # (app.analysis.hr_zones.ZoneScheme). Null means the default 50/60/70/
+    # 80/90 % of max HR. Read via app.heart_rate_settings.zone_scheme().
+    hr_zones: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     # Issue #254: whether new split plans judge their targets on grade
     # adjusted pace. Only a default for the editors; each plan keeps its own.
     split_targets_on_gap_default: Mapped[bool] = mapped_column(

@@ -157,7 +157,8 @@
   {# Issue #245: time in each heart rate zone, from the owner's max HR. #}
   {% if hr_zone_times %}
   <h2 style="margin-top:1.5rem;">Heart rate zones</h2>
-  <p class="muted">Zones are % of {% if read_only %}{{ owner_name }}'s{% else %}your{% endif %} max heart rate, {{ hr_max.effective_bpm }} bpm{% if hr_max.set_bpm is none %} (the highest held in the past year{% if not read_only %}; <a href="/settings#heart-rate">set your own</a>{% endif %}){% endif %}.</p>
+  {% set whose = owner_name ~ "'s" if read_only else "your" %}
+  <p class="muted" data-testid="hr-zones-basis">{% if hr_zones.basis == "bpm" %}Zones are set in bpm{% if read_only %} by {{ owner_name }}{% endif %}{% else %}Zones are % of {{ whose }} {% if hr_zones.basis == "percent_hr_reserve" %}heart rate reserve, between a resting {{ hr_zones.resting_bpm }} and max {{ hr_max.effective_bpm }} bpm{% else %}max heart rate, {{ hr_max.effective_bpm }} bpm{% endif %}{% if hr_max.set_bpm is none %} (max is the highest held in the past year){% endif %}{% endif %}{% if not read_only %}. <a href="/settings#heart-rate">Change</a>{% endif %}.</p>
   <div class="zone-bar" data-testid="hr-zone-bar" role="img" aria-label="Time in heart rate zones: {% for z in hr_zone_times %}{{ z.label }} {{ "%.0f"|format(z.percent) }}%{% if not loop.last %}, {% endif %}{% endfor %}">
     {% for z in hr_zone_times %}{% if z.percent > 0 %}<span style="width: {{ "%.2f"|format(z.percent) }}%; background: {{ z.colour }};" title="{{ z.label }}: {{ z.seconds | duration }}"></span>{% endif %}{% endfor %}
   </div>
@@ -174,7 +175,7 @@
       {% endfor %}
     </tbody>
   </table>
-  {% elif result.get('heart_rate') and hr_max is not none and hr_max.effective_bpm is none and not read_only %}
+  {% elif result.get('heart_rate') and hr_zones is not none and hr_zones.floors_bpm is none and not read_only %}
   <p class="muted" data-testid="hr-zones-hint">Set a max heart rate in <a href="/settings#heart-rate">Settings</a> to see heart rate zones.</p>
   {% endif %}
 
