@@ -74,11 +74,16 @@ class LongestRunController extends Notifier<LongestRun> {
   _Run? _server;
   bool _serverKnown = false;
 
+  // Bumped on every sign-in change, so an answer still in flight for the
+  // previous account or server is never stored as this one's.
+  int _authGeneration = 0;
+
   @override
   LongestRun build() {
     ref.listen(authStateControllerProvider, (previous, next) {
       if (previous?.value?.token != next.value?.token ||
           previous?.value?.serverUrl != next.value?.serverUrl) {
+        _authGeneration++;
         _server = null;
         _serverKnown = false;
         unawaited(refresh());
@@ -137,9 +142,10 @@ class LongestRunController extends Notifier<LongestRun> {
   }
 
   Future<void> _refreshServer() async {
+    final authGeneration = _authGeneration;
     try {
       final auth = await ref.read(authStateControllerProvider.future);
-      if (!ref.mounted) return;
+      if (!ref.mounted || authGeneration != _authGeneration) return;
       if (!auth.isSignedIn || !auth.hasServerUrl) {
         _server = null;
         _serverKnown = false;
@@ -150,6 +156,7 @@ class LongestRunController extends Notifier<LongestRun> {
         baseUrl: auth.serverUrl!,
         token: auth.token!,
       );
+      if (authGeneration != _authGeneration) return;
       if (info.apiLevel < ApiLevels.longestActivity) {
         _server = null;
         _serverKnown = false;
@@ -160,6 +167,7 @@ class LongestRunController extends Notifier<LongestRun> {
         token: auth.token!,
         days: kLongestRunWindowDays,
       );
+      if (authGeneration != _authGeneration) return;
       final meters = longest.distanceMeters;
       final startedAt = longest.startedAt;
       _server = meters == null || startedAt == null

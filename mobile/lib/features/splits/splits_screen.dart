@@ -75,7 +75,8 @@ class SplitsScreen extends ConsumerWidget {
                 _CustomPlanSection(plan: plan, notifier: notifier)
               else
                 _RollingPlanSection(plan: plan, notifier: notifier),
-              // Issue #227: runs only, and only from a server that can say.
+              // Issue #227: runs only; the phone's runs, plus the server's
+              // history when there's one that can say.
               const SizedBox(height: 16),
               const LongestRunNote(),
               const SizedBox(height: 8),

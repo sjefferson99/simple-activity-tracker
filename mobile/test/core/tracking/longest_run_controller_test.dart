@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_activity_tracker/core/api/api_client.dart';
@@ -28,6 +30,20 @@ class _SignedIn extends AuthStateController {
 class _SignedOut extends AuthStateController {
   @override
   Future<AuthState> build() async => const AuthState();
+}
+
+/// Signed in to one server until [switchServer] moves to another.
+class _Switchable extends AuthStateController {
+  @override
+  Future<AuthState> build() async => const AuthState(
+    serverUrl: 'https://a.example.com',
+    token: 'a',
+    email: 'a@b.c',
+  );
+
+  void switchServer() => state = const AsyncData(
+    AuthState(serverUrl: 'https://b.example.com', token: 'b', email: 'a@b.c'),
+  );
 }
 
 class _BrokenRunStore extends FakeRunStore {
@@ -213,4 +229,49 @@ void main() {
     );
     expect(c.read(longestRunControllerProvider).known, isFalse);
   });
+
+  test(
+    "an answer in flight for the previous server isn't kept after a switch",
+    () async {
+      final release = Completer<void>();
+      final api = FakeApiClient();
+      api.getServerInfoHandler = ({required baseUrl, required token}) async {
+        if (baseUrl.contains('b.example.com')) {
+          throw const ApiNetworkException('offline');
+        }
+        await release.future;
+        return const ServerInfoDto(
+          version: '1.6.0',
+          apiLevel: ApiLevels.longestActivity,
+          minAppApiLevel: 0,
+        );
+      };
+      api.longestActivity = LongestActivityDto(
+        distanceMeters: 20000,
+        startedAt: _recent,
+      );
+      final c = ProviderContainer(
+        overrides: [
+          apiClientProvider.overrideWithValue(api),
+          runStoreProvider.overrideWithValue(FakeRunStore()),
+          authStateControllerProvider.overrideWith(_Switchable.new),
+        ],
+      );
+      addTearDown(c.dispose);
+      c.read(longestRunControllerProvider);
+      await c.read(authStateControllerProvider.future);
+      await pumpEventQueue();
+      // Switched to an unreachable server while the first one's answer is
+      // still on its way; it arrives afterwards.
+      (c.read(authStateControllerProvider.notifier) as _Switchable)
+          .switchServer();
+      await pumpEventQueue();
+      release.complete();
+      await pumpEventQueue();
+      await c.read(longestRunControllerProvider.notifier).refresh();
+      final longest = c.read(longestRunControllerProvider);
+      expect(longest.includesServer, isFalse);
+      expect(longest.distanceMeters, isNull);
+    },
+  );
 }
