@@ -97,10 +97,13 @@ from app.analysis.track import Point, Track, drop_inaccurate_points
 # distance. A flat wheel stretch longer than 5 s, and anywhere without wheel
 # readings, is GPS as before. Distance, moving time, average speed, splits
 # and best efforts all follow. Rides without a sensor are unchanged.
+# 22: a ride with wheel speed sensor readings gets wheel_sensor: true (issue
+# #250, for the activity list's sensor filter); others don't have the key.
+# Nothing else changes.
 # Bump this whenever the result shape or algorithm changes, then run
 # `simple-activity-tracker-server reanalyze --all` on each deployment so
 # stored analyses catch up — the web UI reads stored results as-is.
-ANALYSIS_VERSION = 21
+ANALYSIS_VERSION = 22
 
 # Green within ±1.3% of target speed (about ±4 s/km at 5:00/km), red outside
 # in either direction — one relative band for pace and speed targets alike
@@ -248,6 +251,23 @@ def peak_hr_from_result(result: dict[str, object] | None) -> float | None:
     heart_rate = result.get("heart_rate")
     peak = heart_rate.get("peak_bpm") if isinstance(heart_rate, dict) else None
     return float(peak) if isinstance(peak, int | float) else None
+
+
+def avg_cadence_from_result(result: dict[str, object] | None) -> float | None:
+    """Extracts the denormalized ActivityAnalysis.avg_cadence (issue #250,
+    for the activity list's sensor filter): cadence.avg_cad. None for a
+    missing/failed analysis or an activity with no cadence."""
+    if result is None:
+        return None
+    cadence = result.get("cadence")
+    avg = cadence.get("avg_cad") if isinstance(cadence, dict) else None
+    return float(avg) if isinstance(avg, int | float) else None
+
+
+def wheel_sensor_from_result(result: dict[str, object] | None) -> bool:
+    """Extracts the denormalized ActivityAnalysis.has_wheel_sensor (issue
+    #250): whether the activity has wheel speed sensor readings."""
+    return result is not None and result.get("wheel_sensor") is True
 
 
 _DEFAULT_SPLIT_TYPE = "distance_km"
@@ -1362,4 +1382,6 @@ class AnalyzerV1:
             result["split_targets_on_gap"] = True
         if cadence is not None:
             result["cadence"] = cadence
+        if any(p.wheel_distance_m is not None for p in all_points):
+            result["wheel_sensor"] = True
         return result
