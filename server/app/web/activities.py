@@ -581,12 +581,17 @@ def activity_splits_fragment(
             request, "not_found.html", {"user": user}, status_code=404
         )
     return splits_fragment_response(
-        request, activity, split_type, split_value, f"/activities/{activity.id}"
+        request, session, activity, split_type, split_value, f"/activities/{activity.id}"
     )
 
 
 def splits_fragment_response(
-    request: Request, activity: Activity, split_type: str, split_value: int, base_path: str
+    request: Request,
+    session: Session,
+    activity: Activity,
+    split_type: str,
+    split_value: int,
+    base_path: str,
 ) -> Response:
     """The re-sliced splits table for an already-authorized activity —
     shared by the owner's route above and the read-only shared-activity page
@@ -613,8 +618,13 @@ def splits_fragment_response(
     # False here (never True) for the same reason: whatever the activity's
     # own plan was, this is a plain rolling slice at the size the user just
     # picked, so the heading/controls should say exactly that.
+    # Terrain-corrected like the stored analysis and the API's re-split, or
+    # a track whose heights come only from terrain data loses its elevation
+    # deltas and GAP column here (issue #273).
+    stored = SqlAlchemyActivityAnalysisRepository(session).get_by_activity_id(activity.id)
+    corrected, terrain = terrain_correct(track, stored.result if stored is not None else None)
     result = AnalyzerV1().analyze(
-        track, split_type, split_value, activity_type=activity.activity_type
+        corrected, split_type, split_value, activity_type=activity.activity_type, terrain=terrain
     )
     return templates.TemplateResponse(
         request,
