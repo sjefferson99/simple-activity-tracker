@@ -1,13 +1,17 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/audio/split_audio_settings_controller.dart';
+import '../../core/tracking/longest_run_controller.dart';
 import '../../core/tracking/split_plan_controller.dart';
 import '../../core/units/units.dart';
 import '../../domain/tracking/split_plan.dart';
 import '../../domain/tracking/split_plan_estimate.dart';
 import '../../domain/tracking/split_preference.dart';
 import '../../domain/tracking/split_target.dart';
+import 'longest_run_note.dart';
 import 'saved_split_configs_section.dart';
 
 /// Configuration screen for the run's split plan (issue #99): split
@@ -34,7 +38,12 @@ class SplitsScreen extends ConsumerWidget {
           // (issue #126 follow-up) — the rest of the screen has nothing to
           // "refresh" (it's all local, immediately-persisted state), so this
           // only ever needs to touch the saved-configs provider.
-          onRefresh: () => refreshSavedSplitConfigs(ref),
+          onRefresh: () {
+            // Issue #227's longest run updates on its own; the spinner
+            // only waits for the saved configs.
+            unawaited(ref.read(longestRunControllerProvider.notifier).refresh());
+            return refreshSavedSplitConfigs(ref);
+          },
           child: ListView(
             // Content on this screen is usually shorter than the viewport,
             // and a plain ListView's default physics only allow the
@@ -66,7 +75,11 @@ class SplitsScreen extends ConsumerWidget {
                 _CustomPlanSection(plan: plan, notifier: notifier)
               else
                 _RollingPlanSection(plan: plan, notifier: notifier),
-              const SizedBox(height: 24),
+              // Issue #227: runs only; the phone's runs, plus the server's
+              // history when there's one that can say.
+              const SizedBox(height: 16),
+              const LongestRunNote(),
+              const SizedBox(height: 8),
               const Divider(),
               const SizedBox(height: 16),
               const _AudioCuesSection(),

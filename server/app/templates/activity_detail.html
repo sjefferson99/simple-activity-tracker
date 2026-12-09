@@ -154,6 +154,25 @@
     {% endif %}
   </p>
 
+  {# Issue #227: injury risk rises when a run is more than 10% longer than
+     the longest run in the previous 30 days. Owner's page, runs only. #}
+  {% if longest_run %}
+  {% set previous = longest_run.previous %}
+  <p class="{{ 'warning-banner' if longest_run.over_guideline else 'muted' }}" data-testid="longest-run-note">
+    {% if previous is none %}
+    No other runs in the {{ longest_run.days }} days before this one.
+    {% else %}
+    Longest run in the {{ longest_run.days }} days before: <a href="/activities/{{ previous.activity_id }}">{{ previous.distance_m | distance_km }}</a>
+    on <time datetime="{{ previous.started_at.isoformat() }}" class="local-time" data-format="date">{{ previous.started_at.isoformat() }}</time>.
+    {% if longest_run.over_guideline %}
+    This run was {{ "%.0f"|format(longest_run.percent_longer|round(0, 'ceil')) }}% longer. Runs more than 10% longer than the longest in the previous {{ longest_run.days }} days have been linked to more overuse injuries.
+    {% elif longest_run.percent_longer > 0 %}
+    This run was {{ "%.0f"|format(longest_run.percent_longer|round(0, 'floor')) }}% longer, within the 10% guideline.
+    {% endif %}
+    {% endif %}
+  </p>
+  {% endif %}
+
   {# Issue #245: time in each heart rate zone, from the owner's max HR. #}
   {% if hr_zone_times %}
   <h2 style="margin-top:1.5rem;">Heart rate zones</h2>

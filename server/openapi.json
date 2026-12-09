@@ -995,6 +995,68 @@
         "title": "LoginResponse",
         "type": "object"
       },
+      "LongestActivityResponse": {
+        "description": "The caller's longest activity of one type over the past `days` days\n(issue #227, API level 10), for the phone's \"more than 10% longer than\nyour longest run in the last 30 days\" warning. The distance and the\nactivity fields are null when there's no analysed activity of that type\nin the window.",
+        "properties": {
+          "activity_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activity Id"
+          },
+          "activity_type": {
+            "title": "Activity Type",
+            "type": "string"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "distance_meters": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distance Meters"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          }
+        },
+        "required": [
+          "activity_type",
+          "days",
+          "since",
+          "distance_meters",
+          "activity_id",
+          "started_at"
+        ],
+        "title": "LongestActivityResponse",
+        "type": "object"
+      },
       "MySharesResponse": {
         "properties": {
           "live_sharing_paused": {
@@ -2373,7 +2435,7 @@
   },
   "info": {
     "title": "Simple Activity Tracker Server",
-    "version": "9"
+    "version": "10"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -3556,6 +3618,64 @@
         "summary": "Put Live Sharing",
         "tags": [
           "sharing"
+        ]
+      }
+    },
+    "/api/v1/me/longest-activity": {
+      "get": {
+        "description": "The longest analysed `activity_type` activity that started in the past\n`days` days. An unknown type just has none.",
+        "operationId": "get_my_longest_activity_api_v1_me_longest_activity_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "activity_type",
+            "required": false,
+            "schema": {
+              "default": "running",
+              "maxLength": 20,
+              "minLength": 1,
+              "title": "Activity Type",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 365,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LongestActivityResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get My Longest Activity",
+        "tags": [
+          "me"
         ]
       }
     },

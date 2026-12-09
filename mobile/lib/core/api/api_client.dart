@@ -10,6 +10,7 @@ import 'dto/activity_list_item_dto.dart';
 import 'dto/analysis_dto.dart';
 import 'dto/live_dto.dart';
 import 'dto/login_response_dto.dart';
+import 'dto/longest_activity_dto.dart';
 import 'dto/run_dto.dart';
 import 'dto/server_info_dto.dart';
 import 'dto/split_config_dto.dart';
@@ -243,5 +244,15 @@ abstract class ApiClient {
     required String baseUrl,
     required String token,
     required UserSettingsPatchDto patch,
+  });
+
+  /// The caller's longest [activityType] activity in the past [days] days
+  /// (API level 10, issue #227). Only call when
+  /// `serverApiLevel >= ApiLevels.longestActivity`.
+  Future<LongestActivityDto> getLongestActivity({
+    required String baseUrl,
+    required String token,
+    String activityType = 'running',
+    int days = 30,
   });
 }

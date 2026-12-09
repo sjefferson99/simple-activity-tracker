@@ -12,6 +12,7 @@ from app.api.v1 import activities as activities_api
 from app.api.v1 import admin as admin_api
 from app.api.v1 import auth as auth_api
 from app.api.v1 import live as live_api
+from app.api.v1 import longest_activity as longest_activity_api
 from app.api.v1 import me_settings as me_settings_api
 from app.api.v1 import server_info as server_info_api
 from app.api.v1 import sharing as sharing_api
@@ -79,6 +80,7 @@ def create_app() -> FastAPI:
     app.include_router(sharing_api.users_router)
     app.include_router(sharing_api.me_router)
     app.include_router(me_settings_api.router)
+    app.include_router(longest_activity_api.router)
 
     app.include_router(login_web.router)
     app.include_router(activities_web.router)

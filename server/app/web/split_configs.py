@@ -8,7 +8,7 @@ one saved from the phone. See docs/SPLIT-CONFIGS-PLAN.md §4.
 
 import re
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Form, Query, Request, Response
@@ -20,6 +20,7 @@ from app.analysis.gpx_parser import parse_target_mode
 from app.api.v1.split_configs import build_export, export_response, schedule_due_syncs
 from app.auth.rate_limit import account_action_rate_limiter
 from app.deps import db_session
+from app.longest_run import LONGEST_RUN_WINDOW_DAYS, LongestRunComparison, longest_activity
 from app.models.split_config import SplitConfig
 from app.repositories.split_configs import SqlAlchemySplitConfigRepository
 from app.split_library import files as split_files
@@ -101,6 +102,11 @@ class _Preview:
     untargeted: int = 0
     invalid: bool = False
     over_cap: bool = False
+    # Issue #227: the plan's total distance in metres when it's known (a
+    # time plan needs a target on every split), and the user's longest run
+    # in the last 30 days against it. `longest_run` is None until looked up.
+    total_distance_m: float | None = None
+    longest_run: LongestRunComparison | None = None
 
 
 _MAX_SPLITS = SPLIT_CONFIG_MAX_CUSTOM_SPLITS
@@ -373,22 +379,40 @@ def _build_preview(
         return preview
     if not is_time or preview.untargeted == 0:
         preview.total_distance = _format_preview_distance(total_distance, distance_unit)
+        preview.total_distance_m = total_distance
     if is_time or preview.untargeted == 0:
         preview.total_time = format_duration(total_duration)
     return preview
 
 
-def _attach_preview(context: dict[str, object]) -> dict[str, object]:
+def _with_longest_run(preview: _Preview, session: Session, user_id: str) -> _Preview:
+    """Issue #227: the user's longest run in the last 30 days, compared with
+    the plan's total distance (0 when it has none, which never warns)."""
+    since = datetime.now(UTC) - timedelta(days=LONGEST_RUN_WINDOW_DAYS)
+    preview.longest_run = LongestRunComparison(
+        previous=longest_activity(session, user_id, "running", since=since),
+        distance_m=preview.total_distance_m or 0.0,
+    )
+    return preview
+
+
+def _attach_preview(
+    context: dict[str, object], session: Session, user_id: str
+) -> dict[str, object]:
     """Adds the estimate panel plus what the entry list needs to render: row
     labels, the expanded split count and the 50-split cap."""
     entries: list[_Entry] = context["custom_entries"]  # type: ignore[assignment]
-    context["preview"] = _build_preview(
-        split_type=str(context["split_type"]),
-        split_value_raw=str(context["split_value"]),
-        targets_as=str(context["targets_as"]),
-        plan_kind=str(context["plan_kind"]),
-        rolling_target_raw=str(context["rolling_target"]),
-        entries=entries,
+    context["preview"] = _with_longest_run(
+        _build_preview(
+            split_type=str(context["split_type"]),
+            split_value_raw=str(context["split_value"]),
+            targets_as=str(context["targets_as"]),
+            plan_kind=str(context["plan_kind"]),
+            rolling_target_raw=str(context["rolling_target"]),
+            entries=entries,
+        ),
+        session,
+        user_id,
     )
     context["expanded_total"] = _number_entries(entries)
     context["has_repeats"] = any(e.is_repeat for e in entries)
@@ -626,7 +650,9 @@ def new_split_config_page(
 ) -> Response:
     context = _default_form_context(user)
     context["folder_options"] = _folder_options(session, user.id)
-    return templates.TemplateResponse(request, "split_config_form.html", _attach_preview(context))
+    return templates.TemplateResponse(
+        request, "split_config_form.html", _attach_preview(context, session, user.id)
+    )
 
 
 @router.get("/split-configs/{config_id}/edit")
@@ -653,7 +679,9 @@ def edit_split_config_page(
             folder=visible.folder_name or "",
             source_name=visible.source.name if visible.source else "",
         )
-    return templates.TemplateResponse(request, "split_config_form.html", _attach_preview(context))
+    return templates.TemplateResponse(
+        request, "split_config_form.html", _attach_preview(context, session, user.id)
+    )
 
 
 def _copy_name(name: str, taken: set[str]) -> str:
@@ -701,7 +729,9 @@ def duplicate_split_config_page(
         "folder": (visible.folder_name or "") if config.read_only else (config.folder or ""),
         "folder_options": _folder_options(session, user.id),
     }
-    return templates.TemplateResponse(request, "split_config_form.html", _attach_preview(context))
+    return templates.TemplateResponse(
+        request, "split_config_form.html", _attach_preview(context, session, user.id)
+    )
 
 
 @router.post("/split-configs/custom-rows", dependencies=[Depends(require_htmx_header)])
@@ -831,7 +861,9 @@ def add_custom_row(
         "folder_options": _folder_options(session, user.id),
     }
     return templates.TemplateResponse(
-        request, "partials/split_config_form_fields.html", _attach_preview(context)
+        request,
+        "partials/split_config_form_fields.html",
+        _attach_preview(context, session, user.id),
     )
 
 
@@ -839,6 +871,7 @@ def add_custom_row(
 def split_config_preview(
     request: Request,
     user: WebUser,
+    session: Annotated[Session, Depends(db_session)],
     split_type: Annotated[str, Form()] = "distance_km",
     split_value: Annotated[str, Form()] = "1",
     targets_as: Annotated[str, Form()] = "pace",
@@ -855,15 +888,24 @@ def split_config_preview(
     """Re-renders just the estimate panel as the user types (issue #134) —
     swapping only this panel, not the whole form, keeps focus in whichever
     field is being edited. Pure computation, nothing persisted."""
-    preview = _build_preview(
-        split_type=split_type,
-        split_value_raw=split_value,
-        targets_as=targets_as,
-        plan_kind=plan_kind,
-        rolling_target_raw=rolling_target,
-        entries=_entries_from_form(
-            split_size or [], split_target or [], entry_kind, entry_repeat, entry_rows, split_mode
+    preview = _with_longest_run(
+        _build_preview(
+            split_type=split_type,
+            split_value_raw=split_value,
+            targets_as=targets_as,
+            plan_kind=plan_kind,
+            rolling_target_raw=rolling_target,
+            entries=_entries_from_form(
+                split_size or [],
+                split_target or [],
+                entry_kind,
+                entry_repeat,
+                entry_rows,
+                split_mode,
+            ),
         ),
+        session,
+        user.id,
     )
     return templates.TemplateResponse(
         request, "partials/split_config_preview.html", {"user": user, "preview": preview}
@@ -1032,7 +1074,10 @@ def create_or_update_split_config(
             "folder_options": _folder_options(session, user.id),
         }
         return templates.TemplateResponse(
-            request, "split_config_form.html", _attach_preview(context), status_code=status_code
+            request,
+            "split_config_form.html",
+            _attach_preview(context, session, user.id),
+            status_code=status_code,
         )
 
     client_ip = request.client.host if request.client else "unknown"

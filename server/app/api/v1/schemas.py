@@ -908,3 +908,20 @@ class ErrorDetail(BaseModel):
 
 class ErrorResponse(BaseModel):
     error: ErrorDetail
+
+
+class LongestActivityResponse(BaseModel):
+    """The caller's longest activity of one type over the past `days` days
+    (issue #227, API level 10), for the phone's "more than 10% longer than
+    your longest run in the last 30 days" warning. The distance and the
+    activity fields are null when there's no analysed activity of that type
+    in the window."""
+
+    activity_type: str
+    days: int
+    # Start of the window: activities that started at or after this count.
+    since: datetime
+    # The server's analysed distance of the longest activity in the window.
+    distance_meters: float | None
+    activity_id: str | None
+    started_at: datetime | None
