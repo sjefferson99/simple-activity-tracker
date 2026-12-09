@@ -52,6 +52,7 @@ from app.repositories.activities import (
     ActivityListDirection,
     ActivityListFilters,
     ActivityListGeoMode,
+    ActivityListSensor,
     ActivityListSort,
     ActivityListType,
     SqlAlchemyActivityRepository,
@@ -141,6 +142,7 @@ _MAX_RADIUS_KM = 100.0
 _DEFAULT_RADIUS_KM = 1.0
 _GEO_MODES = ("start", "finish", "either", "both")
 _ACTIVITY_TYPES = ("running", "cycling", "walking")
+_SENSORS = ("heart_rate", "cadence", "wheel")
 
 
 def _parse_per_page(raw: str) -> int | None:
@@ -250,6 +252,7 @@ def _parse_activity_filters(
     radius_km: str,
     geo: str,
     activity_type: str,
+    sensor: str = "",
 ) -> tuple[str, ActivityListFilters, list[str]]:
     """Shared by `activity_list` and `export_filtered` (issue #111) — both
     need to turn the same raw query params into an `ActivityListFilters` the
@@ -274,6 +277,10 @@ def _parse_activity_filters(
     activity_type_value: ActivityListType | None = (
         activity_type if activity_type in _ACTIVITY_TYPES else None  # type: ignore[assignment]
     )
+    # Same: a fixed <select> (issue #250), anything else is "any".
+    sensor_value: ActivityListSensor | None = (
+        sensor if sensor in _SENSORS else None  # type: ignore[assignment]
+    )
 
     filters = ActivityListFilters(
         text=q or None,
@@ -284,6 +291,7 @@ def _parse_activity_filters(
         radius_m=radius_m,
         geo=geo_mode,
         activity_type=activity_type_value,
+        sensor=sensor_value,
     )
     return q, filters, filter_errors
 
@@ -305,6 +313,7 @@ def activity_list(
     radius_km: str = "",
     geo: str = "",
     activity_type: str = "",
+    sensor: str = "",
     tab: str = "",
     owner: str = "",
 ) -> Response:
@@ -330,6 +339,7 @@ def activity_list(
         radius_km=radius_km,
         geo=geo,
         activity_type=activity_type,
+        sensor=sensor,
     )
     geo_mode = filters.geo
 
@@ -374,6 +384,7 @@ def activity_list(
         radius_km=radius_km.strip(),
         geo=geo_mode,
         activity_type=filters.activity_type or "",
+        sensor=filters.sensor or "",
         tab=tab_value,
         owner=filters.owner_id or "",
     )
@@ -984,6 +995,7 @@ def export_filtered(
     radius_km: str = "",
     geo: str = "",
     activity_type: str = "",
+    sensor: str = "",
 ) -> Response:
     """Export every activity matching the activity list's current search/
     distance/location/type filter (issue #111, extended for #129). A plain
@@ -1004,6 +1016,7 @@ def export_filtered(
         radius_km=radius_km,
         geo=geo,
         activity_type=activity_type,
+        sensor=sensor,
     )
     activities_repo = SqlAlchemyActivityRepository(session)
     result = activities_repo.list_for_user_page(

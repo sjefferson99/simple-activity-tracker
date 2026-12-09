@@ -19,6 +19,7 @@ ActivityListSort = Literal["date", "distance"]
 ActivityListDirection = Literal["asc", "desc"]
 ActivityListGeoMode = Literal["start", "finish", "either", "both"]
 ActivityListType = Literal["running", "cycling", "walking"]
+ActivityListSensor = Literal["heart_rate", "cadence", "wheel"]
 
 # LIKE needs its wildcard/escape characters escaped in user-supplied text, or
 # a search for a literal "%" or "_" would behave as a wildcard instead —
@@ -50,7 +51,9 @@ class ActivityListFilters:
     `activity_type` restricts to exactly one of running/cycling/walking
     (issue #129) — None means "any type", not "none". `owner_id` narrows the
     "Shared with me" list to one owner (issue #130); it's ignored on a user's
-    own list, which is already a single owner."""
+    own list, which is already a single owner. `sensor` keeps only
+    activities with that sensor's data (issue #250): heart rate, cadence or
+    a wheel speed sensor."""
 
     text: str | None = None
     min_m: float | None = None
@@ -61,6 +64,7 @@ class ActivityListFilters:
     geo: ActivityListGeoMode = "either"
     activity_type: ActivityListType | None = None
     owner_id: str | None = None
+    sensor: ActivityListSensor | None = None
 
     def is_active(self) -> bool:
         return (
@@ -70,6 +74,7 @@ class ActivityListFilters:
             or (self.lat is not None and self.lon is not None)
             or self.activity_type is not None
             or self.owner_id is not None
+            or self.sensor is not None
         )
 
 
@@ -342,6 +347,15 @@ class SqlAlchemyActivityRepository:
 
         if filters.activity_type is not None:
             stmt = stmt.where(Activity.activity_type == filters.activity_type)
+
+        # The outer join leaves these null/false-like for an activity with no
+        # analysis, so it never matches a sensor filter.
+        if filters.sensor == "heart_rate":
+            stmt = stmt.where(ActivityAnalysis.avg_hr_bpm.isnot(None))
+        elif filters.sensor == "cadence":
+            stmt = stmt.where(ActivityAnalysis.avg_cadence.isnot(None))
+        elif filters.sensor == "wheel":
+            stmt = stmt.where(ActivityAnalysis.has_wheel_sensor.is_(True))
 
         if filters.lat is not None and filters.lon is not None and filters.radius_m is not None:
             stmt = stmt.where(self._near_clause(filters))

@@ -27,11 +27,13 @@ from app.analysis.track_sampling import DEFAULT_MAX_POINTS, sample_track
 from app.analysis.v1 import (
     ANALYSIS_VERSION,
     AnalyzerV1,
+    avg_cadence_from_result,
     avg_hr_from_result,
     distance_and_duration_from_result,
     elapsed_and_gain_from_result,
     endpoints_from_result,
     peak_hr_from_result,
+    wheel_sensor_from_result,
 )
 from app.api.v1.activities import _split_plan_to_json
 from app.config import get_settings
@@ -194,6 +196,8 @@ def _reanalyze_one(
             "elevation_gain_m": elevation_gain_m,
             "avg_hr_bpm": avg_hr_from_result(result),
             "peak_hr_bpm": peak_hr_from_result(result),
+            "avg_cadence": avg_cadence_from_result(result),
+            "has_wheel_sensor": wheel_sensor_from_result(result),
             "track": cached_track,
             "error": error,
             "computed_at": datetime.now(UTC),

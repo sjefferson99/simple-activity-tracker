@@ -33,6 +33,15 @@
         <option value="cycling" {% if list_query.activity_type == "cycling" %}selected{% endif %}>Cycle</option>
       </select>
     </div>
+    <div>
+      <label for="activity-search-sensor">Sensor data</label>
+      <select id="activity-search-sensor" name="sensor" hx-trigger="change">
+        <option value="" {% if not list_query.sensor %}selected{% endif %}>Any</option>
+        <option value="heart_rate" {% if list_query.sensor == "heart_rate" %}selected{% endif %}>Heart rate</option>
+        <option value="cadence" {% if list_query.sensor == "cadence" %}selected{% endif %}>Cadence</option>
+        <option value="wheel" {% if list_query.sensor == "wheel" %}selected{% endif %}>Wheel speed sensor</option>
+      </select>
+    </div>
     {% if tab == "shared" %}
     <div>
       <label for="activity-search-owner">Owner</label>

@@ -2,7 +2,7 @@ import enum
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Enum, Float, ForeignKey, Integer, String
+from sqlalchemy import Boolean, Enum, Float, ForeignKey, Integer, String, false
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import JSON
 
@@ -59,6 +59,15 @@ class ActivityAnalysis(Base):
     # the default max HR (the highest over the past year) is one MAX() over
     # a column. Kept in sync by app.analysis.v1.peak_hr_from_result().
     peak_hr_bpm: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # Denormalized copies of result["cadence"]["avg_cad"] and
+    # result["wheel_sensor"] (issue #250) for the activity list's sensor data
+    # filter, alongside avg_hr_bpm for heart rate. Null/false for an activity
+    # without that data or a pending/failed analysis. Kept in sync by
+    # app.analysis.v1.avg_cadence_from_result()/wheel_sensor_from_result().
+    avg_cadence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    has_wheel_sensor: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
     computed_at: Mapped[datetime] = mapped_column(TZDateTime, nullable=False)
     # Cached output of sample_track() at DEFAULT_MAX_POINTS, computed once at
     # upload/reanalyze time instead of re-parsing the full GPX blob on every
