@@ -15,6 +15,7 @@ import 'dto/activity_list_item_dto.dart';
 import 'dto/analysis_dto.dart';
 import 'dto/live_dto.dart';
 import 'dto/login_response_dto.dart';
+import 'dto/longest_activity_dto.dart';
 import 'dto/run_dto.dart';
 import 'dto/server_info_dto.dart';
 import 'dto/split_config_dto.dart';
@@ -658,6 +659,22 @@ class HttpApiClient implements ApiClient {
           .timeout(_requestTimeout),
     );
     return UserSettingsDto.fromJson(_decodeJson(response));
+  }
+
+  @override
+  Future<LongestActivityDto> getLongestActivity({
+    required String baseUrl,
+    required String token,
+    String activityType = 'running',
+    int days = 30,
+  }) async {
+    final uri = _uri(baseUrl, '/api/v1/me/longest-activity').replace(
+      queryParameters: {'activity_type': activityType, 'days': '$days'},
+    );
+    final response = await _send(
+      () => _client.get(uri, headers: _authHeaders(token)).timeout(_requestTimeout),
+    );
+    return LongestActivityDto.fromJson(_decodeJson(response));
   }
 
   Map<String, dynamic> _decodeJson(http.Response response) =>

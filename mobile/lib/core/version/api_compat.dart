@@ -8,7 +8,7 @@ library;
 /// The server API level this app was built against. Always equal to the
 /// server's `API_LEVEL` in the same commit (`server/app/api_compat.py`) —
 /// test/core/version/api_compat_test.dart fails if they drift.
-const kAppApiLevel = 9;
+const kAppApiLevel = 10;
 
 /// The oldest server API level this app still supports. Raise it only when
 /// deliberately dropping support for older servers — every server release so
@@ -66,6 +66,10 @@ abstract final class ApiLevels {
   /// `resting_hr_bpm` and `hr_zones` (basis and five floors; null = the
   /// default 50/60/70/80/90 % of max HR).
   static const heartRateZoneSettings = 9;
+
+  /// `GET /me/longest-activity` (issue #227): the longest run in the last
+  /// 30 days, for the "more than 10% longer" warning on a planned run.
+  static const longestActivity = 10;
 }
 
 enum ServerCompatibility {
