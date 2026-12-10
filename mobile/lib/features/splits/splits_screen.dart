@@ -4,14 +4,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/audio/split_audio_settings_controller.dart';
+import '../../core/tracking/core_paces_controller.dart';
 import '../../core/tracking/longest_run_controller.dart';
 import '../../core/tracking/split_plan_controller.dart';
 import '../../core/units/units.dart';
+import '../../domain/tracking/run_paces.dart';
 import '../../domain/tracking/split_plan.dart';
 import '../../domain/tracking/split_plan_estimate.dart';
 import '../../domain/tracking/split_preference.dart';
 import '../../domain/tracking/split_target.dart';
 import 'longest_run_note.dart';
+import 'pace_widgets.dart';
 import 'saved_split_configs_section.dart';
 
 /// Configuration screen for the run's split plan (issue #99): split
@@ -27,11 +30,15 @@ class SplitsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final plan = ref.watch(splitPlanControllerProvider);
+    // Named targets (issue #277) shown with today's values; edits keep the
+    // names, and the run fills the numbers in again when it starts.
+    final plan = ref
+        .watch(splitPlanControllerProvider)
+        .withPacesFilled(ref.watch(corePacesControllerProvider).paces);
     final notifier = ref.read(splitPlanControllerProvider.notifier);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Splits')),
+      appBar: AppBar(title: const Text('Run plan')),
       body: SafeArea(
         child: RefreshIndicator(
           // Pull-to-refresh reloads the saved-configs list from the server
@@ -44,46 +51,55 @@ class SplitsScreen extends ConsumerWidget {
             unawaited(ref.read(longestRunControllerProvider.notifier).refresh());
             return refreshSavedSplitConfigs(ref);
           },
-          child: ListView(
-            // Content on this screen is usually shorter than the viewport,
-            // and a plain ListView's default physics only allow the
-            // overscroll RefreshIndicator listens for once it's already
-            // scrollable — always-scrollable physics keeps pull-to-refresh
-            // working regardless of how much content is on screen.
+          // One scrolling column, not a ListView: the screen is a handful of
+          // tall sections (the saved run plans, up to 50 split rows), and a
+          // lazy list estimated its length from whichever were built and
+          // rebuilt each one as it came back into view, so scrolling jumped.
+          // The content is bounded, so building it all is cheap.
+          child: SingleChildScrollView(
+            // Always scrollable so pull-to-refresh works even when the
+            // content is shorter than the screen.
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.all(16),
-            children: [
-              const SavedSplitConfigsSection(),
-              const SizedBox(height: 24),
-              const Divider(),
-              const SizedBox(height: 16),
-              _SplitTypeSection(plan: plan, notifier: notifier),
-              if (plan.base.kind == SplitKind.timeMin) ...[
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SavedSplitConfigsSection(),
                 const SizedBox(height: 24),
-                _DisplayUnitsSection(plan: plan, notifier: notifier),
+                const Divider(),
+                const SizedBox(height: 16),
+                _SplitTypeSection(plan: plan, notifier: notifier),
+                if (plan.base.kind == SplitKind.timeMin) ...[
+                  const SizedBox(height: 24),
+                  _DisplayUnitsSection(plan: plan, notifier: notifier),
+                ],
+                const SizedBox(height: 24),
+                const Divider(),
+                const SizedBox(height: 16),
+                _TargetsAsSection(plan: plan, notifier: notifier),
+                const SizedBox(height: 24),
+                const Divider(),
+                const SizedBox(height: 16),
+                _RunPacesSection(plan: plan, notifier: notifier),
+                const SizedBox(height: 24),
+                const Divider(),
+                const SizedBox(height: 16),
+                _PlanTypeSection(plan: plan, notifier: notifier),
+                const SizedBox(height: 16),
+                if (plan.isCustom)
+                  _CustomPlanSection(plan: plan, notifier: notifier)
+                else
+                  _RollingPlanSection(plan: plan, notifier: notifier),
+                // Issue #227: runs only; the phone's runs, plus the server's
+                // history when there's one that can say.
+                const SizedBox(height: 16),
+                const LongestRunNote(),
+                const SizedBox(height: 8),
+                const Divider(),
+                const SizedBox(height: 16),
+                const _AudioCuesSection(),
               ],
-              const SizedBox(height: 24),
-              const Divider(),
-              const SizedBox(height: 16),
-              _TargetsAsSection(plan: plan, notifier: notifier),
-              const SizedBox(height: 24),
-              const Divider(),
-              const SizedBox(height: 16),
-              _PlanTypeSection(plan: plan, notifier: notifier),
-              const SizedBox(height: 16),
-              if (plan.isCustom)
-                _CustomPlanSection(plan: plan, notifier: notifier)
-              else
-                _RollingPlanSection(plan: plan, notifier: notifier),
-              // Issue #227: runs only; the phone's runs, plus the server's
-              // history when there's one that can say.
-              const SizedBox(height: 16),
-              const LongestRunNote(),
-              const SizedBox(height: 8),
-              const Divider(),
-              const SizedBox(height: 16),
-              const _AudioCuesSection(),
-            ],
+            ),
           ),
         ),
       ),
@@ -172,10 +188,7 @@ class _AudioCuesSection extends ConsumerWidget {
 /// The [SpeedUnit] targets are entered/shown in, per [SplitPlan.targetsAsPace]
 /// and the plan's effective distance unit — one member reused across every
 /// target field on this screen.
-SpeedUnit _targetUnit(SplitPlan plan) {
-  final speedFirst = SpeedUnit.initialFor(plan.base.effectiveDistanceUnit);
-  return plan.targetsAsPace ? speedFirst.toggled : speedFirst;
-}
+SpeedUnit _targetUnit(SplitPlan plan) => targetUnitOf(plan);
 
 class _SplitTypeSection extends StatelessWidget {
   final SplitPlan plan;
@@ -418,15 +431,15 @@ class _PlanTypeSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Plan', style: Theme.of(context).textTheme.titleMedium),
+        Text('Run plan', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),
         Text(
           plan.isCustom
-              ? 'A custom plan: each split below can have its own size and '
+              ? 'A custom run plan: each split below can have its own size and '
                     'target, and a repeat runs a group of splits several '
-                    'times (intervals). Once the plan ends, splits continue '
+                    'times (intervals). Once the run plan ends, splits continue '
                     'at the base size above with no target.'
-              : 'A rolling plan: every split is the base size above, '
+              : 'A rolling run plan: every split is the base size above, '
                     'optionally with one target that applies to all of them.',
           style: Theme.of(context).textTheme.bodySmall,
         ),
@@ -449,6 +462,7 @@ class _PlanTypeSection extends StatelessWidget {
                           size: _rollingSizeInPlanUnits(plan.base),
                           targetSpeedMps: plan.rollingTargetSpeedMps,
                           targetMode: plan.rollingTargetMode,
+                          paceName: plan.rollingTargetPace,
                         ),
                       ],
                     )
@@ -493,29 +507,45 @@ class _RollingPlanSection extends StatelessWidget {
                   notifier.select(plan.copyWith(rollingTargetMode: mode)),
             ),
             const SizedBox(width: 4),
-            SizedBox(
-              width: 88,
-              child: _CommittingTextField(
-                key: ValueKey(
-                  'rolling_target-${plan.rollingTargetSpeedMps}-${unit.name}',
-                ),
-                initialValue: target != null
-                    ? formatTargetForEditing(target, unit)
-                    : '',
-                hintText: unit.isPace ? 'm:ss' : '0.0',
-                parse: (text) => unit.isPace
-                    ? parsePaceToMps(text, unit)
-                    : parseSpeedToMps(text, unit),
-                format: (v) => formatTargetForEditing(v, unit),
-                onCommit: (value) => notifier.select(
-                  plan.copyWith(rollingTargetSpeedMps: value),
+            // As on the web: what the target follows, then the number.
+            Flexible(
+              child: PacePickerButton(
+                key: const ValueKey('rolling_target_pace'),
+                plan: plan,
+                paceName: plan.rollingTargetPace,
+                unit: unit,
+                onSelected: (name) => notifier.select(
+                  name == pacePickerNumber
+                      ? plan.copyWith(clearRollingPace: true)
+                      : plan.copyWith(rollingTargetPace: name),
                 ),
               ),
             ),
-            const SizedBox(width: 8),
-            Text(unit.suffix),
-            if (target != null) ...[
+            if (plan.rollingTargetPace == null) ...[
               const SizedBox(width: 8),
+              SizedBox(
+                width: 72,
+                child: _CommittingTextField(
+                  key: ValueKey(
+                    'rolling_target-${plan.rollingTargetSpeedMps}-${unit.name}',
+                  ),
+                  initialValue: target != null
+                      ? formatTargetForEditing(target, unit)
+                      : '',
+                  hintText: unit.isPace ? 'm:ss' : '0.0',
+                  parse: (text) => unit.isPace
+                      ? parsePaceToMps(text, unit)
+                      : parseSpeedToMps(text, unit),
+                  format: (v) => formatTargetForEditing(v, unit),
+                  onCommit: (value) => notifier.select(
+                    plan.copyWith(rollingTargetSpeedMps: value),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Text(unit.suffix),
+            ],
+            if (target != null || plan.rollingTargetPace != null) ...[
               IconButton(
                 icon: const Icon(Icons.close, size: 18),
                 tooltip: 'Clear target',
@@ -525,6 +555,10 @@ class _RollingPlanSection extends StatelessWidget {
             ],
           ],
         ),
+        if (plan.rollingTargetPace != null && target == null) ...[
+          const SizedBox(height: 4),
+          _UnsetPaceHint(name: plan.rollingTargetPace!),
+        ],
         if (target != null) ...[
           const SizedBox(height: 4),
           Text(
@@ -603,12 +637,14 @@ class _CustomPlanSection extends StatelessWidget {
     // "Apply target to all" sits on the plan's first row, whichever kind of
     // entry that is.
     final VoidCallback? applyFirstTargetToAll =
-        firstSplit.targetSpeedMps == null
+        firstSplit.targetSpeedMps == null && firstSplit.paceName == null
         ? null
         : () {
-            PlannedSplit withTarget(PlannedSplit s) => s.copyWith(
+            PlannedSplit withTarget(PlannedSplit s) => PlannedSplit(
+              size: s.size,
               targetSpeedMps: firstSplit.targetSpeedMps,
               targetMode: firstSplit.targetMode,
+              paceName: firstSplit.paceName,
             );
             selectEntries([
               for (final entry in entries)
@@ -795,7 +831,7 @@ class _CustomPlanTotals extends StatelessWidget {
       key: const ValueKey('custom_plan_totals'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Plan total', style: Theme.of(context).textTheme.titleSmall),
+        Text('Total', style: Theme.of(context).textTheme.titleSmall),
         const SizedBox(height: 4),
         Text('Distance: $distanceText'),
         Text('Time: $durationText'),
@@ -1007,36 +1043,6 @@ class _CustomSplitRow extends StatelessWidget {
                 ),
               ),
               Text(isTimeKind ? '' : plan.base.effectiveDistanceUnit.label),
-              const SizedBox(width: 4),
-              _TargetModeButton(
-                key: ValueKey('custom_target_mode-$id'),
-                mode: split.targetMode,
-                unit: unit,
-                onChanged: (mode) =>
-                    onChanged(split.copyWith(targetMode: mode)),
-              ),
-              SizedBox(
-                width: 80,
-                child: _CommittingTextField(
-                  key: ValueKey(
-                    'custom_target-$id-${split.targetSpeedMps}-${unit.name}',
-                  ),
-                  initialValue: split.targetSpeedMps != null
-                      ? formatTargetForEditing(split.targetSpeedMps!, unit)
-                      : '',
-                  hintText: unit.isPace ? 'm:ss' : '0.0',
-                  parse: (text) => unit.isPace
-                      ? parsePaceToMps(text, unit)
-                      : parseSpeedToMps(text, unit),
-                  format: (v) => formatTargetForEditing(v, unit),
-                  onCommit: (target) =>
-                      onChanged(split.copyWith(targetSpeedMps: target)),
-                  allowEmpty: true,
-                  onCleared: () => onChanged(split.copyWith(clearTarget: true)),
-                ),
-              ),
-              const SizedBox(width: 4),
-              Text(unit.suffix, style: Theme.of(context).textTheme.bodySmall),
               const Spacer(),
               if (onDelete != null)
                 IconButton(
@@ -1045,6 +1051,71 @@ class _CustomSplitRow extends StatelessWidget {
                 ),
             ],
           ),
+          // The target on its own line, ordered as on the web: how it's
+          // judged, what it follows (a number or a named pace), the number.
+          Padding(
+            padding: const EdgeInsets.only(left: 28),
+            child: Row(
+              children: [
+                _TargetModeButton(
+                  key: ValueKey('custom_target_mode-$id'),
+                  mode: split.targetMode,
+                  unit: unit,
+                  onChanged: (mode) =>
+                      onChanged(split.copyWith(targetMode: mode)),
+                ),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: PacePickerButton(
+                    key: ValueKey('custom_target_pace-$id'),
+                    plan: plan,
+                    paceName: split.paceName,
+                    unit: unit,
+                    // "Number" keeps the pace's value as a typed target.
+                    onSelected: (name) => onChanged(
+                      name == pacePickerNumber
+                          ? split.copyWith(clearPace: true)
+                          : split.copyWith(paceName: name),
+                    ),
+                  ),
+                ),
+                if (split.paceName == null) ...[
+                  const SizedBox(width: 8),
+                  SizedBox(
+                    width: 80,
+                    child: _CommittingTextField(
+                      key: ValueKey(
+                        'custom_target-$id-${split.targetSpeedMps}-${unit.name}',
+                      ),
+                      initialValue: split.targetSpeedMps != null
+                          ? formatTargetForEditing(split.targetSpeedMps!, unit)
+                          : '',
+                      hintText: unit.isPace ? 'm:ss' : '0.0',
+                      parse: (text) => unit.isPace
+                          ? parsePaceToMps(text, unit)
+                          : parseSpeedToMps(text, unit),
+                      format: (v) => formatTargetForEditing(v, unit),
+                      onCommit: (target) =>
+                          onChanged(split.copyWith(targetSpeedMps: target)),
+                      allowEmpty: true,
+                      onCleared: () =>
+                          onChanged(split.copyWith(clearTarget: true)),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    unit.suffix,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (split.paceName != null && split.targetSpeedMps == null)
+            Padding(
+              padding: const EdgeInsets.only(left: 28),
+              child: _UnsetPaceHint(name: split.paceName!),
+            ),
           if (split.targetSpeedMps != null)
             Padding(
               padding: const EdgeInsets.only(left: 28),
@@ -1086,6 +1157,140 @@ class _CustomSplitRow extends StatelessWidget {
     final value = double.tryParse(text.trim());
     if (value == null || value <= 0) return null;
     return unit == DistanceUnit.mi ? value * metersPerMile : value * 1000;
+  }
+}
+
+/// Under a target that names a pace with no value: why there's no target,
+/// and that the run won't start like this (P4).
+class _UnsetPaceHint extends StatelessWidget {
+  final String name;
+
+  const _UnsetPaceHint({required this.name});
+
+  @override
+  Widget build(BuildContext context) {
+    final core = CorePace.fromKey(name);
+    return Text(
+      core != null
+          ? '${core.label} isn\'t set: set it in Settings before you start'
+          : '"$name" isn\'t defined in this run plan',
+      style: Theme.of(
+        context,
+      ).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.error),
+    );
+  }
+}
+
+/// The run plan's own named paces (issue #277): add, edit (rename or change
+/// the value; splits follow a rename) and remove one no split uses. The
+/// core paces are listed too, with where to set them.
+class _RunPacesSection extends ConsumerWidget {
+  final SplitPlan plan;
+  final SplitPlanController notifier;
+
+  const _RunPacesSection({required this.plan, required this.notifier});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final unit = _targetUnit(plan);
+    final core = ref.watch(corePacesControllerProvider).paces;
+    final theme = Theme.of(context);
+
+    String? nameErrorFor(String name, {String? except}) => paceNameError(
+      name,
+      plan.paces.map((p) => p.name).where((n) => n != except),
+    );
+
+    Future<void> edit(RunPace pace) async {
+      final updated = await showPaceDialog(
+        context,
+        title: 'Edit pace',
+        unit: unit,
+        initial: pace,
+        nameError: (name) => nameErrorFor(name, except: pace.name),
+      );
+      if (updated == null) return;
+      var next = updated.name == pace.name
+          ? plan
+          : plan.withPaceRenamed(pace.name, updated.name);
+      next = next.copyWith(
+        paces: [
+          for (final p in next.paces)
+            p.name == updated.name ? updated : p,
+        ],
+      );
+      await notifier.select(next);
+    }
+
+    Future<void> add() async {
+      final added = await showPaceDialog(
+        context,
+        title: 'Add pace',
+        unit: unit,
+        nameError: nameErrorFor,
+      );
+      if (added == null) return;
+      await notifier.select(plan.copyWith(paces: [...plan.paces, added]));
+    }
+
+    void remove(RunPace pace) {
+      if (plan.namesPace(pace.name)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '"${pace.name}" is still used by a target. Pick another for '
+              'those splits first.',
+            ),
+          ),
+        );
+        return;
+      }
+      notifier.select(
+        plan.copyWith(
+          paces: [for (final p in plan.paces) if (p.name != pace.name) p],
+        ),
+      );
+    }
+
+    final coreSummary = [
+      for (final pace in CorePace.values)
+        paceOptionLabel(pace.key, core.of(pace), unit),
+    ].join(', ');
+
+    return Column(
+      key: const ValueKey('run_paces_section'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Paces', style: theme.textTheme.titleMedium),
+        const SizedBox(height: 8),
+        Text(
+          'Name a pace here to use it in several splits. Your core paces are '
+          'set in Settings and can always be chosen: $coreSummary.',
+          style: theme.textTheme.bodySmall,
+        ),
+        for (final pace in plan.paces)
+          ListTile(
+            key: ValueKey('run_pace-${pace.name}'),
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            title: Text(pace.name),
+            subtitle: Text(formatPaceValue(pace.targetMps, unit)),
+            onTap: () => edit(pace),
+            trailing: IconButton(
+              icon: const Icon(Icons.delete_outline, size: 20),
+              tooltip: 'Remove pace',
+              onPressed: () => remove(pace),
+            ),
+          ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          key: const ValueKey('add_run_pace'),
+          onPressed: plan.paces.length >= runPacesMax ? null : add,
+          icon: const Icon(Icons.add),
+          label: const Text('Add pace'),
+        ),
+      ],
+    );
   }
 }
 

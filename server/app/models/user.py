@@ -44,3 +44,10 @@ class User(Base):
     split_targets_on_gap_default: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False
     )
+    # Issue #277: the user's core paces, {"walk": m/s, ...} for the keys in
+    # app.paces.CORE_PACES. A missing key means not set; null means none set.
+    # Read via app.paces.core_paces_of().
+    core_paces: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    # Whether the web Settings card shows core paces as "pace" or "speed".
+    # Display only; null means pace.
+    core_paces_as: Mapped[str | None] = mapped_column(String(8), nullable=True)

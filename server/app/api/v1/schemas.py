@@ -20,6 +20,7 @@ from app.analysis.hr_zones import (
     ZoneBasis,
     zone_scheme_error,
 )
+from app.paces import RUN_PACES_MAX, is_core_pace, pace_name_error
 from app.validation import (
     EMAIL_MAX_LENGTH,
     LIVE_POINTS_MAX_PER_REQUEST,
@@ -236,6 +237,10 @@ class SplitLayoutSplit(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     split: tuple[float, float | None]
+    # Issue #277 (API level 11): the split's pace name, or null for a plain
+    # number. A sibling key, not a third tuple element, so older apps reading
+    # the [size, target] pair are unaffected.
+    pace: str | None = None
 
 
 class SplitLayoutRepeat(BaseModel):
@@ -248,6 +253,19 @@ class SplitLayoutRepeat(BaseModel):
     splits: list[tuple[float, float | None]] = Field(
         min_length=1, max_length=SPLIT_CONFIG_MAX_CUSTOM_SPLITS
     )
+    # Issue #277 (API level 11): one pace name (or null) per split in the
+    # block; null/omitted means plain numbers throughout.
+    paces: list[str | None] | None = Field(default=None, max_length=SPLIT_CONFIG_MAX_CUSTOM_SPLITS)
+
+
+class RunPaceIn(BaseModel):
+    """One of a run plan's own named paces (issue #277): free-form name,
+    target speed in m/s."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    name: str = Field(max_length=200)
+    target_mps: float = Field(gt=0, allow_inf_nan=False)
 
 
 class SplitPlanIn(BaseModel):
@@ -290,6 +308,17 @@ class SplitPlanIn(BaseModel):
     layout: list[SplitLayoutSplit | SplitLayoutRepeat] | None = Field(
         default=None, max_length=SPLIT_CONFIG_MAX_CUSTOM_SPLITS
     )
+    # Issue #277 (API level 11, docs/RUN-PACES-PLAN.md): named paces. The run
+    # plan's own paces; then, in place of a number, a pace name per custom
+    # split (parallel to custom_splits, null = a plain number) or for the
+    # rolling target. A name is a core pace key (walk, slow_run, fast_run,
+    # sprint: the user's own, from Settings) or one of `paces`. Responses
+    # always carry the resolved numbers too, so older apps keep working.
+    paces: list[RunPaceIn] | None = Field(default=None, max_length=RUN_PACES_MAX)
+    rolling_target_pace: str | None = None
+    custom_target_paces: list[str | None] | None = Field(
+        default=None, max_length=SPLIT_CONFIG_MAX_CUSTOM_SPLITS
+    )
 
     @field_validator("custom_splits")
     @classmethod
@@ -327,6 +356,81 @@ class SplitPlanIn(BaseModel):
         return self
 
     @model_validator(mode="after")
+    def _validate_paces(self) -> "SplitPlanIn":
+        """Names must be valid and unique, and every reference must name a
+        core pace or one of the plan's own (P4). A run plan pace's slot takes
+        the pace's value. A core pace's slot is left as sent: storage nulls it
+        (split_plan_in_to_json), but nulling it here would also wipe the
+        resolved numbers when FastAPI re-validates a response."""
+        own: dict[str, float] = {}
+        seen: set[str] = set()
+        for pace in self.paces or []:
+            pace.name = pace.name.strip()
+            error = pace_name_error(pace.name)
+            if error is not None:
+                raise ValueError(error)
+            if pace.name.casefold() in seen:
+                raise ValueError(f'Two paces are named "{pace.name}"')
+            seen.add(pace.name.casefold())
+            own[pace.name] = pace.target_mps
+        if not self.paces:
+            self.paces = None
+
+        def check(name: str | None) -> str | None:
+            if name is not None and name not in own and not is_core_pace(name):
+                raise ValueError(f'Unknown pace "{name}": define it in the run plan\'s paces')
+            return name
+
+        def value(name: str | None, current: float | None) -> float | None:
+            return own[name] if name is not None and name in own else current
+
+        if self.rolling_target_pace is not None:
+            if self.custom_splits:
+                raise ValueError(
+                    "rolling_target_pace must not be set when custom_splits is non-empty"
+                )
+            check(self.rolling_target_pace)
+            self.rolling_target_mps = value(self.rolling_target_pace, self.rolling_target_mps)
+
+        names = self.custom_target_paces
+        if names is not None:
+            if len(names) != len(self.custom_splits):
+                raise ValueError("custom_target_paces must have one entry per custom split")
+            for name in names:
+                check(name)
+            self.custom_splits = [
+                (size, value(name, target))
+                for (size, target), name in zip(self.custom_splits, names, strict=True)
+            ]
+            if all(name is None for name in names):
+                self.custom_target_paces = None
+
+        layout_names: list[str | None] = []
+        for entry in self.layout or []:
+            if isinstance(entry, SplitLayoutRepeat):
+                block = entry.paces
+                if block is not None and len(block) != len(entry.splits):
+                    raise ValueError("A repeat block's paces must have one entry per split")
+                block = block or [None] * len(entry.splits)
+                for name in block:
+                    check(name)
+                entry.splits = [
+                    (size, value(name, target))
+                    for (size, target), name in zip(entry.splits, block, strict=True)
+                ]
+                entry.paces = block if any(n is not None for n in block) else None
+                layout_names.extend(block * entry.repeat)
+            else:
+                check(entry.pace)
+                entry.split = (entry.split[0], value(entry.pace, entry.split[1]))
+                layout_names.append(entry.pace)
+        if self.layout and any(isinstance(e, SplitLayoutRepeat) for e in self.layout):
+            expected = self.custom_target_paces or [None] * len(self.custom_splits)
+            if len(layout_names) == len(expected) and layout_names != list(expected):
+                raise ValueError("layout paces must match custom_target_paces")
+        return self
+
+    @model_validator(mode="after")
     def _validate_layout(self) -> "SplitPlanIn":
         if self.layout is None:
             return self
@@ -358,20 +462,56 @@ def split_plan_in_to_json(plan: SplitPlanIn) -> dict[str, object]:
         "targets_as": plan.targets_as,
     }
     # Target modes (issue #226) only when some target isn't "exact".
-    if plan.rolling_target_mode != "exact" and plan.rolling_target_mps is not None:
+    if plan.rolling_target_mode != "exact" and (
+        plan.rolling_target_mps is not None or plan.rolling_target_pace is not None
+    ):
         stored["rolling_target_mode"] = plan.rolling_target_mode
     if plan.custom_target_modes is not None:
         stored["custom_target_modes"] = list(plan.custom_target_modes)
     # Issue #254, only when set, so a plan without it is stored as before.
     if plan.targets_on_gap:
         stored["targets_on_gap"] = True
-    if plan.layout is not None:
-        stored["layout"] = [
-            {"repeat": e.repeat, "splits": [[size, target] for size, target in e.splits]}
-            if isinstance(e, SplitLayoutRepeat)
-            else {"split": [e.split[0], e.split[1]]}
-            for e in plan.layout
+
+    # Issue #277: pace names, only when used. A core pace's slot is stored
+    # as null, so a stored plan (or a template, or an export) never holds one
+    # user's own pace; responses fill it in per reader (app.paces.resolve_plan).
+    def stored_target(name: str | None, target: float | None) -> float | None:
+        return None if is_core_pace(name) else target
+
+    if plan.paces:
+        stored["paces"] = [{"name": p.name, "target_mps": p.target_mps} for p in plan.paces]
+    if plan.rolling_target_pace is not None:
+        stored["rolling_target_pace"] = plan.rolling_target_pace
+        stored["rolling_target_mps"] = stored_target(
+            plan.rolling_target_pace, plan.rolling_target_mps
+        )
+    names = plan.custom_target_paces
+    if names is not None:
+        stored["custom_target_paces"] = list(names)
+        stored["custom_splits"] = [
+            [size, stored_target(name, target)]
+            for (size, target), name in zip(plan.custom_splits, names, strict=True)
         ]
+    if plan.layout is not None:
+        layout: list[dict[str, object]] = []
+        for e in plan.layout:
+            if isinstance(e, SplitLayoutRepeat):
+                block = e.paces or [None] * len(e.splits)
+                item: dict[str, object] = {
+                    "repeat": e.repeat,
+                    "splits": [
+                        [size, stored_target(name, target)]
+                        for (size, target), name in zip(e.splits, block, strict=True)
+                    ],
+                }
+                if e.paces is not None:
+                    item["paces"] = list(e.paces)
+            else:
+                item = {"split": [e.split[0], stored_target(e.pace, e.split[1])]}
+                if e.pace is not None:
+                    item["pace"] = e.pace
+            layout.append(item)
+        stored["layout"] = layout
     return stored
 
 
@@ -801,6 +941,18 @@ class HeartRateZonesSetting(BaseModel):
         return self
 
 
+class CorePaces(BaseModel):
+    """The user's four core paces (issue #277, API level 11), m/s each; null
+    means not set. Run plans reference them by key. None is set by default."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    walk: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    slow_run: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    fast_run: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    sprint: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+
+
 class UserSettingsResponse(BaseModel):
     """The caller's settings (issue #245, API level 6). Zones are worked out
     from the effective max HR: `max_hr_bpm` when set, otherwise
@@ -821,13 +973,15 @@ class UserSettingsResponse(BaseModel):
     # Issue #248 (API level 9): the user's own zones; null means the default,
     # 50/60/70/80/90 % of max HR.
     hr_zones: HeartRateZonesSetting | None = None
+    # Issue #277 (API level 11): core paces for run plans.
+    core_paces: CorePaces = Field(default_factory=CorePaces)
 
 
 class UserSettingsPatch(BaseModel):
     """Only the fields present change, so an older app can never clear a
     setting it doesn't know about. `max_hr_bpm: null` clears it (back to the
     highest recorded), `resting_hr_bpm: null` clears it, and `hr_zones: null`
-    resets the zones to the default."""
+    resets the zones to the default. `core_paces` replaces all four."""
 
     model_config = ConfigDict(extra="ignore")
 
@@ -835,6 +989,9 @@ class UserSettingsPatch(BaseModel):
     split_targets_on_gap_default: bool = False
     resting_hr_bpm: int | None = Field(default=None, ge=RESTING_HR_MIN_BPM, le=RESTING_HR_MAX_BPM)
     hr_zones: HeartRateZonesSetting | None = None
+    # Issue #277: replaces all four core paces; a missing or null one is
+    # cleared. Omit the field to leave them alone.
+    core_paces: CorePaces | None = None
 
 
 class LiveSharingRequest(BaseModel):

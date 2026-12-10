@@ -38,7 +38,7 @@ _ServerCreds? _credsFrom(AsyncValue<AuthState> authState) {
 /// Only for those two calls: a 404 from delete means the config is gone.
 String _describeConfigsError(Object error) {
   if (error is ApiRejectedException && error.statusCode == 404) {
-    return 'this server is too old for saved configs — update the server to use them.';
+    return 'this server is too old for saved run plans — update the server to use them.';
   }
   return error is ApiException ? error.message : '$error';
 }
@@ -135,7 +135,7 @@ class SavedSplitConfigsSection extends ConsumerWidget {
         Row(
           children: [
             Expanded(
-              child: Text('Saved configs', style: Theme.of(context).textTheme.titleMedium),
+              child: Text('Saved run plans', style: Theme.of(context).textTheme.titleMedium),
             ),
             if (hasLibrary)
               TextButton.icon(
@@ -156,7 +156,7 @@ class SavedSplitConfigsSection extends ConsumerWidget {
             onPressed: () => Navigator.of(
               context,
             ).push(MaterialPageRoute(builder: (_) => const SettingsScreen())),
-            child: const Text('Sign in to load or save split configs'),
+            child: const Text('Sign in to load or save run plans'),
           )
         else ...[
           const _LoadFromSavedList(),
@@ -186,7 +186,7 @@ class _LoadFromSavedList extends ConsumerWidget {
           children: [
             Expanded(
               child: Text(
-                'Could not load saved configs: ${_describeConfigsError(error)}',
+                'Could not load saved run plans: ${_describeConfigsError(error)}',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
@@ -203,7 +203,7 @@ class _LoadFromSavedList extends ConsumerWidget {
           return const Padding(
             padding: EdgeInsets.symmetric(vertical: 4),
             child: Text(
-              'No saved configs yet — build a plan below, then Save as…',
+              'No saved run plans yet — build one below, then Save as…',
             ),
           );
         }
@@ -220,10 +220,10 @@ class _LoadFromSavedList extends ConsumerWidget {
                 tilePadding: EdgeInsets.zero,
                 childrenPadding: const EdgeInsets.only(left: 8),
                 initiallyExpanded: !group.isTemplate,
-                title: Text(group.title ?? 'My splits'),
+                title: Text(group.title ?? 'My run plans'),
                 subtitle: Text(
                   [
-                    '${group.configs.length} config${group.configs.length == 1 ? '' : 's'}',
+                    '${group.configs.length} run plan${group.configs.length == 1 ? '' : 's'}',
                     if (group.sourceName != null) 'templates from ${group.sourceName}',
                   ].join(' · '),
                 ),
@@ -436,7 +436,11 @@ class _SaveButtonsState extends ConsumerState<_SaveButtons> {
       name: name,
       plan: plan,
       overwrite: overwrite,
-      serverApiLevel: plan.hasRepeatBlocks || plan.hasBoundTargets
+      serverApiLevel:
+          plan.hasRepeatBlocks ||
+              plan.hasBoundTargets ||
+              plan.targetsOnGap ||
+              plan.usesPaces
           ? await _serverApiLevel(api, baseUrl, token)
           : folder != null
           ? ApiLevels.splitLibrary
@@ -459,6 +463,9 @@ class _SaveButtonsState extends ConsumerState<_SaveButtons> {
     // An older server keeps the splits but not how they're grouped.
     final note = request.plan.hasRepeatBlocks && !request.sendsLayout
         ? ' (without its repeat groups: this server is too old to store them)'
+        : request.plan.usesPaces && !request.sendsPaces
+        // Issue #277 (P7): the numbers are kept, the names aren't.
+        ? ' (with numbers, not pace names: this server is too old to store them)'
         : '';
     _snack(context, 'Saved "$name"$note');
   }
@@ -541,7 +548,7 @@ class _SaveButtonsState extends ConsumerState<_SaveButtons> {
           builder: (context) => AlertDialog(
             title: const Text('Config already exists'),
             content: Text(
-              'A split config named "$name" already exists. Replace it?',
+              'A run plan named "$name" already exists. Replace it?',
             ),
             actions: [
               TextButton(
@@ -623,7 +630,7 @@ class _SaveAsDialogState extends State<_SaveAsDialog> {
   Widget build(BuildContext context) {
     final folders = widget.folders;
     return AlertDialog(
-      title: const Text('Save split config as'),
+      title: const Text('Save run plan as'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -640,7 +647,7 @@ class _SaveAsDialogState extends State<_SaveAsDialog> {
               isExpanded: true,
               decoration: const InputDecoration(labelText: 'Folder'),
               items: [
-                const DropdownMenuItem(value: '', child: Text('Default (My splits)')),
+                const DropdownMenuItem(value: '', child: Text('Default (My run plans)')),
                 for (final folder in folders)
                   DropdownMenuItem(
                     value: folder,

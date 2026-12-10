@@ -1,4 +1,5 @@
 import '../../../domain/tracking/heart_rate_zones.dart';
+import '../../../domain/tracking/run_paces.dart';
 import '../tolerant_json.dart';
 
 /// Mirrors the server's UserSettingsResponse (`GET/PATCH /api/v1/me/settings`,
@@ -21,13 +22,24 @@ class UserSettingsDto {
   /// validate here.
   final HeartRateZoneScheme? hrZones;
 
-  const UserSettingsDto({this.maxHrBpm, this.observedMaxHrBpm, this.restingHrBpm, this.hrZones});
+  /// The user's core paces (level 11, issue #277); none set from an older
+  /// server, which the caller tells apart by API level.
+  final CorePaces corePaces;
+
+  const UserSettingsDto({
+    this.maxHrBpm,
+    this.observedMaxHrBpm,
+    this.restingHrBpm,
+    this.hrZones,
+    this.corePaces = CorePaces.none,
+  });
 
   factory UserSettingsDto.fromJson(Map<String, dynamic> json) => UserSettingsDto(
     maxHrBpm: readInt(json, 'max_hr_bpm'),
     observedMaxHrBpm: readInt(json, 'observed_max_hr_bpm'),
     restingHrBpm: readInt(json, 'resting_hr_bpm'),
     hrZones: readHeartRateZoneScheme(readMap(json, 'hr_zones')),
+    corePaces: CorePaces.fromJson(json['core_paces']),
   );
 }
 
@@ -45,7 +57,8 @@ HeartRateZoneScheme? readHeartRateZoneScheme(Map<String, dynamic>? json) {
 
 /// A `PATCH /me/settings` body: only the fields marked as present are sent,
 /// so a setting this app (or this change) doesn't touch is left alone. The
-/// caller gates resting HR and zones on `ApiLevels.heartRateZoneSettings`.
+/// caller gates resting HR and zones on `ApiLevels.heartRateZoneSettings`,
+/// and core paces on `ApiLevels.namedPaces`.
 class UserSettingsPatchDto {
   final bool hasMaxHr;
   final int? maxHrBpm;
@@ -56,6 +69,10 @@ class UserSettingsPatchDto {
   /// The default scheme (or null) is sent as null: "reset to the default".
   final HeartRateZoneScheme? hrZones;
 
+  /// All four core paces replace the server's when sent.
+  final bool hasCorePaces;
+  final CorePaces corePaces;
+
   const UserSettingsPatchDto({
     this.hasMaxHr = false,
     this.maxHrBpm,
@@ -63,9 +80,11 @@ class UserSettingsPatchDto {
     this.restingHrBpm,
     this.hasZones = false,
     this.hrZones,
+    this.hasCorePaces = false,
+    this.corePaces = CorePaces.none,
   });
 
-  bool get isEmpty => !hasMaxHr && !hasRestingHr && !hasZones;
+  bool get isEmpty => !hasMaxHr && !hasRestingHr && !hasZones && !hasCorePaces;
 
   Map<String, dynamic> toJson() {
     final zones = hrZones;
@@ -76,6 +95,7 @@ class UserSettingsPatchDto {
         'hr_zones': zones == null || zones.isDefault
             ? null
             : {'basis': zones.basis.wire, 'floors': zones.floors},
+      if (hasCorePaces) 'core_paces': corePaces.toJson(),
     };
   }
 }

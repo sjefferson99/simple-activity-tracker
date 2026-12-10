@@ -1,7 +1,8 @@
 """The caller's own settings: max heart rate (issue #245, API level 6), which
 sets the heart rate zones on the phone and the web, whether new split plans
 judge their targets on grade adjusted pace (issue #254, API level 8), and
-resting heart rate and the user's own zones (issue #248, API level 9)."""
+resting heart rate and the user's own zones (issue #248, API level 9), and
+core paces for run plans (issue #277, API level 11)."""
 
 from typing import Annotated
 
@@ -9,12 +10,18 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
 from app.analysis.hr_zones import ZoneScheme
-from app.api.v1.schemas import HeartRateZonesSetting, UserSettingsPatch, UserSettingsResponse
+from app.api.v1.schemas import (
+    CorePaces,
+    HeartRateZonesSetting,
+    UserSettingsPatch,
+    UserSettingsResponse,
+)
 from app.audit import log_audit_event
 from app.auth.current_user import CurrentUser
 from app.deps import db_session
 from app.heart_rate_settings import max_heart_rate, stored_zone_scheme, zone_scheme
 from app.models.user import User
+from app.paces import core_paces_of, stored_core_paces
 
 router = APIRouter(prefix="/api/v1/me", tags=["me"])
 
@@ -30,6 +37,7 @@ def _settings(session: Session, user: User) -> UserSettingsResponse:
         hr_zones=None
         if scheme.is_default
         else HeartRateZonesSetting(basis=scheme.basis, floors=list(scheme.floors)),
+        core_paces=CorePaces(**core_paces_of(user)),
     )
 
 
@@ -65,6 +73,10 @@ def patch_my_settings(
             else stored_zone_scheme(ZoneScheme(basis=zones.basis, floors=tuple(zones.floors)))
         )
         changed.append("hr_zones")
+    if "core_paces" in body.model_fields_set:
+        paces = body.core_paces.model_dump() if body.core_paces is not None else {}
+        user.core_paces = stored_core_paces(paces)
+        changed.append("core_paces")
     for field in changed:
         # Heart rate values are health data, so only field names are logged.
         log_audit_event(

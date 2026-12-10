@@ -124,6 +124,18 @@ select.target-mode { width: auto; flex: 0 0 auto; margin-bottom: 0; }
    row's inputs and Remove buttons in the same columns. */
 fieldset .toolbar button { margin-top: 0; }
 .custom-split-row > span:first-child { min-width: 2.25rem; }
+/* Issue #277: the pace picker, the run plan's own pace rows and the rolling
+   target sit inline at their natural width, like the controls above, with
+   the unit after a typed number. */
+select.target-pace { width: auto; flex: 0 0 auto; margin-bottom: 0; }
+.target-row input[type="text"] { width: 8rem; flex: 0 0 auto; margin-bottom: 0; }
+.pace-row { margin-bottom: 0.75rem; }
+.pace-row input[type="text"] { width: 8rem; flex: 0 0 auto; margin-bottom: 0; }
+.pace-row input[name="pace_name"] { width: 14rem; }
+.target-unit { min-width: 3.5rem; }
+/* The run plan editor's folder picker and new-folder name: wide enough for
+   a folder name, not the whole card. */
+#split-config-form #folder_choice, #split-config-form #folder_new { width: auto; min-width: 16rem; max-width: 100%; }
 
 /* A repeat block (issue #233): its count and its own rows, boxed like the
    phone's repeat card so it reads as one group. */

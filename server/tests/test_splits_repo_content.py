@@ -54,10 +54,13 @@ def test_whole_folder_reads_as_an_archive() -> None:
 
 
 def test_couch_to_5k_paces() -> None:
-    """Walks at 10:00 /km, runs at 7:30 /km, 5-minute walk either end."""
-    walk, run = 1000 / 600, 1000 / 450
+    """Walks use the user's Walk pace and runs their Slow run pace (issue
+    #277): no numbers are shipped. A 5-minute walk at either end."""
     for path in (_SPLITS / "couch-to-5k").glob("week-*.json"):
-        splits = files.parse_one(path.read_bytes()).plan["custom_splits"]
-        assert splits[0] == [300.0, pytest.approx(walk)]
-        assert splits[-1] == [300.0, pytest.approx(walk)]
-        assert {round(t, 4) for _, t in splits} <= {round(walk, 4), round(run, 4)}
+        plan = files.parse_one(path.read_bytes()).plan
+        assert {t for _, t in plan["custom_splits"]} == {None}
+        paces = plan["custom_target_paces"]
+        assert set(paces) == {"walk", "slow_run"}
+        assert plan["custom_splits"][0][0] == plan["custom_splits"][-1][0] == 300.0
+        assert paces[0] == paces[-1] == "walk"
+        assert "paces" not in plan

@@ -74,7 +74,7 @@ def _require_fetch_budget(user_id: str) -> None:
 def _get_or_404(session: Session, user_id: str, source_id: str) -> SplitSource:
     source = library.get_source(session, user_id, source_id)
     if source is None:
-        raise api_error(404, "not_found", "Split repo not found")
+        raise api_error(404, "not_found", "Template repo not found")
     return source
 
 

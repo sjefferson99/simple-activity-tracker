@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_secure_storage/test/test_flutter_secure_storage_platform.dart';
 import 'package:flutter_secure_storage_platform_interface/flutter_secure_storage_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,6 +21,7 @@ import 'package:simple_activity_tracker/core/location/location_service.dart';
 import 'package:simple_activity_tracker/core/sync/live_sharing_store.dart';
 import 'package:simple_activity_tracker/core/sync/live_upload_service.dart';
 import 'package:simple_activity_tracker/core/sync/sync_service.dart';
+import 'package:simple_activity_tracker/core/tracking/split_plan_controller.dart';
 import 'package:simple_activity_tracker/features/live_run/live_run_controller.dart';
 import 'package:simple_activity_tracker/features/live_run/live_run_state.dart';
 import 'package:wakelock_plus_platform_interface/messages.g.dart';
@@ -132,7 +135,21 @@ void main() {
       {},
     );
     tempDir = Directory.systemTemp.createTempSync('live_run_controller_test');
-    addTearDown(() => tempDir.deleteSync(recursive: true));
+    final dir = tempDir;
+    addTearDown(() async {
+      // stop() leaves a background refresh reading the run files (issue
+      // #227's longest run), and Windows can't delete a file that's still
+      // open: give that real I/O a moment to finish.
+      for (var attempt = 0; ; attempt++) {
+        try {
+          dir.deleteSync(recursive: true);
+          return;
+        } on FileSystemException {
+          if (attempt >= 20) rethrow;
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+      }
+    });
     PathProviderPlatform.instance = _FakePathProviderPlatform(tempDir.path);
     PackageInfoPlatform.instance = _FakePackageInfoPlatform();
 
@@ -196,6 +213,66 @@ void main() {
         .singleWhere((file) => file.path.endsWith('.gpx'));
     return gpx.readAsString();
   }
+
+  group('named paces at start (issue #277)', () {
+    const plan = {
+      'base': {'kind': 'timeMin', 'value': 1, 'timeSplitDisplayUnit': 'km'},
+      'customSplits': [
+        {'size': 90, 'pace': 'walk'},
+        {'size': 60, 'targetSpeedMps': 3},
+      ],
+      'targetsAsPace': true,
+    };
+
+    Future<ProviderContainer> startWith(Map<String, String> stored) async {
+      final c = container(
+        _NeverEmittingLocationService(),
+        extraOverrides: [
+          syncServiceProvider.overrideWithValue(
+            SyncService(
+              apiClient: FakeApiClient(),
+              runStore: FakeRunStore(),
+              authService: AuthService(apiClient: FakeApiClient()),
+              connectivity: FakeConnectivityMonitor(),
+              periodicRetryInterval: null,
+            ),
+          ),
+        ],
+      );
+      const storage = FlutterSecureStorage();
+      for (final MapEntry(:key, :value) in stored.entries) {
+        await storage.write(key: key, value: value);
+      }
+      // The plan loads in the background, as on a real launch.
+      c.read(splitPlanControllerProvider);
+      await pumpEventQueue();
+      final controller = c.read(liveRunControllerProvider.notifier)
+        ..acquiringTimeout = const Duration(seconds: 30);
+      await controller.start();
+      return c;
+    }
+
+    test('an unset core pace refuses to start, saying which', () async {
+      final c = await startWith({'split_plan': jsonEncode(plan)});
+      final state = c.read(liveRunControllerProvider);
+      expect(state, isA<LiveRunPlanNotReady>());
+      expect((state as LiveRunPlanNotReady).messages, ['Set your Walk pace in Settings']);
+    });
+
+    test('a set one starts, with the pace filled in', () async {
+      final c = await startWith({
+        'split_plan': jsonEncode(plan),
+        'core_paces': jsonEncode({'walk': 1.5}),
+      });
+      expect(c.read(liveRunControllerProvider), isA<LiveRunAcquiring>());
+      await c.read(liveRunControllerProvider.notifier).stop();
+      final gpx = tempDir
+          .listSync(recursive: true)
+          .whereType<File>()
+          .singleWhere((file) => file.path.endsWith('.gpx'));
+      expect(await gpx.readAsString(), contains('90@1.5;60@3'));
+    });
+  });
 
   test('each fix logs the barometer and motion around it in the GPX', () async {
     final gpx = await recordOneFix(() {

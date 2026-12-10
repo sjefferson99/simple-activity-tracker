@@ -518,6 +518,61 @@
         "title": "ChangePasswordRequest",
         "type": "object"
       },
+      "CorePaces": {
+        "description": "The user's four core paces (issue #277, API level 11), m/s each; null\nmeans not set. Run plans reference them by key. None is set by default.",
+        "properties": {
+          "fast_run": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fast Run"
+          },
+          "slow_run": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slow Run"
+          },
+          "sprint": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sprint"
+          },
+          "walk": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Walk"
+          }
+        },
+        "title": "CorePaces",
+        "type": "object"
+      },
       "DeviceOut": {
         "properties": {
           "created_at": {
@@ -1078,6 +1133,27 @@
         "title": "MySharesResponse",
         "type": "object"
       },
+      "RunPaceIn": {
+        "description": "One of a run plan's own named paces (issue #277): free-form name,\ntarget speed in m/s.",
+        "properties": {
+          "name": {
+            "maxLength": 200,
+            "title": "Name",
+            "type": "string"
+          },
+          "target_mps": {
+            "exclusiveMinimum": 0.0,
+            "title": "Target Mps",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "target_mps"
+        ],
+        "title": "RunPaceIn",
+        "type": "object"
+      },
       "ServerInfoOut": {
         "properties": {
           "api_level": {
@@ -1361,6 +1437,28 @@
       "SplitLayoutRepeat": {
         "description": "`repeat x [splits...]` in a saved config's editor layout (issue #233),\ne.g. 5 x [3:00 @ 10 km/h, 2:00 @ 7 km/h].",
         "properties": {
+          "paces": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "maxItems": 50,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paces"
+          },
           "repeat": {
             "maximum": 50.0,
             "minimum": 1.0,
@@ -1404,6 +1502,17 @@
       "SplitLayoutSplit": {
         "description": "One single split in a saved config's editor layout (issue #233).",
         "properties": {
+          "pace": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pace"
+          },
           "split": {
             "maxItems": 2,
             "minItems": 2,
@@ -1480,6 +1589,28 @@
             ],
             "title": "Custom Target Modes"
           },
+          "custom_target_paces": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "maxItems": 50,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Target Paces"
+          },
           "layout": {
             "anyOf": [
               {
@@ -1502,6 +1633,21 @@
             ],
             "title": "Layout"
           },
+          "paces": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RunPaceIn"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paces"
+          },
           "rolling_target_mode": {
             "default": "exact",
             "enum": [
@@ -1523,6 +1669,17 @@
               }
             ],
             "title": "Rolling Target Mps"
+          },
+          "rolling_target_pace": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rolling Target Pace"
           },
           "split_type": {
             "enum": [
@@ -2285,8 +2442,18 @@
         "type": "object"
       },
       "UserSettingsPatch": {
-        "description": "Only the fields present change, so an older app can never clear a\nsetting it doesn't know about. `max_hr_bpm: null` clears it (back to the\nhighest recorded), `resting_hr_bpm: null` clears it, and `hr_zones: null`\nresets the zones to the default.",
+        "description": "Only the fields present change, so an older app can never clear a\nsetting it doesn't know about. `max_hr_bpm: null` clears it (back to the\nhighest recorded), `resting_hr_bpm: null` clears it, and `hr_zones: null`\nresets the zones to the default. `core_paces` replaces all four.",
         "properties": {
+          "core_paces": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CorePaces"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "hr_zones": {
             "anyOf": [
               {
@@ -2335,6 +2502,9 @@
       "UserSettingsResponse": {
         "description": "The caller's settings (issue #245, API level 6). Zones are worked out\nfrom the effective max HR: `max_hr_bpm` when set, otherwise\n`observed_max_hr_bpm`.",
         "properties": {
+          "core_paces": {
+            "$ref": "#/components/schemas/CorePaces"
+          },
           "hr_zones": {
             "anyOf": [
               {
@@ -2435,7 +2605,7 @@
   },
   "info": {
     "title": "Simple Activity Tracker Server",
-    "version": "10"
+    "version": "11"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -3928,7 +4098,7 @@
                 "schema": {}
               }
             },
-            "description": "Split config file"
+            "description": "Run plan file"
           },
           "422": {
             "content": {

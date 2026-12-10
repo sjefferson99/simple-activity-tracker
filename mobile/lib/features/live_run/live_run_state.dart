@@ -117,3 +117,11 @@ class LiveRunPermissionDenied extends LiveRunState {
 class LiveRunServiceDisabled extends LiveRunState {
   const LiveRunServiceDisabled();
 }
+
+/// Start refused (issue #277, P4): the run plan names a pace that isn't set
+/// in Settings, or that it doesn't define. One message per missing pace.
+class LiveRunPlanNotReady extends LiveRunState {
+  final List<String> messages;
+
+  const LiveRunPlanNotReady(this.messages);
+}

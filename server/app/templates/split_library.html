@@ -1,12 +1,12 @@
 {% extends "base.html" %}
-{% block title %}Split library — Simple Activity Tracker{% endblock %}
+{% block title %}Run plan library — Simple Activity Tracker{% endblock %}
 {% block content %}
 <div class="toolbar" style="margin-bottom: 1.25rem;">
-  <h1>Split library</h1>
-  <a class="secondary button" href="/split-configs">Back to splits</a>
+  <h1>Run plan library</h1>
+  <a class="secondary button" href="/split-configs">Back to run plans</a>
 </div>
-<p class="muted">Templates come from git repos. Switch folders on to see their splits on the
-Splits page and on your phone, or off to hide them. Templates update from their repo about once a
+<p class="muted">Templates come from git repos. Switch folders on to see their run plans on the
+Run plans page and on your phone, or off to hide them. Templates update from their repo about once a
 day, and can't be edited; copy one to make your own.</p>
 
 <div id="split-library-sources">
@@ -15,15 +15,15 @@ day, and can't be edited; copy one to make your own.</p>
 
 <div class="card">
   <h2>Import and export</h2>
-  <p class="muted">Export your own split configs to back them up, move them to another server or
-  share them. Importing a file adds its configs to yours; a config exported from here replaces
+  <p class="muted">Export your own run plans to back them up, move them to another server or
+  share them. Importing a file adds its run plans to yours; a run plan exported from here replaces
   the one it came from.</p>
   <div class="toolbar">
-    <a class="secondary button" href="/split-configs/export" download>Export all my configs</a>
+    <a class="secondary button" href="/split-configs/export" download>Export all my run plans</a>
   </div>
   <form id="split-import-form" hx-post="/split-configs/import" hx-target="#split-import-result"
         hx-encoding="multipart/form-data" style="margin-top: 0.75rem;">
-    <label for="split-import-file">Import a split config file (.json)</label>
+    <label for="split-import-file">Import a run plan file (.json)</label>
     <div class="toolbar">
       <input type="file" id="split-import-file" name="file" accept=".json,application/json" required>
       <button type="submit">Import</button>

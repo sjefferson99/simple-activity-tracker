@@ -9,6 +9,7 @@ import '../../core/units/units.dart';
 import '../../domain/models/live_metrics.dart';
 import '../../domain/models/split.dart' as domain;
 import '../../domain/tracking/activity_mode.dart';
+import '../../domain/tracking/run_paces.dart';
 import '../../domain/tracking/run_phase.dart';
 import '../../domain/tracking/split_plan.dart';
 import '../../domain/tracking/split_preference.dart' show SplitKind;
@@ -112,13 +113,18 @@ class _SplitsSummaryRow extends ConsumerWidget {
         ? SpeedUnit.initialFor(plan.base.effectiveDistanceUnit).toggled
         : SpeedUnit.initialFor(plan.base.effectiveDistanceUnit);
 
+    final rollingPace = plan.rollingTargetPace;
     final summary = plan.isCustom
-        ? 'Splits: custom, ${plan.customSplits.length} splits'
+        ? 'Run plan: custom, ${plan.customSplits.length} splits'
+        // A named pace (issue #277) by name: its value is filled in at start.
+        : rollingPace != null
+        ? 'Run plan: every ${_rollingSizeLabel(plan)} '
+              '@ ${targetBoundSymbol(plan.rollingTargetMode, unit)}${paceLabel(rollingPace)}'
         : plan.rollingTargetSpeedMps != null
-        ? 'Splits: every ${_rollingSizeLabel(plan)} '
+        ? 'Run plan: every ${_rollingSizeLabel(plan)} '
               '@ ${targetBoundSymbol(plan.rollingTargetMode, unit)}'
               '${formatTargetForEditing(plan.rollingTargetSpeedMps!, unit)} ${unit.suffix}'
-        : 'Splits: every ${_rollingSizeLabel(plan)}';
+        : 'Run plan: every ${_rollingSizeLabel(plan)}';
 
     return InkWell(
       onTap: () => Navigator.of(context).push(
@@ -531,6 +537,8 @@ class _StatusLine extends StatelessWidget {
         'Accuracy: ±${accuracyMeters.toStringAsFixed(0)} m',
       LiveRunFinished() => 'Activity finished',
       LiveRunServiceDisabled() => 'Location services are turned off',
+      LiveRunPlanNotReady(:final messages) =>
+        "Can't start this run plan: ${messages.join('. ')}.",
       LiveRunPermissionDenied(forever: true) =>
         'Location permission permanently denied',
       LiveRunPermissionDenied(forever: false) => 'Location permission denied',
@@ -948,6 +956,7 @@ class _Controls extends StatelessWidget {
     return switch (state) {
       LiveRunIdle() ||
       LiveRunServiceDisabled() ||
+      LiveRunPlanNotReady() ||
       LiveRunPermissionDenied() => FilledButton(
         onPressed: controller.start,
         style: FilledButton.styleFrom(minimumSize: const Size(160, 56)),

@@ -83,9 +83,9 @@ void main() {
       expect(listCallCount, 1);
       expect(find.text('First'), findsOneWidget);
 
-      // Pull-to-refresh: a downward fling on the ListView, same gesture
+      // Pull-to-refresh: a downward fling on the scroll view, same gesture
       // RefreshIndicator's own tests use to trigger it in widget tests.
-      await tester.fling(find.byType(ListView), const Offset(0, 300), 1000);
+      await tester.fling(find.byType(SingleChildScrollView).first, const Offset(0, 300), 1000);
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
       await tester.pumpAndSettle();
@@ -115,7 +115,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Sign in to load or save split configs'), findsOneWidget);
+    expect(find.text('Sign in to load or save run plans'), findsOneWidget);
     expect(find.text('Save as…'), findsNothing);
   });
 
@@ -127,7 +127,7 @@ void main() {
           [];
     await _pumpSignedIn(tester, fake);
 
-    expect(find.textContaining('No saved configs yet'), findsOneWidget);
+    expect(find.textContaining('No saved run plans yet'), findsOneWidget);
     expect(find.text('Save as…'), findsOneWidget);
   });
 
@@ -383,7 +383,7 @@ void main() {
           throw const ApiServerException('boom', statusCode: 500);
     await _pumpSignedIn(tester, fake);
 
-    expect(find.textContaining('Could not load saved configs'), findsOneWidget);
+    expect(find.textContaining('Could not load saved run plans'), findsOneWidget);
     expect(find.byIcon(Icons.refresh), findsOneWidget);
   });
 
@@ -528,7 +528,7 @@ void main() {
     }
 
     Future<void> pullToRefresh(WidgetTester tester) async {
-      await tester.fling(find.byType(ListView), const Offset(0, 300), 1000);
+      await tester.fling(find.byType(SingleChildScrollView).first, const Offset(0, 300), 1000);
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
       await tester.pumpAndSettle();

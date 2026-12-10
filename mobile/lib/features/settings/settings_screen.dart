@@ -22,6 +22,7 @@ import '../live_run/confirm_delete_run_record.dart';
 import '../live_run/reopened_run_screen.dart';
 import '../splits/splits_screen.dart';
 import 'about_section.dart';
+import 'core_paces_section.dart';
 import 'display_section.dart';
 import 'heart_rate_zones_section.dart';
 import 'live_tracking_section.dart';
@@ -74,6 +75,10 @@ class SettingsScreen extends ConsumerWidget {
             const Divider(),
             const SizedBox(height: 16),
             const HeartRateZonesSection(),
+            const SizedBox(height: 24),
+            const Divider(),
+            const SizedBox(height: 16),
+            const CorePacesSection(),
             const SizedBox(height: 24),
             const Divider(),
             const SizedBox(height: 16),
@@ -417,11 +422,11 @@ class _SplitsSettingsLink extends ConsumerWidget {
     final subtitle = plan.isCustom
         ? 'Custom, ${plan.customSplits.length} splits'
         : 'Every ${plan.base.value} ${_unitLabel(plan.base.kind)}'
-              '${plan.rollingTargetSpeedMps != null ? ', with a target' : ''}';
+              '${plan.rollingTargetSpeedMps != null || plan.rollingTargetPace != null ? ', with a target' : ''}';
 
     return ListTile(
       contentPadding: EdgeInsets.zero,
-      title: const Text('Splits'),
+      title: const Text('Run plan'),
       subtitle: Text(subtitle),
       trailing: const Icon(Icons.chevron_right),
       onTap: () => Navigator.of(context).push(

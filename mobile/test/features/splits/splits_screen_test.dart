@@ -107,7 +107,7 @@ Future<void> _pumpWithPlan(WidgetTester tester, SplitPlan plan) async {
   await tester.pumpAndSettle();
   await tester.dragUntilVisible(
     find.byKey(const ValueKey('custom_plan_totals')),
-    find.byType(ListView),
+    find.byType(SingleChildScrollView).first,
     const Offset(0, -100),
   );
   await tester.pump();
@@ -156,7 +156,7 @@ void main() {
     await _pumpScreen(tester);
     await tester.dragUntilVisible(
       _rollingTargetField(),
-      find.byType(ListView),
+      find.byType(SingleChildScrollView).first,
       const Offset(0, -100),
     );
 
@@ -171,7 +171,7 @@ void main() {
     await _pumpScreen(tester);
     await tester.dragUntilVisible(
       _rollingTargetField(),
-      find.byType(ListView),
+      find.byType(SingleChildScrollView).first,
       const Offset(0, -100),
     );
 
@@ -193,7 +193,7 @@ void main() {
 
     await tester.dragUntilVisible(
       find.text('Custom'),
-      find.byType(ListView),
+      find.byType(SingleChildScrollView).first,
       const Offset(0, -100),
     );
     await tester.pump();
@@ -203,7 +203,7 @@ void main() {
     // size — scroll it into view before asserting on it.
     await tester.dragUntilVisible(
       find.text('Add split'),
-      find.byType(ListView),
+      find.byType(SingleChildScrollView).first,
       const Offset(0, -100),
     );
 
@@ -304,7 +304,7 @@ void main() {
     // visible while the button beside it, further right/below, still isn't.
     await tester.dragUntilVisible(
       _customSplitDeleteButton(0),
-      find.byType(ListView),
+      find.byType(SingleChildScrollView).first,
       const Offset(0, -100),
     );
     await tester.pump();
@@ -359,7 +359,7 @@ void main() {
       final countField = _splitCountField();
       await tester.dragUntilVisible(
         countField,
-        find.byType(ListView),
+        find.byType(SingleChildScrollView).first,
         const Offset(0, -100),
       );
       await tester.enterText(countField, '1');
@@ -426,7 +426,7 @@ void main() {
 
       await tester.dragUntilVisible(
         find.text('Custom'),
-        find.byType(ListView),
+        find.byType(SingleChildScrollView).first,
         const Offset(0, -100),
       );
       await tester.pump();
@@ -436,7 +436,7 @@ void main() {
       final countField = _splitCountField();
       await tester.dragUntilVisible(
         countField,
-        find.byType(ListView),
+        find.byType(SingleChildScrollView).first,
         const Offset(0, -100),
       );
       await tester.pump();
@@ -506,7 +506,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.dragUntilVisible(
         find.text('#1'),
-        find.byType(ListView),
+        find.byType(SingleChildScrollView).first,
         const Offset(0, -300),
       );
 
@@ -562,7 +562,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.dragUntilVisible(
         find.text('#1'),
-        find.byType(ListView),
+        find.byType(SingleChildScrollView).first,
         const Offset(0, -300),
       );
 
@@ -675,7 +675,7 @@ void main() {
       );
       await tester.dragUntilVisible(
         find.text('Add repeat'),
-        find.byType(ListView),
+        find.byType(SingleChildScrollView).first,
         const Offset(0, -100),
       );
 

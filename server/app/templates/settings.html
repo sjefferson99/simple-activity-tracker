@@ -15,6 +15,15 @@
     {% include "partials/heart_rate_form.html" %}
   </div>
 </div>
+<div class="card" id="paces" style="max-width: 420px;">
+  <h2>Paces</h2>
+  <p class="muted">Your own walk, run and sprint paces. Run plans can use them by name, so one
+  change here updates every run plan that uses them, including templates. Nothing is set for you:
+  choose paces that suit you.</p>
+  <div id="paces-area">
+    {% include "partials/core_paces_form.html" %}
+  </div>
+</div>
 <div class="card" id="split-targets" style="max-width: 420px;">
   <h2>Split targets</h2>
   <p class="muted">Grade adjusted pace is the pace on flat ground that would take the same effort, so a slow climb isn't a missed target. It applies to runs and walks with altitude; anything else is judged on actual pace.</p>

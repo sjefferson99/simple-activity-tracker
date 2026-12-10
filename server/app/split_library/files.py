@@ -138,7 +138,7 @@ def parse_one(data: bytes | str | object) -> ParsedConfig:
     """A single-config file (a template repo file). Raises DocumentError."""
     document = _load_json(data)
     if not isinstance(document, dict) or document.get("format") != FORMAT_ONE:
-        raise DocumentError(f'not a split config file (expected "format": "{FORMAT_ONE}")')
+        raise DocumentError(f'not a run plan file (expected "format": "{FORMAT_ONE}")')
     try:
         return _entry_to_parsed(_OneDocument.model_validate(document))
     except ValidationError as exc:
@@ -151,12 +151,12 @@ def parse_document(data: bytes | str | object) -> tuple[list[ParsedConfig], list
     whole is unusable."""
     document = _load_json(data)
     if not isinstance(document, dict):
-        raise DocumentError("not a split config file")
+        raise DocumentError("not a run plan file")
     if document.get("format") == FORMAT_ONE:
         return [parse_one(document)], []
     if document.get("format") != FORMAT_BUNDLE:
         raise DocumentError(
-            f'not a split config file (expected "format": "{FORMAT_BUNDLE}" or "{FORMAT_ONE}")'
+            f'not a run plan file (expected "format": "{FORMAT_BUNDLE}" or "{FORMAT_ONE}")'
         )
     try:
         bundle = _BundleDocument.model_validate(document)

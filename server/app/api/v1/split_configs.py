@@ -14,6 +14,7 @@ doc — a small, manually curated list, same reasoning as /api/v1/me/devices).
 
 import json
 import re
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
@@ -36,6 +37,7 @@ from app.auth.current_user import CurrentUser
 from app.auth.rate_limit import account_action_rate_limiter
 from app.deps import db_session
 from app.models.split_config import SplitConfig
+from app.paces import core_paces_of, resolve_plan
 from app.repositories.split_configs import SqlAlchemySplitConfigRepository
 from app.split_library import files, library
 
@@ -53,12 +55,15 @@ def _plan_to_json(plan: SplitPlanIn) -> dict[str, object]:
     return split_plan_in_to_json(plan)
 
 
-def config_out(visible: library.VisibleConfig) -> SplitConfigOut:
+def config_out(visible: library.VisibleConfig, core: Mapping[str, float | None]) -> SplitConfigOut:
+    """`core` is the reading user's core paces (issue #277): every pace name
+    in the plan gets its number filled in for them, so an app that only
+    reads numbers still gets the targets."""
     config = visible.config
     return SplitConfigOut(
         id=config.id,
         name=config.name,
-        plan=SplitPlanIn.model_validate(config.plan),
+        plan=SplitPlanIn.model_validate(resolve_plan(config.plan, core)),
         created_at=config.created_at,
         updated_at=config.updated_at,
         uid=config.uid,
@@ -73,8 +78,11 @@ def config_out(visible: library.VisibleConfig) -> SplitConfigOut:
     )
 
 
-def _own_out(config: SplitConfig) -> SplitConfigOut:
-    return config_out(library.VisibleConfig(config=config, folder_name=config.folder, source=None))
+def _own_out(config: SplitConfig, user: object) -> SplitConfigOut:
+    return config_out(
+        library.VisibleConfig(config=config, folder_name=config.folder, source=None),
+        core_paces_of(user),
+    )
 
 
 def _require_rate_limit(request: Request) -> None:
@@ -86,7 +94,7 @@ def _read_only_error() -> Exception:
     return api_error(
         403,
         "read_only",
-        "This is a template from a split repo and can't be changed. Copy it to make your own.",
+        "This run plan is a template from a repo and can't be changed. Copy it to make your own.",
     )
 
 
@@ -111,8 +119,9 @@ def list_split_configs(
     sorted by name. Older apps see templates as ordinary configs they can
     load, which is what hiding a folder controls (docs/SPLIT-LIBRARY-PLAN.md L7)."""
     schedule_due_syncs(session, user.id, background_tasks)
+    core = core_paces_of(user)
     return SplitConfigListResponse(
-        configs=[config_out(v) for v in library.list_visible(session, user.id)]
+        configs=[config_out(v, core) for v in library.list_visible(session, user.id)]
     )
 
 
@@ -161,7 +170,7 @@ def export_response(document: dict[str, object], filename: str) -> Response:
 
 @router.get(
     "/export",
-    responses={200: {"content": {"application/json": {}}, "description": "Split config file"}},
+    responses={200: {"content": {"application/json": {}}, "description": "Run plan file"}},
 )
 def export_split_configs(
     user: CurrentUser,
@@ -174,7 +183,7 @@ def export_split_configs(
     bundle of those; otherwise every own config, or those in `folder`."""
     built = build_export(session, user.id, folder=folder, ids=config_id or [])
     if built is None:
-        raise api_error(404, "not_found", "Split config not found")
+        raise api_error(404, "not_found", "Run plan not found")
     return export_response(*built)
 
 
@@ -215,8 +224,8 @@ def get_split_config(
 ) -> SplitConfigOut:
     visible = library.visible_config(session, user.id, config_id)
     if visible is None:
-        raise api_error(404, "not_found", "Split config not found")
-    return config_out(visible)
+        raise api_error(404, "not_found", "Run plan not found")
+    return config_out(visible, core_paces_of(user))
 
 
 @router.post("", response_model=SplitConfigOut)
@@ -243,7 +252,7 @@ def create_split_config(
                 existing.folder = body.folder
             existing.updated_at = datetime.now(UTC)
             session.flush()
-            return _own_out(existing)
+            return _own_out(existing, user)
 
     now = datetime.now(UTC)
     config = SplitConfig(
@@ -268,10 +277,10 @@ def create_split_config(
         raise api_error(
             409,
             "name_conflict",
-            f"A split config named '{body.name}' already exists. Retry with overwrite=true "
+            f"A run plan named '{body.name}' already exists. Retry with overwrite=true "
             "to replace it.",
         ) from exc
-    return _own_out(config)
+    return _own_out(config, user)
 
 
 @router.patch("/{config_id}", response_model=SplitConfigOut)
@@ -286,16 +295,14 @@ def patch_split_config(
     repo = SqlAlchemySplitConfigRepository(session)
     config = repo.get_for_user(user.id, config_id)
     if config is None:
-        raise api_error(404, "not_found", "Split config not found")
+        raise api_error(404, "not_found", "Run plan not found")
     if config.read_only:
         raise _read_only_error()
 
     if body.name is not None and body.name != config.name:
         collision = repo.get_by_name_for_user(user.id, body.name)
         if collision is not None and collision.id != config.id:
-            raise api_error(
-                409, "name_conflict", f"A split config named '{body.name}' already exists."
-            )
+            raise api_error(409, "name_conflict", f"A run plan named '{body.name}' already exists.")
         config.name = body.name
     if body.plan is not None:
         config.plan = _plan_to_json(body.plan)
@@ -303,7 +310,7 @@ def patch_split_config(
         config.folder = files.clean_folder(body.folder)
     config.updated_at = datetime.now(UTC)
     session.flush()
-    return _own_out(config)
+    return _own_out(config, user)
 
 
 @router.delete("/{config_id}", status_code=204)
@@ -317,7 +324,7 @@ def delete_split_config(
     repo = SqlAlchemySplitConfigRepository(session)
     config = repo.get_for_user(user.id, config_id)
     if config is None:
-        raise api_error(404, "not_found", "Split config not found")
+        raise api_error(404, "not_found", "Run plan not found")
     if config.read_only:
         raise _read_only_error()
     repo.delete(config)
