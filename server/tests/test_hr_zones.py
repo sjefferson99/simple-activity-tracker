@@ -149,6 +149,8 @@ def test_settings_start_empty(app_client, auth_headers) -> None:
         "split_targets_on_gap_default": False,
         "resting_hr_bpm": None,
         "hr_zones": None,
+        # Issue #277: none set by default.
+        "core_paces": {"walk": None, "slow_run": None, "fast_run": None, "sprint": None},
     }
 
 
@@ -190,6 +192,8 @@ def test_observed_max_is_the_highest_peak_in_the_past_year(app_client, auth_head
         "split_targets_on_gap_default": False,
         "resting_hr_bpm": None,
         "hr_zones": None,
+        # Issue #277: none set by default.
+        "core_paces": {"walk": None, "slow_run": None, "fast_run": None, "sprint": None},
     }
 
 
