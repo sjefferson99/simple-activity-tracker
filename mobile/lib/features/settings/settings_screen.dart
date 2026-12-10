@@ -422,7 +422,7 @@ class _SplitsSettingsLink extends ConsumerWidget {
     final subtitle = plan.isCustom
         ? 'Custom, ${plan.customSplits.length} splits'
         : 'Every ${plan.base.value} ${_unitLabel(plan.base.kind)}'
-              '${plan.rollingTargetSpeedMps != null ? ', with a target' : ''}';
+              '${plan.rollingTargetSpeedMps != null || plan.rollingTargetPace != null ? ', with a target' : ''}';
 
     return ListTile(
       contentPadding: EdgeInsets.zero,

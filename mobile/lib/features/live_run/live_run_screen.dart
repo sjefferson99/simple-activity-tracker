@@ -9,6 +9,7 @@ import '../../core/units/units.dart';
 import '../../domain/models/live_metrics.dart';
 import '../../domain/models/split.dart' as domain;
 import '../../domain/tracking/activity_mode.dart';
+import '../../domain/tracking/run_paces.dart';
 import '../../domain/tracking/run_phase.dart';
 import '../../domain/tracking/split_plan.dart';
 import '../../domain/tracking/split_preference.dart' show SplitKind;
@@ -111,8 +112,13 @@ class _SplitsSummaryRow extends ConsumerWidget {
         ? SpeedUnit.initialFor(plan.base.effectiveDistanceUnit).toggled
         : SpeedUnit.initialFor(plan.base.effectiveDistanceUnit);
 
+    final rollingPace = plan.rollingTargetPace;
     final summary = plan.isCustom
         ? 'Run plan: custom, ${plan.customSplits.length} splits'
+        // A named pace (issue #277) by name: its value is filled in at start.
+        : rollingPace != null
+        ? 'Run plan: every ${_rollingSizeLabel(plan)} '
+              '@ ${targetBoundSymbol(plan.rollingTargetMode, unit)}${paceLabel(rollingPace)}'
         : plan.rollingTargetSpeedMps != null
         ? 'Run plan: every ${_rollingSizeLabel(plan)} '
               '@ ${targetBoundSymbol(plan.rollingTargetMode, unit)}'
