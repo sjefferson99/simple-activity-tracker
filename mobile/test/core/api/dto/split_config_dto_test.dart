@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_activity_tracker/core/api/dto/split_config_dto.dart';
 import 'package:simple_activity_tracker/core/version/api_compat.dart';
+import 'package:simple_activity_tracker/domain/tracking/run_paces.dart';
 import 'package:simple_activity_tracker/domain/tracking/split_plan.dart';
 import 'package:simple_activity_tracker/domain/tracking/split_preference.dart';
 
@@ -301,6 +302,139 @@ void main() {
         final dto = SplitConfigDto.fromJson(configJson(bad));
         expect(dto.plan.hasRepeatBlocks, isFalse, reason: '$bad');
         expect(dto.plan.customSplits, hasLength(7));
+      }
+    });
+  });
+
+  group('named paces (issue #277)', () {
+    const base = SplitPreference(kind: SplitKind.timeMin, value: 1);
+    const walk = PlannedSplit(size: 90, targetSpeedMps: 1.6, paceName: 'walk');
+    const run = PlannedSplit(size: 60, targetSpeedMps: 2.5, paceName: 'C25K stride');
+    final plan = const SplitPlan(
+      base: base,
+      paces: [RunPace(name: 'C25K stride', targetMps: 2.5)],
+    ).copyWith(
+      customEntries: const [
+        SingleSplitEntry(walk),
+        RepeatBlock(count: 2, splits: [run, walk]),
+      ],
+    );
+
+    Map<String, dynamic> configJson(Map<String, dynamic> extra) => {
+      'id': 'c1',
+      'name': 'C25K',
+      'plan': {
+        'split_type': 'time_min',
+        'split_value': 1,
+        'custom_splits': [
+          [90.0, 1.6],
+          [60.0, 2.5],
+          [90.0, 1.6],
+          [60.0, 2.5],
+          [90.0, 1.6],
+        ],
+        'targets_as': 'pace',
+        ...extra,
+      },
+      'created_at': '2026-01-01T00:00:00Z',
+      'updated_at': '2026-01-01T00:00:00Z',
+    };
+
+    test('a level-10 server gets the names, layout included', () {
+      final request = SplitConfigSaveRequestDto(
+        name: 'C25K',
+        plan: plan,
+        serverApiLevel: ApiLevels.namedPaces,
+      );
+      expect(request.sendsPaces, isTrue);
+      final json = request.toJson()['plan'] as Map<String, dynamic>;
+      expect(json['paces'], [
+        {'name': 'C25K stride', 'target_mps': 2.5},
+      ]);
+      expect(json['custom_target_paces'], ['walk', 'C25K stride', 'walk', 'C25K stride', 'walk']);
+      // The numbers still go too, so the plan runs without the names.
+      expect(json['custom_splits'][1], [60.0, 2.5]);
+      final layout = json['layout'] as List;
+      expect(layout[0]['pace'], 'walk');
+      expect(layout[1]['paces'], ['C25K stride', 'walk']);
+    });
+
+    test('older servers get the numbers only', () {
+      final request = SplitConfigSaveRequestDto(
+        name: 'C25K',
+        plan: plan,
+        serverApiLevel: ApiLevels.namedPaces - 1,
+      );
+      expect(request.sendsPaces, isFalse);
+      final json = request.toJson()['plan'] as Map<String, dynamic>;
+      for (final key in ['paces', 'custom_target_paces', 'rolling_target_pace']) {
+        expect(json.containsKey(key), isFalse, reason: key);
+      }
+      expect((json['layout'] as List)[0].containsKey('pace'), isFalse);
+    });
+
+    test('a rolling pace is sent alone, and only for a rolling plan', () {
+      const rolling = SplitPlan(base: base, rollingTargetSpeedMps: 3, rollingTargetPace: 'fast_run');
+      final json = SplitConfigSaveRequestDto(
+        name: 'R',
+        plan: rolling,
+        serverApiLevel: kAppApiLevel,
+      ).toJson()['plan'] as Map<String, dynamic>;
+      expect(json['rolling_target_pace'], 'fast_run');
+      expect(json['rolling_target_mps'], 3);
+      expect(json.containsKey('custom_target_paces'), isFalse);
+    });
+
+    test('live session metadata never carries names', () {
+      final json = splitPlanWireJson(plan);
+      expect(json.containsKey('paces'), isFalse);
+      expect(json.containsKey('custom_target_paces'), isFalse);
+    });
+
+    test('reads the names back, repeat blocks included', () {
+      final dto = SplitConfigDto.fromJson(
+        configJson({
+          'paces': [
+            {'name': 'C25K stride', 'target_mps': 2.5},
+          ],
+          'custom_target_paces': ['walk', 'C25K stride', 'walk', 'C25K stride', 'walk'],
+          'layout': [
+            {
+              'split': [90.0, 1.6],
+              'pace': 'walk',
+            },
+            {
+              'repeat': 2,
+              'splits': [
+                [60.0, 2.5],
+                [90.0, 1.6],
+              ],
+              'paces': ['C25K stride', 'walk'],
+            },
+          ],
+        }),
+      );
+      expect(dto.plan, plan);
+    });
+
+    test('missing or mismatched names are ignored, never a throw', () {
+      for (final extra in <Map<String, dynamic>>[
+        {},
+        {'custom_target_paces': 'walk'},
+        {
+          'custom_target_paces': ['walk'],
+        },
+        {'paces': 'nonsense', 'rolling_target_pace': 3},
+        {
+          'paces': [
+            {'name': '', 'target_mps': 2},
+            {'name': 'ok', 'target_mps': -1},
+          ],
+        },
+      ]) {
+        final dto = SplitConfigDto.fromJson(configJson(extra));
+        expect(dto.plan.usesPaces, isFalse, reason: '$extra');
+        expect(dto.plan.customSplits, hasLength(5));
       }
     });
   });

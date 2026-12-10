@@ -83,9 +83,9 @@ void main() {
       expect(listCallCount, 1);
       expect(find.text('First'), findsOneWidget);
 
-      // Pull-to-refresh: a downward fling on the ListView, same gesture
+      // Pull-to-refresh: a downward fling on the scroll view, same gesture
       // RefreshIndicator's own tests use to trigger it in widget tests.
-      await tester.fling(find.byType(ListView), const Offset(0, 300), 1000);
+      await tester.fling(find.byType(SingleChildScrollView).first, const Offset(0, 300), 1000);
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
       await tester.pumpAndSettle();
@@ -528,7 +528,7 @@ void main() {
     }
 
     Future<void> pullToRefresh(WidgetTester tester) async {
-      await tester.fling(find.byType(ListView), const Offset(0, 300), 1000);
+      await tester.fling(find.byType(SingleChildScrollView).first, const Offset(0, 300), 1000);
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
       await tester.pumpAndSettle();

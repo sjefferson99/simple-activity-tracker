@@ -1,7 +1,6 @@
 # Named paces plan (issue #277)
 
-Status: **server, web, wording and Couch to 5K implemented on `server-277-run-paces`, awaiting sign-off.** Web and server first; the phone
-follows once the approach is signed off (§6).
+Status: **server, web, wording and Couch to 5K signed off; phone (§6) implemented on `server-277-run-paces`, awaiting sign-off.**
 
 ## 0. Terminology (owner, 2026-12-09)
 
@@ -163,13 +162,25 @@ keeps the splits without targets.
    longer quoting paces, README documents `paces`/references.
 5. Container verification per the server workflow, then hand-off.
 
-## 6. Phone (after web sign-off)
+## 6. Phone
 
-Read `core_paces` from `/me/settings` (level ≥ 10) and cache it. Keep pace
-names in the loaded plan (`PlannedSplit` gains a pace name), resolve at run
-start, and refuse to start with "Set your Walk pace in Settings" if a
-referenced pace is missing (P4). Editor parity with §4. Against a level < 10
-server: unchanged behaviour, numbers only.
+- **Core paces:** Settings → Paces, cached on the phone (`CorePacesController`)
+  and synced with `/me/settings` from level 10 like the heart rate settings;
+  phone-only against an older server or signed out. Entered in the current run
+  plan's units.
+- **Run plans:** `PlannedSplit.paceName`, `SplitPlan.paces` and
+  `rollingTargetPace`, kept in local storage. Read from the server tolerantly
+  (names ignored if missing or not lined up); sent only to a level ≥ 10
+  server, alongside the numbers. Older servers get numbers only, and Save says
+  so (P7). Live session metadata never carries names.
+- **Editor:** a Paces section for the run plan's own paces (add, edit, rename
+  follows through, remove refused while used), and a picker after each target
+  (Number, the four core paces with their values or "(not set)", the run
+  plan's paces). The editor shows targets with today's values.
+- **Run start (P4):** waits for the stored paces, refuses with
+  `LiveRunPlanNotReady` ("Set your Walk pace in Settings") if a named pace is
+  unset or undefined, else fills the numbers in; the run itself (GPX, upload,
+  live) only ever sees numbers.
 
 ## 7. Open questions
 

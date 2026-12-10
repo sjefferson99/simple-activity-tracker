@@ -527,6 +527,8 @@ class _StatusLine extends StatelessWidget {
         'Accuracy: ±${accuracyMeters.toStringAsFixed(0)} m',
       LiveRunFinished() => 'Activity finished',
       LiveRunServiceDisabled() => 'Location services are turned off',
+      LiveRunPlanNotReady(:final messages) =>
+        "Can't start this run plan: ${messages.join('. ')}.",
       LiveRunPermissionDenied(forever: true) =>
         'Location permission permanently denied',
       LiveRunPermissionDenied(forever: false) => 'Location permission denied',
@@ -944,6 +946,7 @@ class _Controls extends StatelessWidget {
     return switch (state) {
       LiveRunIdle() ||
       LiveRunServiceDisabled() ||
+      LiveRunPlanNotReady() ||
       LiveRunPermissionDenied() => FilledButton(
         onPressed: controller.start,
         style: FilledButton.styleFrom(minimumSize: const Size(160, 56)),

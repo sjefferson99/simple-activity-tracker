@@ -1,3 +1,4 @@
+import '../../../domain/tracking/run_paces.dart';
 import '../../../domain/tracking/split_plan.dart';
 import '../../../domain/tracking/split_preference.dart';
 import '../../../domain/tracking/split_target.dart';
@@ -75,12 +76,21 @@ class SplitConfigDto {
     final modes = modesJson is List && modesJson.length == customSplitsJson.length
         ? [for (final m in modesJson) SplitTargetMode.fromWire(m)]
         : null;
+    // Pace names (issue #277; API level 10+), the same way: one per custom
+    // split, ignored when missing or not lined up. The numbers beside them
+    // are the server's, filled in from this user's paces.
+    final pacesJson = json['custom_target_paces'];
+    final paceNames =
+        pacesJson is List && pacesJson.length == customSplitsJson.length
+        ? [for (final p in pacesJson) p is String && p.isNotEmpty ? p : null]
+        : null;
     final customSplits = [
       for (var i = 0; i < customSplitsJson.length; i++)
         PlannedSplit(
           size: (customSplitsJson[i][0] as num).toDouble(),
           targetSpeedMps: (customSplitsJson[i][1] as num?)?.toDouble(),
           targetMode: modes?[i] ?? SplitTargetMode.exact,
+          paceName: paceNames?[i],
         ),
     ];
     return SplitPlan(
@@ -95,29 +105,40 @@ class SplitConfigDto {
       targetsAsPace: (json['targets_as'] as String?) != 'speed',
       // Issue #271 (API level 8+): absent from older servers, i.e. false.
       targetsOnGap: json['targets_on_gap'] == true,
+      paces: switch (json['paces']) {
+        final List<dynamic> list => [for (final p in list) ?RunPace.fromJson(p)],
+        _ => const [],
+      },
+      rollingTargetPace: customSplits.isEmpty ? readString(json, 'rolling_target_pace') : null,
     );
   }
 
-  /// [layout] with each split's target mode filled in from [customSplits]
-  /// (the wire layout carries sizes and targets only): a single split takes
-  /// its own position's mode, a repeat block's splits their first
-  /// repetition's. [SplitPlan.validLayout] then drops the grouping if the
-  /// repetitions' modes disagree, never the plan.
+  /// [layout] with each split's target mode and pace name filled in from
+  /// [customSplits] (the layout is read for its sizes and grouping): a
+  /// single split takes its own position's, a repeat block's splits their
+  /// first repetition's. [SplitPlan.validLayout] then drops the grouping if
+  /// the repetitions disagree, never the plan.
   static List<PlanEntry> _withModes(
     List<PlanEntry> layout,
     List<PlannedSplit> customSplits,
   ) {
-    SplitTargetMode modeAt(int position) => position < customSplits.length
-        ? customSplits[position].targetMode
-        : SplitTargetMode.exact;
+    PlannedSplit fill(PlannedSplit split, int position) {
+      if (position >= customSplits.length) return split;
+      final source = customSplits[position];
+      return PlannedSplit(
+        size: split.size,
+        targetSpeedMps: split.targetSpeedMps,
+        targetMode: source.targetMode,
+        paceName: source.paceName,
+      );
+    }
+
     final result = <PlanEntry>[];
     var position = 0;
     for (final entry in layout) {
       switch (entry) {
         case SingleSplitEntry(:final split):
-          result.add(
-            SingleSplitEntry(split.copyWith(targetMode: modeAt(position))),
-          );
+          result.add(SingleSplitEntry(fill(split, position)));
           position += 1;
         case RepeatBlock(:final count, :final splits):
           result.add(
@@ -125,7 +146,7 @@ class SplitConfigDto {
               count: count,
               splits: [
                 for (var j = 0; j < splits.length; j++)
-                  splits[j].copyWith(targetMode: modeAt(position + j)),
+                  fill(splits[j], position + j),
               ],
             ),
           );
@@ -217,6 +238,11 @@ class SplitConfigSaveRequestDto {
   bool get sendsTargetsOnGap =>
       plan.targetsOnGap && serverApiLevel >= ApiLevels.splitTargetsOnGap;
 
+  /// Whether this save keeps [plan]'s named paces (issue #277). An older
+  /// server gets the numbers only, so the names are lost (P7, #289).
+  bool get sendsPaces =>
+      plan.usesPaces && serverApiLevel >= ApiLevels.namedPaces;
+
   Map<String, dynamic> toJson() => {
     'name': name,
     'plan': splitPlanWireJson(
@@ -224,6 +250,7 @@ class SplitConfigSaveRequestDto {
       includeLayout: sendsLayout,
       includeTargetModes: sendsTargetModes,
       includeTargetsOnGap: sendsTargetsOnGap,
+      includePaces: sendsPaces,
     ),
     if (overwrite) 'overwrite': true,
     if (sendsFolder) 'folder': folder!.trim(),
@@ -241,13 +268,18 @@ class SplitConfigSaveRequestDto {
 /// with [includeTargetModes] (a server at [ApiLevels.splitTargetModes]+),
 /// and only when some target isn't exact. `targets_on_gap` (issue #271) is
 /// only sent with [includeTargetsOnGap] (a server at
-/// [ApiLevels.splitTargetsOnGap]+), and only when set.
+/// [ApiLevels.splitTargetsOnGap]+), and only when set. Named paces (issue
+/// #277) only with [includePaces] (a server at [ApiLevels.namedPaces]+); the
+/// numbers beside them are always sent, so the plan still runs without them.
 Map<String, dynamic> splitPlanWireJson(
   SplitPlan plan, {
   bool includeLayout = false,
   bool includeTargetModes = false,
   bool includeTargetsOnGap = false,
-}) => {
+  bool includePaces = false,
+}) {
+  final splitPaces = includePaces && plan.isCustom && plan.customSplits.any((s) => s.paceName != null);
+  return {
   'split_type': plan.base.gpxSplitType,
   'split_value': plan.base.value,
   if (!plan.isCustom && plan.rollingTargetSpeedMps != null)
@@ -266,19 +298,28 @@ Map<String, dynamic> splitPlanWireJson(
       'rolling_target_mode': plan.rollingTargetMode.wireName,
   },
   if (includeTargetsOnGap && plan.targetsOnGap) 'targets_on_gap': true,
+  if (includePaces && plan.paces.isNotEmpty)
+    'paces': [for (final p in plan.paces) p.toJson()],
+  if (splitPaces)
+    'custom_target_paces': [for (final s in plan.customSplits) s.paceName],
+  if (includePaces && !plan.isCustom && plan.rollingTargetPace != null)
+    'rolling_target_pace': plan.rollingTargetPace,
   if (includeLayout && plan.hasRepeatBlocks)
     'layout': [
       for (final entry in plan.customLayout)
         switch (entry) {
           SingleSplitEntry(:final split) => {
             'split': [split.size, split.targetSpeedMps],
+            if (splitPaces) 'pace': split.paceName,
           },
           RepeatBlock(:final count, :final splits) => {
             'repeat': count,
             'splits': [
               for (final s in splits) [s.size, s.targetSpeedMps],
             ],
+            if (splitPaces) 'paces': [for (final s in splits) s.paceName],
           },
         },
     ],
-};
+  };
+}

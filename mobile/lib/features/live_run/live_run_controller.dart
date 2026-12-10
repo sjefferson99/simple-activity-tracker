@@ -29,6 +29,7 @@ import '../../core/sync/file_run_store.dart';
 import '../../core/sync/live_upload_service.dart';
 import '../../core/sync/sync_service.dart';
 import '../../core/tracking/activity_mode_controller.dart';
+import '../../core/tracking/core_paces_controller.dart';
 import '../../core/tracking/split_plan_controller.dart';
 import '../../core/units/units.dart' show DistanceUnit, SpeedUnit;
 import '../../domain/models/current_split_info.dart';
@@ -164,6 +165,18 @@ class LiveRunController extends Notifier<LiveRunState> {
   };
 
   Future<void> start() async {
+    // Issue #277 (P4): a run plan naming a pace that isn't set or defined
+    // doesn't start. Awaits the stored paces, so a cold start isn't judged
+    // against the empty default.
+    await ref.read(corePacesControllerProvider.notifier).ensureLoaded();
+    final corePaces = ref.read(corePacesControllerProvider).paces;
+    final requestedPlan = ref.read(splitPlanControllerProvider);
+    final missingPaces = requestedPlan.missingPaces(corePaces);
+    if (missingPaces.isNotEmpty) {
+      state = LiveRunPlanNotReady(missingPaces);
+      return;
+    }
+
     final service = ref.read(locationServiceProvider);
     final permission = await service.requestPermission();
 
@@ -204,7 +217,8 @@ class LiveRunController extends Notifier<LiveRunState> {
     // the toggle may have moved on by then.
     _activityMode = ref.read(activityModeControllerProvider);
     _displaySpeed = CalibratedDisplaySpeed.forMode(_activityMode!);
-    _splitPlan = ref.read(splitPlanControllerProvider);
+    // Named paces filled in with today's values: the run uses numbers only.
+    _splitPlan = requestedPlan.withPacesFilled(corePaces);
     // Fixed for the run's duration, same rationale as _activityMode/
     // _splitPlan above — a mid-run settings change on the Splits screen
     // (already possible while paused) can't retroactively change what an

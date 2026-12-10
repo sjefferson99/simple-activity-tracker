@@ -1,4 +1,5 @@
 import '../../core/units/units.dart' show DistanceUnit;
+import 'run_paces.dart';
 import 'split_preference.dart';
 import 'split_target.dart';
 
@@ -22,35 +23,51 @@ class PlannedSplit {
   /// cleared, so re-entering a target keeps the mode the split had.
   final SplitTargetMode targetMode;
 
+  /// The named pace this split's target follows (issue #277): a core pace's
+  /// key or one of the run plan's own paces. [targetSpeedMps] then holds the
+  /// value it was last filled in with (null when unset); it's filled in
+  /// again at run start ([SplitPlan.withPacesFilled]).
+  final String? paceName;
+
   const PlannedSplit({
     required this.size,
     this.targetSpeedMps,
     this.targetMode = SplitTargetMode.exact,
+    this.paceName,
   });
 
+  /// [clearTarget] also drops the pace: a typed number replaces both.
   PlannedSplit copyWith({
     double? size,
     double? targetSpeedMps,
     bool clearTarget = false,
     SplitTargetMode? targetMode,
+    String? paceName,
+    bool clearPace = false,
   }) => PlannedSplit(
     size: size ?? this.size,
     targetSpeedMps: clearTarget
         ? null
         : (targetSpeedMps ?? this.targetSpeedMps),
     targetMode: targetMode ?? this.targetMode,
+    paceName: clearTarget || clearPace ? null : (paceName ?? this.paceName),
   );
 
   Map<String, Object?> toJson() => {
     'size': size,
     if (targetSpeedMps != null) 'targetSpeedMps': targetSpeedMps,
     if (targetMode.isBound) 'targetMode': targetMode.wireName,
+    if (paceName != null) 'pace': paceName,
   };
 
   factory PlannedSplit.fromJson(Map<String, Object?> json) => PlannedSplit(
     size: (json['size'] as num).toDouble(),
     targetSpeedMps: (json['targetSpeedMps'] as num?)?.toDouble(),
     targetMode: SplitTargetMode.fromWire(json['targetMode']),
+    paceName: switch (json['pace']) {
+      final String name when name.isNotEmpty => name,
+      _ => null,
+    },
   );
 
   @override
@@ -58,10 +75,11 @@ class PlannedSplit {
       other is PlannedSplit &&
       other.size == size &&
       other.targetSpeedMps == targetSpeedMps &&
-      other.targetMode == targetMode;
+      other.targetMode == targetMode &&
+      other.paceName == paceName;
 
   @override
-  int get hashCode => Object.hash(size, targetSpeedMps, targetMode);
+  int get hashCode => Object.hash(size, targetSpeedMps, targetMode, paceName);
 }
 
 /// One entry of a custom plan as the editor lays it out (issue #225): a
@@ -198,6 +216,14 @@ class SplitPlan {
   /// `sat:split_targets_on_gap` so the server judges it the same way.
   final bool targetsOnGap;
 
+  /// The run plan's own named paces (issue #277), which its splits can name
+  /// alongside the core paces from Settings.
+  final List<RunPace> paces;
+
+  /// The named pace the rolling target follows, like
+  /// [PlannedSplit.paceName]; ignored for a custom plan.
+  final String? rollingTargetPace;
+
   const SplitPlan({
     required this.base,
     this.rollingTargetSpeedMps,
@@ -206,6 +232,8 @@ class SplitPlan {
     this.customLayout = const [],
     this.targetsAsPace = true,
     this.targetsOnGap = false,
+    this.paces = const [],
+    this.rollingTargetPace,
   });
 
   static const SplitPlan defaultPlan = SplitPlan(
@@ -258,6 +286,85 @@ class SplitPlan {
     if (isCustom) return customSplits[splitIndex].targetMode;
     return rollingTargetMode;
   }
+
+  /// The pace names the plan's targets follow, in run order (repeats
+  /// included): the custom splits', or the rolling target's.
+  Iterable<String> get usedPaceNames => isCustom
+      ? customSplits.map((s) => s.paceName).nonNulls
+      : [?rollingTargetPace];
+
+  /// Whether the plan defines or names any pace, so a save keeps them.
+  bool get usesPaces => paces.isNotEmpty || usedPaceNames.isNotEmpty;
+
+  /// Why this plan can't start with [core] (P4): one message per pace it
+  /// names that isn't set or defined. Empty when it can.
+  List<String> missingPaces(CorePaces core) =>
+      missingPaceMessages(usedPaceNames, core, paces);
+
+  /// This plan with every named target's number filled in from [core] and
+  /// [paces]; a pace that isn't set or defined leaves no target. Names are
+  /// kept. Used at run start, and by the editor to show current values.
+  SplitPlan withPacesFilled(CorePaces core) {
+    double? valueOf(String name) => paceValue(name, core, paces);
+    PlannedSplit fill(PlannedSplit split) {
+      final name = split.paceName;
+      if (name == null) return split;
+      return PlannedSplit(
+        size: split.size,
+        targetSpeedMps: valueOf(name),
+        targetMode: split.targetMode,
+        paceName: name,
+      );
+    }
+
+    final rollingPace = rollingTargetPace;
+    return _mapSplits(
+      fill,
+      rollingTarget: rollingPace != null ? (valueOf(rollingPace),) : null,
+    );
+  }
+
+  /// This plan with every target that names [from] naming [to] instead, and
+  /// the run plan pace itself renamed: a rename in the editor.
+  SplitPlan withPaceRenamed(String from, String to) => _mapSplits(
+    (s) => s.paceName == from ? s.copyWith(paceName: to) : s,
+    paces: [for (final p in paces) p.name == from ? p.copyWith(name: to) : p],
+    rollingTargetPace: rollingTargetPace == from ? to : rollingTargetPace,
+  );
+
+  /// Whether a target names [name] (custom splits, or the rolling target).
+  bool namesPace(String name) => usedPaceNames.contains(name);
+
+  /// A copy with [map] applied to every custom split, in both the flat list
+  /// and the layout, so the layout still expands to the list. A
+  /// [rollingTarget] record replaces the rolling target, null included.
+  SplitPlan _mapSplits(
+    PlannedSplit Function(PlannedSplit) map, {
+    (double?,)? rollingTarget,
+    List<RunPace>? paces,
+    String? rollingTargetPace,
+  }) => SplitPlan(
+    base: base,
+    rollingTargetSpeedMps: rollingTarget != null
+        ? rollingTarget.$1
+        : rollingTargetSpeedMps,
+    rollingTargetMode: rollingTargetMode,
+    customSplits: [for (final s in customSplits) map(s)],
+    customLayout: [
+      for (final entry in customLayout)
+        switch (entry) {
+          SingleSplitEntry(:final split) => SingleSplitEntry(map(split)),
+          RepeatBlock(:final count, :final splits) => RepeatBlock(
+            count: count,
+            splits: [for (final s in splits) map(s)],
+          ),
+        },
+    ],
+    targetsAsPace: targetsAsPace,
+    targetsOnGap: targetsOnGap,
+    paces: paces ?? this.paces,
+    rollingTargetPace: rollingTargetPace ?? this.rollingTargetPace,
+  );
 
   /// Whether any target in the plan is judged other than exactly.
   bool get hasBoundTargets => isCustom
@@ -329,6 +436,8 @@ class SplitPlan {
       'customLayout': [for (final e in customLayout) e.toJson()],
     'targetsAsPace': targetsAsPace,
     if (targetsOnGap) 'targetsOnGap': true,
+    if (paces.isNotEmpty) 'paces': [for (final p in paces) p.toJson()],
+    if (rollingTargetPace != null) 'rollingTargetPace': rollingTargetPace,
   };
 
   /// Parses a previously-persisted plan, or null if the JSON is malformed —
@@ -374,6 +483,16 @@ class SplitPlan {
         customLayout: customLayout,
         targetsAsPace: json['targetsAsPace'] as bool? ?? true,
         targetsOnGap: json['targetsOnGap'] == true,
+        paces: switch (json['paces']) {
+          final List<Object?> list => [
+            for (final p in list) ?RunPace.fromJson(p),
+          ],
+          _ => const [],
+        },
+        rollingTargetPace: switch (json['rollingTargetPace']) {
+          final String name when name.isNotEmpty => name,
+          _ => null,
+        },
       );
     } catch (_) {
       return null;
@@ -444,6 +563,9 @@ class SplitPlan {
     List<PlanEntry>? customEntries,
     bool? targetsAsPace,
     bool? targetsOnGap,
+    List<RunPace>? paces,
+    String? rollingTargetPace,
+    bool clearRollingPace = false,
   }) {
     // [customEntries] (the editor's grouped form) sets both the flat list
     // and the layout; a bare [customSplits] replaces the plan with single
@@ -471,6 +593,11 @@ class SplitPlan {
       customLayout: layout,
       targetsAsPace: targetsAsPace ?? this.targetsAsPace,
       targetsOnGap: targetsOnGap ?? this.targetsOnGap,
+      paces: paces ?? this.paces,
+      // Clearing the rolling target (or typing a number) drops its pace.
+      rollingTargetPace: clearRollingTarget || clearRollingPace
+          ? null
+          : (rollingTargetPace ?? this.rollingTargetPace),
     );
   }
 
@@ -483,7 +610,9 @@ class SplitPlan {
       _listEquals(other.customSplits, customSplits) &&
       _listEquals(other.customLayout, customLayout) &&
       other.targetsAsPace == targetsAsPace &&
-      other.targetsOnGap == targetsOnGap;
+      other.targetsOnGap == targetsOnGap &&
+      _listEquals(other.paces, paces) &&
+      other.rollingTargetPace == rollingTargetPace;
 
   @override
   int get hashCode => Object.hash(
@@ -494,6 +623,8 @@ class SplitPlan {
     Object.hashAll(customLayout),
     targetsAsPace,
     targetsOnGap,
+    Object.hashAll(paces),
+    rollingTargetPace,
   );
 }
 

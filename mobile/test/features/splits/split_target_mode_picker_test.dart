@@ -42,7 +42,7 @@ Future<ProviderContainer> _pump(WidgetTester tester, SplitPlan plan) async {
 Future<void> _reveal(WidgetTester tester, Finder finder) async {
   await tester.dragUntilVisible(
     finder,
-    find.byType(ListView),
+    find.byType(SingleChildScrollView).first,
     const Offset(0, -100),
   );
   await tester.pumpAndSettle();

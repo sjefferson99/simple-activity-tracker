@@ -436,7 +436,11 @@ class _SaveButtonsState extends ConsumerState<_SaveButtons> {
       name: name,
       plan: plan,
       overwrite: overwrite,
-      serverApiLevel: plan.hasRepeatBlocks || plan.hasBoundTargets
+      serverApiLevel:
+          plan.hasRepeatBlocks ||
+              plan.hasBoundTargets ||
+              plan.targetsOnGap ||
+              plan.usesPaces
           ? await _serverApiLevel(api, baseUrl, token)
           : folder != null
           ? ApiLevels.splitLibrary
@@ -459,6 +463,9 @@ class _SaveButtonsState extends ConsumerState<_SaveButtons> {
     // An older server keeps the splits but not how they're grouped.
     final note = request.plan.hasRepeatBlocks && !request.sendsLayout
         ? ' (without its repeat groups: this server is too old to store them)'
+        : request.plan.usesPaces && !request.sendsPaces
+        // Issue #277 (P7): the numbers are kept, the names aren't.
+        ? ' (with numbers, not pace names: this server is too old to store them)'
         : '';
     _snack(context, 'Saved "$name"$note');
   }
