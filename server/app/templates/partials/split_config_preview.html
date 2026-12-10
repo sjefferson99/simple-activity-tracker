@@ -43,4 +43,17 @@
   {% elif preview.per_split %}
     <p class="muted">At target: {{ preview.per_split }}</p>
   {% endif %}
+  {# Issue #227: injury risk rises when a run is more than 10% longer than
+     the longest run in the previous 30 days. #}
+  {% set longest = preview.longest_run %}
+  {% if longest %}
+    {% if longest.previous is none %}
+    <p class="muted" data-testid="plan-longest-run">No runs in the last {{ longest.days }} days.</p>
+    {% else %}
+    <p class="muted" data-testid="plan-longest-run">Longest run in the last {{ longest.days }} days: {{ longest.previous.distance_m | distance_km }}.</p>
+    {% if preview.plan_kind == "custom" and longest.over_guideline %}
+    <p class="warning-banner" data-testid="plan-longest-run-warning">This plan is {{ "%.0f"|format(longest.percent_longer|round(0, 'ceil')) }}% longer than your longest run in the last {{ longest.days }} days. Runs more than 10% longer have been linked to more overuse injuries. Consider a shorter plan.</p>
+    {% endif %}
+    {% endif %}
+  {% endif %}
 </div>

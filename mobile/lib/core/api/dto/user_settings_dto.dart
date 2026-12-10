@@ -22,7 +22,7 @@ class UserSettingsDto {
   /// validate here.
   final HeartRateZoneScheme? hrZones;
 
-  /// The user's core paces (level 10, issue #277); none set from an older
+  /// The user's core paces (level 11, issue #277); none set from an older
   /// server, which the caller tells apart by API level.
   final CorePaces corePaces;
 

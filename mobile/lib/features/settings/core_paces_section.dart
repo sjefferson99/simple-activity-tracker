@@ -7,7 +7,7 @@ import '../../domain/tracking/run_paces.dart';
 import '../splits/pace_widgets.dart';
 
 /// Settings → Paces (issue #277): the four core paces run plans can name.
-/// Synced with the server's Settings page from API level 10; otherwise kept
+/// Synced with the server's Settings page from API level 11; otherwise kept
 /// on this phone. Entered in the current run plan's units (pace or speed,
 /// km or mi).
 class CorePacesSection extends ConsumerStatefulWidget {

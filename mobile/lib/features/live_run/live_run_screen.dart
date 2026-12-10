@@ -21,6 +21,7 @@ import '../devices/sensor_status_button.dart';
 import '../export_help/export_help_screen.dart';
 import '../heart_rate/heart_rate_zone_colors.dart';
 import '../settings/settings_screen.dart';
+import '../splits/longest_run_note.dart';
 import '../splits/splits_screen.dart';
 import 'live_badge.dart';
 import 'live_run_controller.dart';
@@ -332,7 +333,10 @@ class LiveRunScreen extends ConsumerWidget {
             // only for running — cycling hides splits entirely (issue #99
             // D8), so a row promising split configuration here would be
             // misleading in cycling mode.
-            if (canSwitchActivityMode && !isCycling) const _SplitsSummaryRow(),
+            if (canSwitchActivityMode && !isCycling) ...[
+              const _SplitsSummaryRow(),
+              const LongestRunWarningLine(),
+            ],
             // Before an activity only: a sensor battery near the end
             // (issue #266). Never during one (no mid-activity alerts).
             if (canSwitchActivityMode) const LowSensorBatteryBanner(),

@@ -2,7 +2,7 @@
 sets the heart rate zones on the phone and the web, whether new split plans
 judge their targets on grade adjusted pace (issue #254, API level 8), and
 resting heart rate and the user's own zones (issue #248, API level 9), and
-core paces for run plans (issue #277, API level 10)."""
+core paces for run plans (issue #277, API level 11)."""
 
 from typing import Annotated
 

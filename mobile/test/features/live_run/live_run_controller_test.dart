@@ -135,7 +135,21 @@ void main() {
       {},
     );
     tempDir = Directory.systemTemp.createTempSync('live_run_controller_test');
-    addTearDown(() => tempDir.deleteSync(recursive: true));
+    final dir = tempDir;
+    addTearDown(() async {
+      // stop() leaves a background refresh reading the run files (issue
+      // #227's longest run), and Windows can't delete a file that's still
+      // open: give that real I/O a moment to finish.
+      for (var attempt = 0; ; attempt++) {
+        try {
+          dir.deleteSync(recursive: true);
+          return;
+        } on FileSystemException {
+          if (attempt >= 20) rethrow;
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+      }
+    });
     PathProviderPlatform.instance = _FakePathProviderPlatform(tempDir.path);
     PackageInfoPlatform.instance = _FakePackageInfoPlatform();
 

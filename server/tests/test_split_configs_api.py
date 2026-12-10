@@ -430,7 +430,7 @@ class TestLayout:
         create = self._create(app_client, auth_headers, _layout_plan())
         assert create.status_code == 200
         layout = create.json()["plan"]["layout"]
-        # pace/paces (issue #277, API level 10) are null without pace names.
+        # pace/paces (issue #277, API level 11) are null without pace names.
         assert layout[1] == {"repeat": 3, "splits": [[180.0, 2.78], [120.0, 1.94]], "paces": None}
         assert layout[0] == {"split": [600.0, None], "pace": None}
         config_id = create.json()["id"]

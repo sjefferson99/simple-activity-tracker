@@ -76,7 +76,7 @@ class SplitConfigDto {
     final modes = modesJson is List && modesJson.length == customSplitsJson.length
         ? [for (final m in modesJson) SplitTargetMode.fromWire(m)]
         : null;
-    // Pace names (issue #277; API level 10+), the same way: one per custom
+    // Pace names (issue #277; API level 11+), the same way: one per custom
     // split, ignored when missing or not lined up. The numbers beside them
     // are the server's, filled in from this user's paces.
     final pacesJson = json['custom_target_paces'];

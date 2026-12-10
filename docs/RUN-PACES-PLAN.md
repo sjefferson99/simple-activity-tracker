@@ -114,7 +114,7 @@ keeps the splits without targets.
 - `rolling_target_pace` only for a rolling run plan, same rule as
   `rolling_target_mps`.
 
-## 3. API (level 10, additive)
+## 3. API (level 11, additive)
 
 - `SplitPlanIn`/`SplitConfigOut.plan` gain `paces`, `rolling_target_pace`,
   `custom_target_paces` and the layout `pace`/`paces` keys.
@@ -124,7 +124,7 @@ keeps the splits without targets.
   phone uploads resolved numbers, so an activity's split plan records the
   speeds actually targeted. Recording pace names on the activity (a new
   `sat:` extension) is a later, separate change.
-- VERSIONING.md §2 row for level 10; `openapi.json` regenerated;
+- VERSIONING.md §2 row for level 11; `openapi.json` regenerated;
   `kAppApiLevel` bumped with the app-side constants only (no app behaviour
   until §6).
 
@@ -154,7 +154,7 @@ keeps the splits without targets.
 1. Server: `core_paces` column + migration, `/me/settings` field, Settings
    card. Tests.
 2. Server: `SplitPlanIn` pace fields, validation, storage normalisation,
-   per-request resolution, export rule, layout keys. API level 10,
+   per-request resolution, export rule, layout keys. API level 11 (level 10 went to #227),
    VERSIONING row, openapi. Tests, including an old-shape run (level 0–9
    client) round-tripping unchanged and resolution with unset core paces.
 3. Web editor + views (§4).
@@ -165,12 +165,12 @@ keeps the splits without targets.
 ## 6. Phone
 
 - **Core paces:** Settings → Paces, cached on the phone (`CorePacesController`)
-  and synced with `/me/settings` from level 10 like the heart rate settings;
+  and synced with `/me/settings` from level 11 like the heart rate settings;
   phone-only against an older server or signed out. Entered in the current run
   plan's units.
 - **Run plans:** `PlannedSplit.paceName`, `SplitPlan.paces` and
   `rollingTargetPace`, kept in local storage. Read from the server tolerantly
-  (names ignored if missing or not lined up); sent only to a level ≥ 10
+  (names ignored if missing or not lined up); sent only to a level ≥ 11
   server, alongside the numbers. Older servers get numbers only, and Save says
   so (P7). Live session metadata never carries names.
 - **Editor:** a Paces section for the run plan's own paces (add, edit, rename

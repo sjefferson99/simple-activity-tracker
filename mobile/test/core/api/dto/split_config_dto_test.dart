@@ -340,7 +340,7 @@ void main() {
       'updated_at': '2026-01-01T00:00:00Z',
     };
 
-    test('a level-10 server gets the names, layout included', () {
+    test('a level-11 server gets the names, layout included', () {
       final request = SplitConfigSaveRequestDto(
         name: 'C25K',
         plan: plan,

@@ -30,6 +30,7 @@ import '../../core/sync/live_upload_service.dart';
 import '../../core/sync/sync_service.dart';
 import '../../core/tracking/activity_mode_controller.dart';
 import '../../core/tracking/core_paces_controller.dart';
+import '../../core/tracking/longest_run_controller.dart';
 import '../../core/tracking/split_plan_controller.dart';
 import '../../core/units/units.dart' show DistanceUnit, SpeedUnit;
 import '../../domain/models/current_split_info.dart';
@@ -447,6 +448,8 @@ class LiveRunController extends Notifier<LiveRunState> {
     // summary screen, which is already showing by this point.
     ref.read(syncServiceProvider).runFinished();
     unawaited(ref.read(liveUploadServiceProvider).finishRun(metrics));
+    // Issue #227: the run just saved may be the new longest for the warning.
+    unawaited(ref.read(longestRunControllerProvider.notifier).refresh());
 
     // Export after the state switch, not before — a slow or failed copy
     // must never delay showing the run summary. exportedTo starts null and

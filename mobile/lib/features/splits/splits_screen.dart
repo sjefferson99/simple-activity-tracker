@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/audio/split_audio_settings_controller.dart';
 import '../../core/tracking/core_paces_controller.dart';
+import '../../core/tracking/longest_run_controller.dart';
 import '../../core/tracking/split_plan_controller.dart';
 import '../../core/units/units.dart';
 import '../../domain/tracking/run_paces.dart';
@@ -10,6 +13,7 @@ import '../../domain/tracking/split_plan.dart';
 import '../../domain/tracking/split_plan_estimate.dart';
 import '../../domain/tracking/split_preference.dart';
 import '../../domain/tracking/split_target.dart';
+import 'longest_run_note.dart';
 import 'pace_widgets.dart';
 import 'saved_split_configs_section.dart';
 
@@ -41,7 +45,12 @@ class SplitsScreen extends ConsumerWidget {
           // (issue #126 follow-up) — the rest of the screen has nothing to
           // "refresh" (it's all local, immediately-persisted state), so this
           // only ever needs to touch the saved-configs provider.
-          onRefresh: () => refreshSavedSplitConfigs(ref),
+          onRefresh: () {
+            // Issue #227's longest run updates on its own; the spinner
+            // only waits for the saved configs.
+            unawaited(ref.read(longestRunControllerProvider.notifier).refresh());
+            return refreshSavedSplitConfigs(ref);
+          },
           // One scrolling column, not a ListView: the screen is a handful of
           // tall sections (the saved run plans, up to 50 split rows), and a
           // lazy list estimated its length from whichever were built and
@@ -81,7 +90,11 @@ class SplitsScreen extends ConsumerWidget {
                   _CustomPlanSection(plan: plan, notifier: notifier)
                 else
                   _RollingPlanSection(plan: plan, notifier: notifier),
-                const SizedBox(height: 24),
+                // Issue #227: runs only; the phone's runs, plus the server's
+                // history when there's one that can say.
+                const SizedBox(height: 16),
+                const LongestRunNote(),
+                const SizedBox(height: 8),
                 const Divider(),
                 const SizedBox(height: 16),
                 const _AudioCuesSection(),

@@ -364,6 +364,11 @@ String formatActivityDate(DateTime dateTime) {
   return '${dateTime.day} ${_monthNames[dateTime.month - 1]} ${dateTime.year}, $hour:$minute';
 }
 
+/// Formats a local [dateTime] as "6 Dec": a recent date, where the year
+/// and time would be noise (issue #227's longest run in the last 30 days).
+String formatShortDate(DateTime dateTime) =>
+    '${dateTime.day} ${_monthNames[dateTime.month - 1]}';
+
 /// Speaks a duration as "m:ss" would be spelled out — "4 minutes 12
 /// seconds" (or just "12 seconds" under a minute) — for text-to-speech
 /// (issue #125), which reads a colon-formatted string as nonsense.

@@ -21,7 +21,7 @@ class CorePaceSettings {
   /// Changed on this phone and not on a server yet.
   final bool pending;
 
-  /// Signed in to a server older than API level 10: the paces stay on this
+  /// Signed in to a server older than API level 11: the paces stay on this
   /// phone, and run plans saved there lose their pace names.
   final bool serverUnsupported;
 
@@ -74,7 +74,7 @@ final corePacesControllerProvider = NotifierProvider<CorePacesController, CorePa
   CorePacesController.new,
 );
 
-/// The core paces, synced with `/me/settings` from API level 10 the same way
+/// The core paces, synced with `/me/settings` from API level 11 the same way
 /// as the heart rate settings: a change is kept on the phone first, then
 /// sent; the server's value wins on a refresh unless a change from here is
 /// still waiting. Signed out or on an older server they're the phone's alone.

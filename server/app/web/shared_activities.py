@@ -86,7 +86,7 @@ def shared_activity_splits(
     if activity is None:
         return _not_found(request, user)
     return splits_fragment_response(
-        request, activity, split_type, split_value, f"/shared/activities/{activity.id}"
+        request, session, activity, split_type, split_value, f"/shared/activities/{activity.id}"
     )
 
 

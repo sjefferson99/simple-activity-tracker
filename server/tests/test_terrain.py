@@ -1,6 +1,7 @@
 """Terrain-model elevation correction — issue #5."""
 
 import gzip
+import re
 import struct
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -308,3 +309,21 @@ def test_activity_page_says_whether_heights_were_corrected(
     page = app_client.get(f"/activities/{activity_id}").text
     assert "Heights corrected to terrain data" in page
     assert "m off" in page
+
+
+def test_resplitting_a_track_without_altitude_keeps_the_terrain_heights(
+    app_client, auth_headers, sample_gpx_bytes, monkeypatch
+) -> None:
+    """Issue #273: the web split-size control re-runs the analysis, and must
+    correct the track to terrain first, as the stored analysis did."""
+    _enable(monkeypatch)
+    _place_sample_tile()
+    no_altitude = re.sub(rb"\s*<ele>[^<]*</ele>", b"", sample_gpx_bytes)
+    activity_id = upload_sample_activity(app_client, auth_headers, no_altitude).json()["id"]
+    assert _terrain_of(activity_id)["method"] == "profile"
+    web_login(app_client, "admin@example.com", "admin-password-123")
+
+    table = app_client.get(
+        f"/activities/{activity_id}/splits", params={"split_type": "distance_km", "split_value": 1}
+    ).text
+    assert 'data-testid="split-gap"' in table

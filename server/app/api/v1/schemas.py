@@ -237,7 +237,7 @@ class SplitLayoutSplit(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     split: tuple[float, float | None]
-    # Issue #277 (API level 10): the split's pace name, or null for a plain
+    # Issue #277 (API level 11): the split's pace name, or null for a plain
     # number. A sibling key, not a third tuple element, so older apps reading
     # the [size, target] pair are unaffected.
     pace: str | None = None
@@ -253,7 +253,7 @@ class SplitLayoutRepeat(BaseModel):
     splits: list[tuple[float, float | None]] = Field(
         min_length=1, max_length=SPLIT_CONFIG_MAX_CUSTOM_SPLITS
     )
-    # Issue #277 (API level 10): one pace name (or null) per split in the
+    # Issue #277 (API level 11): one pace name (or null) per split in the
     # block; null/omitted means plain numbers throughout.
     paces: list[str | None] | None = Field(default=None, max_length=SPLIT_CONFIG_MAX_CUSTOM_SPLITS)
 
@@ -308,7 +308,7 @@ class SplitPlanIn(BaseModel):
     layout: list[SplitLayoutSplit | SplitLayoutRepeat] | None = Field(
         default=None, max_length=SPLIT_CONFIG_MAX_CUSTOM_SPLITS
     )
-    # Issue #277 (API level 10, docs/RUN-PACES-PLAN.md): named paces. The run
+    # Issue #277 (API level 11, docs/RUN-PACES-PLAN.md): named paces. The run
     # plan's own paces; then, in place of a number, a pace name per custom
     # split (parallel to custom_splits, null = a plain number) or for the
     # rolling target. A name is a core pace key (walk, slow_run, fast_run,
@@ -942,7 +942,7 @@ class HeartRateZonesSetting(BaseModel):
 
 
 class CorePaces(BaseModel):
-    """The user's four core paces (issue #277, API level 10), m/s each; null
+    """The user's four core paces (issue #277, API level 11), m/s each; null
     means not set. Run plans reference them by key. None is set by default."""
 
     model_config = ConfigDict(extra="ignore")
@@ -973,7 +973,7 @@ class UserSettingsResponse(BaseModel):
     # Issue #248 (API level 9): the user's own zones; null means the default,
     # 50/60/70/80/90 % of max HR.
     hr_zones: HeartRateZonesSetting | None = None
-    # Issue #277 (API level 10): core paces for run plans.
+    # Issue #277 (API level 11): core paces for run plans.
     core_paces: CorePaces = Field(default_factory=CorePaces)
 
 
@@ -1065,3 +1065,20 @@ class ErrorDetail(BaseModel):
 
 class ErrorResponse(BaseModel):
     error: ErrorDetail
+
+
+class LongestActivityResponse(BaseModel):
+    """The caller's longest activity of one type over the past `days` days
+    (issue #227, API level 10), for the phone's "more than 10% longer than
+    your longest run in the last 30 days" warning. The distance and the
+    activity fields are null when there's no analysed activity of that type
+    in the window."""
+
+    activity_type: str
+    days: int
+    # Start of the window: activities that started at or after this count.
+    since: datetime
+    # The server's analysed distance of the longest activity in the window.
+    distance_meters: float | None
+    activity_id: str | None
+    started_at: datetime | None

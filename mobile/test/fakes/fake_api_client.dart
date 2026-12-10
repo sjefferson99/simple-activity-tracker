@@ -7,6 +7,7 @@ import 'package:simple_activity_tracker/core/api/dto/analysis_dto.dart';
 import 'package:simple_activity_tracker/core/api/dto/device_dto.dart';
 import 'package:simple_activity_tracker/core/api/dto/live_dto.dart';
 import 'package:simple_activity_tracker/core/api/dto/login_response_dto.dart';
+import 'package:simple_activity_tracker/core/api/dto/longest_activity_dto.dart';
 import 'package:simple_activity_tracker/core/api/dto/run_dto.dart';
 import 'package:simple_activity_tracker/core/api/dto/server_info_dto.dart';
 import 'package:simple_activity_tracker/core/api/dto/split_config_dto.dart';
@@ -639,5 +640,24 @@ class FakeApiClient implements ApiClient {
           : mySettings.hrZones,
     );
     return mySettings;
+  }
+
+  /// What `/me/longest-activity` returns (issue #227). [longestActivityFailure],
+  /// when set, is thrown instead.
+  LongestActivityDto longestActivity = const LongestActivityDto();
+  ApiException? longestActivityFailure;
+  int getLongestActivityCallCount = 0;
+
+  @override
+  Future<LongestActivityDto> getLongestActivity({
+    required String baseUrl,
+    required String token,
+    String activityType = 'running',
+    int days = 30,
+  }) async {
+    getLongestActivityCallCount++;
+    final failure = longestActivityFailure;
+    if (failure != null) throw failure;
+    return longestActivity;
   }
 }
