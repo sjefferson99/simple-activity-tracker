@@ -115,7 +115,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Sign in to load or save split configs'), findsOneWidget);
+    expect(find.text('Sign in to load or save run plans'), findsOneWidget);
     expect(find.text('Save as…'), findsNothing);
   });
 
@@ -127,7 +127,7 @@ void main() {
           [];
     await _pumpSignedIn(tester, fake);
 
-    expect(find.textContaining('No saved configs yet'), findsOneWidget);
+    expect(find.textContaining('No saved run plans yet'), findsOneWidget);
     expect(find.text('Save as…'), findsOneWidget);
   });
 
@@ -383,7 +383,7 @@ void main() {
           throw const ApiServerException('boom', statusCode: 500);
     await _pumpSignedIn(tester, fake);
 
-    expect(find.textContaining('Could not load saved configs'), findsOneWidget);
+    expect(find.textContaining('Could not load saved run plans'), findsOneWidget);
     expect(find.byIcon(Icons.refresh), findsOneWidget);
   });
 

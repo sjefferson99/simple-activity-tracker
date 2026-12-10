@@ -8,7 +8,7 @@ library;
 /// The server API level this app was built against. Always equal to the
 /// server's `API_LEVEL` in the same commit (`server/app/api_compat.py`) —
 /// test/core/version/api_compat_test.dart fails if they drift.
-const kAppApiLevel = 9;
+const kAppApiLevel = 10;
 
 /// The oldest server API level this app still supports. Raise it only when
 /// deliberately dropping support for older servers — every server release so
@@ -66,6 +66,12 @@ abstract final class ApiLevels {
   /// `resting_hr_bpm` and `hr_zones` (basis and five floors; null = the
   /// default 50/60/70/80/90 % of max HR).
   static const heartRateZoneSettings = 9;
+
+  /// Named paces (issue #277): run plans (saved configs) take `paces`,
+  /// `rolling_target_pace`, `custom_target_paces` and layout `pace`/`paces`,
+  /// and `/me/settings` has `core_paces`. Responses still carry the resolved
+  /// numbers, so an app that ignores the names keeps working.
+  static const namedPaces = 10;
 }
 
 enum ServerCompatibility {

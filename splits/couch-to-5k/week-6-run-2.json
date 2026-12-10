@@ -10,24 +10,31 @@
     "custom_splits": [
       [
         300,
-        1.6666666666666667
+        null
       ],
       [
         600,
-        2.2222222222222223
+        null
       ],
       [
         180,
-        1.6666666666666667
+        null
       ],
       [
         600,
-        2.2222222222222223
+        null
       ],
       [
         300,
-        1.6666666666666667
+        null
       ]
+    ],
+    "custom_target_paces": [
+      "walk",
+      "slow_run",
+      "walk",
+      "slow_run",
+      "walk"
     ],
     "targets_as": "pace"
   }

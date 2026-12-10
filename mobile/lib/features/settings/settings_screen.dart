@@ -421,7 +421,7 @@ class _SplitsSettingsLink extends ConsumerWidget {
 
     return ListTile(
       contentPadding: EdgeInsets.zero,
-      title: const Text('Splits'),
+      title: const Text('Run plan'),
       subtitle: Text(subtitle),
       trailing: const Icon(Icons.chevron_right),
       onTap: () => Navigator.of(context).push(

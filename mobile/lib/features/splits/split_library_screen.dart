@@ -18,7 +18,7 @@ import '../../core/files/run_export_service.dart';
 final splitFilePickerProvider = Provider<Future<Uint8List?> Function()>(
   (ref) => () async {
     final picked = await FilePicker.pickFiles(
-      dialogTitle: 'Choose a split config file',
+      dialogTitle: 'Choose a run plan file',
       type: FileType.custom,
       allowedExtensions: const ['json'],
     );
@@ -26,7 +26,7 @@ final splitFilePickerProvider = Provider<Future<Uint8List?> Function()>(
     final file = picked.first;
     final length = file.lengthSync() ?? await file.length();
     if (length != null && length > _maxImportBytes) {
-      throw const FormatException('That file is too large to be a split config file');
+      throw const FormatException('That file is too large to be a run plan file');
     }
     return file.readAsBytes();
   },
@@ -81,7 +81,7 @@ class _SplitLibraryScreenState extends ConsumerState<SplitLibraryScreen> {
   Widget build(BuildContext context) {
     final sources = ref.watch(_splitSourcesProvider);
     return Scaffold(
-      appBar: AppBar(title: const Text('Split library')),
+      appBar: AppBar(title: const Text('Run plan library')),
       // SafeArea like the other screens, so the last buttons (import and
       // export) aren't hidden behind the system navigation bar.
       body: SafeArea(
@@ -95,8 +95,8 @@ class _SplitLibraryScreenState extends ConsumerState<SplitLibraryScreen> {
             children: [
               if (_busy) const LinearProgressIndicator(),
               Text(
-                'Templates come from git repos. Switch a folder on to see its splits when '
-                'you load a saved config, or off to hide it. Templates update from their '
+                'Templates come from git repos. Switch a folder on to see its run plans when '
+                'you load a saved run plan, or off to hide it. Templates update from their '
                 "repo about once a day and can't be edited.",
                 style: Theme.of(context).textTheme.bodyMedium,
               ),
@@ -109,14 +109,14 @@ class _SplitLibraryScreenState extends ConsumerState<SplitLibraryScreen> {
                   ),
                 ],
                 error: (error, _) => [
-                  Text('Could not load split repos: ${_describe(error)}'),
+                  Text('Could not load template repos: ${_describe(error)}'),
                   TextButton(
                     onPressed: () => ref.invalidate(_splitSourcesProvider),
                     child: const Text('Retry'),
                   ),
                 ],
                 data: (list) => [
-                  if (list.sources.isEmpty) const Text('No split repos yet.'),
+                  if (list.sources.isEmpty) const Text('No template repos yet.'),
                   for (final source in list.sources) _sourceCard(context, source),
                   if (list.canAdd)
                     Align(
@@ -124,7 +124,7 @@ class _SplitLibraryScreenState extends ConsumerState<SplitLibraryScreen> {
                       child: OutlinedButton.icon(
                         onPressed: _busy ? null : () => _addRepo(context),
                         icon: const Icon(Icons.add),
-                        label: const Text('Add a split repo'),
+                        label: const Text('Add a template repo'),
                       ),
                     ),
                 ],
@@ -133,8 +133,8 @@ class _SplitLibraryScreenState extends ConsumerState<SplitLibraryScreen> {
               Text('Import and export', style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 4),
               const Text(
-                'Export your own split configs to back them up, move them to another server or '
-                'share them. Importing a file adds its configs to yours.',
+                'Export your own run plans to back them up, move them to another server or '
+                'share them. Importing a file adds its run plans to yours.',
               ),
               const SizedBox(height: 8),
               Wrap(
@@ -143,7 +143,7 @@ class _SplitLibraryScreenState extends ConsumerState<SplitLibraryScreen> {
                   OutlinedButton.icon(
                     onPressed: _busy ? null : () => _export(context),
                     icon: const Icon(Icons.upload_file),
-                    label: const Text('Export my configs'),
+                    label: const Text('Export my run plans'),
                   ),
                   OutlinedButton.icon(
                     onPressed: _busy ? null : () => _import(context),
@@ -387,7 +387,7 @@ class _SplitLibraryScreenState extends ConsumerState<SplitLibraryScreen> {
       if (bytes == null) return;
       final decoded = jsonDecode(utf8.decode(bytes));
       if (decoded is! Map<String, dynamic>) {
-        throw const FormatException('not a split config file');
+        throw const FormatException('not a run plan file');
       }
       document = decoded;
     } on Object catch (e) {
@@ -450,7 +450,7 @@ class _AddRepoDialogState extends State<_AddRepoDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Add a split repo'),
+      title: const Text('Add a template repo'),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,

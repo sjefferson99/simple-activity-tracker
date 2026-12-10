@@ -407,7 +407,7 @@ class TestSourcesCrud:
         requests_before = len(stub.requests)
         result = _sync(app_client, auth_headers, source["id"])
         assert result["ok"] is False
-        assert "default split repo" in result["error"]
+        assert "default template repo" in result["error"]
         assert len(stub.requests) == requests_before
         # The default repo still syncs.
         default = _default_source(app_client, auth_headers)

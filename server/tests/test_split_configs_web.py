@@ -80,7 +80,7 @@ class TestListAndRender:
         client = _login_cookie_client(app_client)
         response = client.get("/split-configs")
         assert response.status_code == 200
-        assert "No saved split configs yet" in response.text
+        assert "No run plans yet" in response.text
 
     def test_new_form_renders(self, app_client, auth_headers):
         client = _login_cookie_client(app_client)
@@ -323,7 +323,7 @@ class TestPerUserIsolation:
         )
         listed = other_client.get("/split-configs")
         assert "5k tempo" not in listed.text
-        assert "No saved split configs yet" in listed.text
+        assert "No run plans yet" in listed.text
 
     def test_other_user_cannot_duplicate_a_config(self, app_client, auth_headers):
         client = _login_cookie_client(app_client)
@@ -393,7 +393,7 @@ class TestDuplicate:
 
         page = client.get(f"/split-configs/{config_id}/duplicate")
         assert page.status_code == 200
-        assert "New split config" in page.text
+        assert "New run plan" in page.text
         assert 'name="config_id" value=""' in page.text
         assert 'value="Intervals (copy)"' in page.text
         assert 'value="33:00"' in page.text

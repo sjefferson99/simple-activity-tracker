@@ -183,13 +183,13 @@ def add_source(
     token: str | None,
 ) -> SplitSource:
     if not get_settings().split_sources_allow_user_repos:
-        raise SourceInputError("This server only uses its default split repo")
+        raise SourceInputError("This server only uses its default template repo")
     web_url, kind, clean_ref, clean_path = validate_source_input(
         url=url, host_kind=host_kind, ref=ref, path=path
     )
     existing = list_sources(session, user_id)
     if len(existing) >= MAX_SOURCES_PER_USER:
-        raise SourceInputError(f"You can have at most {MAX_SOURCES_PER_USER} split repos")
+        raise SourceInputError(f"You can have at most {MAX_SOURCES_PER_USER} template repos")
     if any((s.url, s.ref, s.path) == (web_url, clean_ref, clean_path) for s in existing):
         raise SourceInputError("You're already subscribed to that repo")
     clean_name = (name or "").strip() or web_url.split("/", 3)[3]
@@ -437,7 +437,7 @@ def _sync_locked(session: Session, source: SplitSource) -> SyncResult:
     source.last_attempt_at = now
     if not source.is_default and not get_settings().split_sources_allow_user_repos:
         # Turning user repos off stops fetching them, not just adding them.
-        message = "This server only uses its default split repo"
+        message = "This server only uses its default template repo"
         source.last_error = message
         session.flush()
         return SyncResult(ok=False, error=message)

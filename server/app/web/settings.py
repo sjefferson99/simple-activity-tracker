@@ -27,12 +27,14 @@ from app.heart_rate_settings import (
     zone_range_text,
 )
 from app.models.user import User
+from app.paces import CORE_PACES, core_paces_of, stored_core_paces
 from app.repositories.device_tokens import SqlAlchemyDeviceTokenRepository
 from app.repositories.web_sessions import SqlAlchemyWebSessionRepository
 from app.validation import ValidationFailedError, validate_password
 from app.web.deps import CurrentWebSessionId, WebUser, require_htmx_header
 from app.web.login import set_session_cookie
 from app.web.sharing import settings_share_context
+from app.web.split_config_forms import SplitConfigFormError, parse_target_to_mps
 from app.web.templating import templates
 
 router = APIRouter(tags=["web"], include_in_schema=False)
@@ -59,8 +61,122 @@ def settings_page(
         **_session_list_context(session, user.id, current_session_id),
         **settings_share_context(session, user),
         **_heart_rate_context(session, user),
+        **_paces_context(user),
     }
     return templates.TemplateResponse(request, "settings.html", context)
+
+
+def _pace_text(mps: float | None, paces_as: str) -> str:
+    if mps is None:
+        return ""
+    if paces_as == "speed":
+        return f"{round(mps * 3.6, 1):g}"
+    minutes, seconds = divmod(round(1000 / mps), 60)
+    return f"{minutes}:{seconds:02d}"
+
+
+def _paces_context(
+    user: User, *, paces_as: str | None = None, values: dict[str, str] | None = None
+) -> dict[str, object]:
+    """The core paces card (issue #277). `values` holds submitted text to
+    show again after an error or a units switch; otherwise the stored ones.
+    `paces_as` defaults to the user's last choice."""
+    if paces_as is None:
+        paces_as = _paces_as(user.core_paces_as or "pace")
+    stored = core_paces_of(user)
+    shown = values or {key: _pace_text(stored[key], paces_as) for key, _ in CORE_PACES}
+    return {
+        "pace_fields": [(key, label, shown.get(key, "")) for key, label in CORE_PACES],
+        "paces_as": paces_as,
+    }
+
+
+def _parse_core_paces(values: dict[str, str], paces_as: str) -> dict[str, float | None]:
+    """m/s per core pace; blank is None. SplitConfigFormError names the bad one."""
+    parsed: dict[str, float | None] = {}
+    for key, label in CORE_PACES:
+        text = values.get(key, "").strip()
+        if not text:
+            parsed[key] = None
+            continue
+        try:
+            parsed[key] = parse_target_to_mps(
+                text, field=key, targets_as=paces_as, distance_unit="km"
+            )
+        except SplitConfigFormError as exc:
+            raise SplitConfigFormError(key, f"{label}: {exc}") from None
+    return parsed
+
+
+def _paces_as(value: str) -> str:
+    return "speed" if value == "speed" else "pace"
+
+
+@router.put("/settings/paces", dependencies=[Depends(require_htmx_header)])
+def set_core_paces(
+    request: Request,
+    user: WebUser,
+    paces_as: Annotated[str, Form()] = "pace",
+    walk: Annotated[str, Form()] = "",
+    slow_run: Annotated[str, Form()] = "",
+    fast_run: Annotated[str, Form()] = "",
+    sprint: Annotated[str, Form()] = "",
+) -> Response:
+    """Issue #277: the four core paces run plans can name. Blank clears one.
+    Nothing changes unless all four are valid."""
+    paces_as = _paces_as(paces_as)
+    values = {"walk": walk, "slow_run": slow_run, "fast_run": fast_run, "sprint": sprint}
+    try:
+        parsed = _parse_core_paces(values, paces_as)
+    except SplitConfigFormError as exc:
+        return templates.TemplateResponse(
+            request,
+            "partials/core_paces_form.html",
+            {**_paces_context(user, paces_as=paces_as, values=values), "error": str(exc)},
+            status_code=400,
+        )
+    user.core_paces_as = paces_as
+    stored = stored_core_paces(parsed)
+    if stored != user.core_paces:
+        user.core_paces = stored
+        _audit_settings(request, user, "core_paces")
+    return templates.TemplateResponse(
+        request,
+        "partials/core_paces_form.html",
+        {**_paces_context(user, paces_as=paces_as), "success": True},
+    )
+
+
+@router.post("/settings/paces/units", dependencies=[Depends(require_htmx_header)])
+def switch_core_pace_units(
+    request: Request,
+    user: WebUser,
+    paces_as: Annotated[str, Form()] = "pace",
+    prev_paces_as: Annotated[str, Form()] = "pace",
+    walk: Annotated[str, Form()] = "",
+    slow_run: Annotated[str, Form()] = "",
+    fast_run: Annotated[str, Form()] = "",
+    sprint: Annotated[str, Form()] = "",
+) -> Response:
+    """Re-renders the card in pace or speed, converting what's typed. Text
+    that doesn't parse is kept as typed for Save to report."""
+    paces_as, prev_paces_as = _paces_as(paces_as), _paces_as(prev_paces_as)
+    values = {"walk": walk, "slow_run": slow_run, "fast_run": fast_run, "sprint": sprint}
+    converted: dict[str, str] = {}
+    for key, text in values.items():
+        try:
+            mps = _parse_core_paces({key: text}, prev_paces_as)[key]
+        except SplitConfigFormError:
+            converted[key] = text
+            continue
+        converted[key] = _pace_text(mps, paces_as)
+    # Remembered so the card opens the same way next time.
+    user.core_paces_as = paces_as
+    return templates.TemplateResponse(
+        request,
+        "partials/core_paces_form.html",
+        _paces_context(user, paces_as=paces_as, values=converted),
+    )
 
 
 @router.put("/settings/split-targets", dependencies=[Depends(require_htmx_header)])

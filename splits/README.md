@@ -1,8 +1,8 @@
-# Split templates
+# Run plan templates
 
 Every Simple Activity Tracker server subscribes its users to this folder by
-default. Each subfolder shows up as a group on the Splits page and on the
-phone, and users can switch groups on or off under **Splits → Library**.
+default. Each subfolder shows up as a group on the Run plans page and on the
+phone, and users can switch groups on or off under **Run plans → Library**.
 Templates are read-only; users copy one to make their own version.
 
 You can publish your own templates the same way: put a folder like this one in
@@ -15,7 +15,7 @@ token) and add the repo on the Library page.
 splits/
   couch-to-5k/
     _folder.json          optional: {"name": "Couch to 5K", "description": "…"}
-    week-1-run-1.json     one split config per file
+    week-1-run-1.json     one run plan per file
   intervals/
     …
 ```
@@ -23,10 +23,12 @@ splits/
 A file directly under `splits/` goes in a "General" group. Without
 `_folder.json`, a group is named after its directory.
 
-## A split config file
+## A run plan file
 
-The same format the web app's **Export** gives you for one config, so the
-easiest way to write one is to build it in the editor and export it:
+Each file is one run plan: a list of splits (sections of the run), each with
+a size and a target. It's the same format the web app's **Export** gives you
+for one run plan, so the easiest way to write one is to build it in the
+editor and export it:
 
 ```json
 {
@@ -38,7 +40,9 @@ easiest way to write one is to build it in the editor and export it:
     "split_type": "time_min",
     "split_value": 1,
     "rolling_target_mps": null,
-    "custom_splits": [[300, 1.6667], [60, 2.2222], [90, 1.6667]],
+    "custom_splits": [[300, null], [60, null], [90, 2.5], [300, null]],
+    "custom_target_paces": ["walk", "slow_run", "C25K stride", "walk"],
+    "paces": [{"name": "C25K stride", "target_mps": 2.5}],
     "targets_as": "pace"
   }
 }
@@ -46,10 +50,24 @@ easiest way to write one is to build it in the editor and export it:
 
 - `split_type`: `distance_km`, `distance_mi` or `time_min`. Custom split sizes
   are metres for distance plans and seconds for time plans.
-- Targets are speeds in metres per second (`1000 / seconds per km`), or `null`
-  for no target. `targets_as` says whether the app shows them as pace or speed.
+- A target is a speed in metres per second (`1000 / seconds per km`), `null`
+  for no target, or a **pace name**. `targets_as` says whether the app shows
+  targets as pace or speed.
+- **Pace names** (`custom_target_paces`, one entry per split, `null` for a
+  plain number; `rolling_target_pace` for a rolling plan) let each user run
+  the plan at their own speed:
+  - `walk`, `slow_run`, `fast_run` and `sprint` are the user's **core
+    paces**, which they set in Settings. Nothing is set for them, so a
+    template using these never prescribes a speed. Leave the number `null`.
+  - Any other name must be defined in the plan's own `paces` list (up to 20,
+    names up to 40 characters, not a core pace's name). Prefix names with the
+    plan's name (`C25K stride`) to keep them apart from others. Put the same
+    number in `custom_splits`, so older servers still have it.
+  - A file that uses a name it doesn't define is skipped when the repo syncs.
 - An optional `layout` groups `custom_splits` into repeat blocks
-  (`{"repeat": 8, "splits": [[60, 2.2222], [90, 1.6667]]}`); it must expand to
-  exactly `custom_splits`. Up to 50 splits after repeats.
+  (`{"repeat": 8, "splits": [[60, null], [90, null]], "paces": ["slow_run", "walk"]}`;
+  a single split is `{"split": [300, null], "pace": "walk"}`). It must expand
+  to exactly `custom_splits` and `custom_target_paces`. Up to 50 splits after
+  repeats.
 - Change a template by editing its file; servers pick the change up on their
   next sync (about daily). Delete the file to withdraw it.

@@ -1,6 +1,6 @@
 {#
   The splits page's groups (issue #143): the user's own configs by folder,
-  then each enabled folder of each split repo they subscribe to. Templates
+  then each enabled folder of each template repo they subscribe to. Templates
   are read-only: View, Copy and Export, never Edit or Delete.
 #}
 {% if groups %}
@@ -18,13 +18,13 @@
   </div>
   {% if group.description %}<p class="muted">{{ group.description }}</p>{% endif %}
   <table>
-    <thead><tr><th>Name</th><th>Plan</th><th></th></tr></thead>
+    <thead><tr><th>Name</th><th>Splits</th><th></th></tr></thead>
     <tbody>
       {% for item in group.configs %}
       {% set config = item.config %}
       <tr>
         <td>{{ config.name }}</td>
-        <td>{{ config.plan | split_plan_summary }}</td>
+        <td>{{ config.plan | split_plan_summary(core_paces) }}</td>
         <td class="text-right">
           {% if group.is_template %}
           <a class="secondary button" href="/split-configs/{{ config.id }}/edit">View</a>
@@ -37,7 +37,7 @@
           <button class="danger"
                   hx-delete="/split-configs/{{ config.id }}"
                   hx-target="#split-config-list"
-                  hx-confirm="Delete split config &quot;{{ config.name }}&quot;? This can't be undone.">
+                  hx-confirm="Delete run plan &quot;{{ config.name }}&quot;? This can't be undone.">
             Delete
           </button>
           {% endif %}
@@ -50,7 +50,7 @@
 {% endfor %}
 {% else %}
 <div class="card">
-  <p class="muted">No saved split configs yet. Create one to reuse it on the phone, or open the
+  <p class="muted">No run plans yet. Create one to reuse it on the phone, or open the
   <a href="/split-configs/library">Library</a> to turn on template folders such as Couch to 5K.</p>
 </div>
 {% endif %}

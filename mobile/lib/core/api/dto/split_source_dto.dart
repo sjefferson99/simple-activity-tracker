@@ -39,7 +39,7 @@ class SplitSourceDto {
     final synced = readString(json, 'last_synced_at');
     return SplitSourceDto(
       id: id,
-      name: readString(json, 'name') ?? readString(json, 'url') ?? 'Split repo',
+      name: readString(json, 'name') ?? readString(json, 'url') ?? 'Template repo',
       url: readString(json, 'url') ?? '',
       ref: readString(json, 'ref') ?? '',
       path: readString(json, 'path') ?? '',

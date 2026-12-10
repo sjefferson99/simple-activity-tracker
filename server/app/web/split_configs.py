@@ -7,6 +7,7 @@ one saved from the phone. See docs/SPLIT-CONFIGS-PLAN.md §4.
 """
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Annotated
@@ -21,6 +22,7 @@ from app.api.v1.split_configs import build_export, export_response, schedule_due
 from app.auth.rate_limit import account_action_rate_limiter
 from app.deps import db_session
 from app.models.split_config import SplitConfig
+from app.paces import CORE_PACES, core_paces_of, is_core_pace, run_paces_of
 from app.repositories.split_configs import SqlAlchemySplitConfigRepository
 from app.split_library import files as split_files
 from app.split_library import library
@@ -52,10 +54,25 @@ class _CustomRow:
     # How the target is judged (issue #226): "exact", "no_faster" or
     # "no_slower". A row in a repeat block applies it to every repetition.
     mode: str = "exact"
+    # Issue #277: the pace the target names (a core key or one of the run
+    # plan's paces), or "" for the typed number in `target`.
+    pace: str = ""
     # Set by _number_entries for rendering: "#3" for a single split, "a",
     # "b", … inside a repeat block, and the row's flat position in the form.
     label: str = ""
     index: int = 0
+
+
+@dataclass
+class _PaceRow:
+    """One of the run plan's own paces in the editor (issue #277), as typed:
+    the value is in the form's pace/speed units. `prev` is the name the row
+    had when the form was rendered, so a rename can follow through to the
+    splits that use it."""
+
+    name: str
+    value: str
+    prev: str = ""
 
 
 @dataclass
@@ -127,18 +144,22 @@ def _entries_from_form(
     entry_repeat: list[str] | None,
     entry_rows: list[str] | None,
     modes: list[str] | None = None,
+    paces: list[str] | None = None,
 ) -> list[_Entry]:
     """Rebuilds the editor's entries from the posted form. The rows arrive
     as one flat list (DOM order); entry_kind/entry_repeat/entry_rows say how
     many of them each entry takes. Anything inconsistent (or a form from
     before issue #233) falls back to one single split per row. A missing
-    target mode (a form from before issue #226) is "exact"."""
+    target mode (a form from before issue #226) is "exact", and a missing
+    pace (before issue #277) is a typed number."""
     row_modes = modes or []
+    row_paces = paces or []
     rows = [
         _CustomRow(
             size=s,
             target=t,
             mode=parse_target_mode(row_modes[i] if i < len(row_modes) else None),
+            pace=row_paces[i] if i < len(row_paces) else "",
         )
         for i, (s, t) in enumerate(zip(sizes, targets, strict=False))
     ]
@@ -174,9 +195,20 @@ def _entries_from_plan(plan: dict[str, object]) -> list[_Entry]:
     from its first repetition."""
     raw_modes = plan.get("custom_target_modes")
     modes = raw_modes if isinstance(raw_modes, list) else []
+    raw_paces = plan.get("custom_target_paces")
+    paces = raw_paces if isinstance(raw_paces, list) else []
 
     def row(pair: object, position: int) -> _CustomRow:
         size, target = pair[0], pair[1]  # type: ignore[index]
+        pace = paces[position] if position < len(paces) else None
+        if isinstance(pace, str):
+            # A named pace (issue #277): the number box stays empty.
+            return _CustomRow(
+                size=_display_size(plan, float(size)),
+                target="",
+                mode=parse_target_mode(modes[position] if position < len(modes) else None),
+                pace=pace,
+            )
         return _CustomRow(
             size=_display_size(plan, float(size)),
             target=_display_target(plan, float(target) if target is not None else None),
@@ -233,6 +265,66 @@ def _flat_rows(entries: list[_Entry]) -> list[_CustomRow]:
     return [r for e in entries for r in e.rows]
 
 
+def _pace_rows_from_form(
+    names: list[str] | None, values: list[str] | None, prevs: list[str] | None
+) -> list[_PaceRow]:
+    names, values, prevs = names or [], values or [], prevs or []
+    return [
+        _PaceRow(
+            name=name,
+            value=values[i] if i < len(values) else "",
+            prev=prevs[i] if i < len(prevs) else "",
+        )
+        for i, name in enumerate(names)
+    ]
+
+
+def _pace_rows_from_plan(plan: dict[str, object]) -> list[_PaceRow]:
+    return [
+        _PaceRow(name=name, value=_display_target(plan, mps), prev=name)
+        for name, mps in run_paces_of(plan).items()
+    ]
+
+
+def _follow_renames(entries: list[_Entry], rolling_pace: str, pace_rows: list[_PaceRow]) -> str:
+    """Points splits (and the rolling target) at a run plan pace's new name
+    after it's renamed, and returns the rolling target's pace. Every row's
+    `prev` then becomes its current name for the next render."""
+    renames = {
+        row.prev: row.name.strip()
+        for row in pace_rows
+        if row.prev and row.name.strip() and row.prev != row.name.strip()
+    }
+    for r in _flat_rows(entries):
+        r.pace = renames.get(r.pace, r.pace)
+    rolling_pace = renames.get(rolling_pace, rolling_pace)
+    for row in pace_rows:
+        row.prev = row.name.strip()
+    return rolling_pace
+
+
+def _pace_in_use(name: str, entries: list[_Entry], rolling_pace: str, plan_kind: str) -> bool:
+    if plan_kind == "custom":
+        return any(r.pace == name for r in _flat_rows(entries))
+    return rolling_pace == name
+
+
+def _pace_values(
+    user: object, pace_rows: list[_PaceRow], *, targets_as: str, split_type: str
+) -> dict[str, float | None]:
+    """What each pace name the editor can offer stands for, in m/s: the
+    user's core paces (None when not set) and the run plan's own paces that
+    parse. Feeds the estimate panel and the target dropdowns."""
+    values: dict[str, float | None] = dict(core_paces_of(user))
+    for row in pace_rows:
+        name = row.name.strip()
+        if name and not is_core_pace(name):
+            values[name] = _parse_target_or_none(
+                row.value, targets_as=targets_as, split_type=split_type
+            )
+    return values
+
+
 def _trim_decimal(value: float) -> str:
     return f"{value:.2f}".rstrip("0").rstrip(".")
 
@@ -283,11 +375,16 @@ def _build_preview(
     plan_kind: str,
     rolling_target_raw: str,
     entries: list[_Entry],
+    pace_values: Mapping[str, float | None] | None = None,
+    rolling_pace: str = "",
 ) -> _Preview:
     """Best-effort: an unparseable field just leaves its estimate blank
     rather than erroring — reporting validation errors is Save's job. One
     row per split as it will run: a repeat block is listed in full,
-    numbered as if every repetition had been typed out."""
+    numbered as if every repetition had been typed out. A target naming a
+    pace (issue #277) uses `pace_values`; an unset or unknown one counts as
+    no target."""
+    paces = pace_values or {}
     distance_unit = "mi" if split_type == "distance_mi" else "km"
     is_time = split_type == "time_min"
     preview = _Preview(
@@ -305,7 +402,11 @@ def _build_preview(
     if plan_kind != "custom":
         try:
             value = int(split_value_raw)
-            target = target_or_none(rolling_target_raw, "rolling_target")
+            target = (
+                paces.get(rolling_pace)
+                if rolling_pace
+                else target_or_none(rolling_target_raw, "rolling_target")
+            )
         except (ValueError, SplitConfigFormError):
             return preview
         if value <= 0 or target is None:
@@ -335,7 +436,7 @@ def _build_preview(
                         r.size, field="", distance_unit=distance_unit
                     )
                 )
-                target = target_or_none(r.target, "")
+                target = paces.get(r.pace) if r.pace else target_or_none(r.target, "")
             except SplitConfigFormError:
                 preview.invalid = True
                 estimates.append(None)
@@ -382,6 +483,15 @@ def _attach_preview(context: dict[str, object]) -> dict[str, object]:
     """Adds the estimate panel plus what the entry list needs to render: row
     labels, the expanded split count and the 50-split cap."""
     entries: list[_Entry] = context["custom_entries"]  # type: ignore[assignment]
+    context.setdefault("pace_rows", [])
+    context.setdefault("rolling_pace", "")
+    pace_rows: list[_PaceRow] = context["pace_rows"]  # type: ignore[assignment]
+    values = _pace_values(
+        context["user"],
+        pace_rows,
+        targets_as=str(context["targets_as"]),
+        split_type=str(context["split_type"]),
+    )
     context["preview"] = _build_preview(
         split_type=str(context["split_type"]),
         split_value_raw=str(context["split_value"]),
@@ -389,7 +499,21 @@ def _attach_preview(context: dict[str, object]) -> dict[str, object]:
         plan_kind=str(context["plan_kind"]),
         rolling_target_raw=str(context["rolling_target"]),
         entries=entries,
+        pace_values=values,
+        rolling_pace=str(context["rolling_pace"]),
     )
+    # The target dropdown (issue #277): a typed number, the core paces, then
+    # the run plan's own, each with what it stands for.
+    display_plan = {"split_type": context["split_type"], "targets_as": context["targets_as"]}
+
+    def option_label(label: str, mps: float | None) -> str:
+        return f"{label} ({_display_target(display_plan, mps) if mps else 'not set'})"
+
+    options = [("", "Number")]
+    options += [(key, option_label(label, values.get(key))) for key, label in CORE_PACES]
+    own_names = [r.name.strip() for r in pace_rows if r.name.strip()]
+    options += [(n, option_label(n, values.get(n))) for n in own_names if not is_core_pace(n)]
+    context["pace_options"] = options
     context["expanded_total"] = _number_entries(entries)
     context["has_repeats"] = any(e.is_repeat for e in entries)
     context["max_splits"] = _MAX_SPLITS
@@ -491,6 +615,8 @@ def _default_form_context(user: object) -> dict[str, object]:
         # Issue #254: a new plan starts from the user's default.
         "targets_on_gap": bool(getattr(user, "split_targets_on_gap_default", False)),
         "custom_entries": [_Entry(rows=[_CustomRow(size="", target="")])],
+        "pace_rows": [],
+        "rolling_pace": "",
         "error": None,
         "name_conflict": None,
         "folder": "",
@@ -501,8 +627,10 @@ def _form_context_from_config(config: SplitConfig) -> dict[str, object]:
     plan = config.plan
     is_custom = bool(plan.get("custom_splits"))
     rolling_target_mps = plan.get("rolling_target_mps")
+    raw_rolling_pace = plan.get("rolling_target_pace")
+    rolling_pace = raw_rolling_pace if isinstance(raw_rolling_pace, str) else ""
     rolling_target = ""
-    if rolling_target_mps is not None:
+    if rolling_target_mps is not None and not rolling_pace:
         rolling_target = _display_target(plan, float(rolling_target_mps))
     entries = (
         _entries_from_plan(plan) if is_custom else [_Entry(rows=[_CustomRow(size="", target="")])]
@@ -518,6 +646,8 @@ def _form_context_from_config(config: SplitConfig) -> dict[str, object]:
         "rolling_mode": parse_target_mode(plan.get("rolling_target_mode")),
         "targets_on_gap": plan.get("targets_on_gap") is True,
         "custom_entries": entries,
+        "pace_rows": _pace_rows_from_plan(plan),
+        "rolling_pace": rolling_pace,
         "error": None,
         "name_conflict": None,
         "folder": config.folder or "",
@@ -559,7 +689,7 @@ def _list_context(session: Session, user: object, user_id: str) -> dict[str, obj
             templates_by_folder.setdefault((v.source.id, v.config.folder or ""), []).append(v)
     groups: list[_ListGroup] = []
     if None in own:
-        groups.append(_ListGroup(title="My splits", configs=own.pop(None), export_folder=""))
+        groups.append(_ListGroup(title="My run plans", configs=own.pop(None), export_folder=""))
     for folder in sorted(own, key=lambda f: _natural_key(f or "")):
         groups.append(_ListGroup(title=str(folder), configs=own[folder], export_folder=folder))
     folder_rows = library.folders_for(session, sources)
@@ -578,7 +708,7 @@ def _list_context(session: Session, user: object, user_id: str) -> dict[str, obj
                 )
     for group in groups:
         group.configs.sort(key=lambda v: _natural_key(v.config.name))
-    return {"user": user, "groups": groups}
+    return {"user": user, "groups": groups, "core_paces": core_paces_of(user)}
 
 
 def _folder_options(session: Session, user_id: str) -> list[str]:
@@ -724,9 +854,15 @@ def add_custom_row(
     split_size: Annotated[list[str] | None, Form()] = None,
     split_target: Annotated[list[str] | None, Form()] = None,
     split_mode: Annotated[list[str] | None, Form()] = None,
+    split_pace: Annotated[list[str] | None, Form()] = None,
     entry_kind: Annotated[list[str] | None, Form()] = None,
     entry_repeat: Annotated[list[str] | None, Form()] = None,
     entry_rows: Annotated[list[str] | None, Form()] = None,
+    rolling_pace: Annotated[str, Form()] = "",
+    pace_name: Annotated[list[str] | None, Form()] = None,
+    pace_value: Annotated[list[str] | None, Form()] = None,
+    pace_prev: Annotated[list[str] | None, Form()] = None,
+    remove_pace: Annotated[int | None, Form()] = None,
     remove_row: Annotated[int | None, Form()] = None,
     remove_entry: Annotated[int | None, Form()] = None,
     add_to_block: Annotated[int | None, Form()] = None,
@@ -750,11 +886,32 @@ def add_custom_row(
     position, remove_row a row by its flat position. A block whose last
     row is removed goes with it. The 50-split cap applies to the expanded
     plan, so the add buttons are disabled at the cap and Save rejects a
-    plan over it."""
+    plan over it.
+
+    Paces (issue #277): row_action=add_pace adds a blank run plan pace and
+    remove_pace removes one, unless a split still uses it. A renamed pace
+    stays selected in the splits that use it (pace_prev)."""
     chosen_folder, new_folder_mode = _folder_from_form(folder_choice, folder_new, folder)
     entries = _entries_from_form(
-        split_size or [], split_target or [], entry_kind, entry_repeat, entry_rows, split_mode
+        split_size or [],
+        split_target or [],
+        entry_kind,
+        entry_repeat,
+        entry_rows,
+        split_mode,
+        split_pace,
     )
+    pace_rows = _pace_rows_from_form(pace_name, pace_value, pace_prev)
+    rolling_pace = _follow_renames(entries, rolling_pace, pace_rows)
+    pace_error: str | None = None
+    if remove_pace is not None and 0 <= remove_pace < len(pace_rows):
+        doomed = pace_rows[remove_pace].name.strip()
+        if doomed and _pace_in_use(doomed, entries, rolling_pace, plan_kind):
+            pace_error = f'"{doomed}" is still used by a split. Choose another target there first.'
+        else:
+            pace_rows.pop(remove_pace)
+    elif row_action == "add_pace":
+        pace_rows.append(_PaceRow(name="", value=""))
     if remove_row is not None:
         position = 0
         for entry in entries:
@@ -811,6 +968,8 @@ def add_custom_row(
             )
             r.target = convert(r.target)
         rolling_target = convert(rolling_target)
+        for pace_row in pace_rows:
+            pace_row.value = convert(pace_row.value)
 
     context: dict[str, object] = {
         "user": user,
@@ -824,7 +983,9 @@ def add_custom_row(
         "rolling_mode": parse_target_mode(rolling_mode),
         "targets_on_gap": targets_on_gap,
         "custom_entries": entries,
-        "error": None,
+        "pace_rows": pace_rows,
+        "rolling_pace": rolling_pace,
+        "error": pace_error,
         "name_conflict": None,
         "folder": chosen_folder,
         "folder_new_mode": new_folder_mode,
@@ -848,9 +1009,13 @@ def split_config_preview(
     split_size: Annotated[list[str] | None, Form()] = None,
     split_target: Annotated[list[str] | None, Form()] = None,
     split_mode: Annotated[list[str] | None, Form()] = None,
+    split_pace: Annotated[list[str] | None, Form()] = None,
     entry_kind: Annotated[list[str] | None, Form()] = None,
     entry_repeat: Annotated[list[str] | None, Form()] = None,
     entry_rows: Annotated[list[str] | None, Form()] = None,
+    rolling_pace: Annotated[str, Form()] = "",
+    pace_name: Annotated[list[str] | None, Form()] = None,
+    pace_value: Annotated[list[str] | None, Form()] = None,
 ) -> Response:
     """Re-renders just the estimate panel as the user types (issue #134) —
     swapping only this panel, not the whole form, keeps focus in whichever
@@ -862,8 +1027,21 @@ def split_config_preview(
         plan_kind=plan_kind,
         rolling_target_raw=rolling_target,
         entries=_entries_from_form(
-            split_size or [], split_target or [], entry_kind, entry_repeat, entry_rows, split_mode
+            split_size or [],
+            split_target or [],
+            entry_kind,
+            entry_repeat,
+            entry_rows,
+            split_mode,
+            split_pace,
         ),
+        pace_values=_pace_values(
+            user,
+            _pace_rows_from_form(pace_name, pace_value, None),
+            targets_as=targets_as,
+            split_type=split_type,
+        ),
+        rolling_pace=rolling_pace,
     )
     return templates.TemplateResponse(
         request, "partials/split_config_preview.html", {"user": user, "preview": preview}
@@ -879,6 +1057,8 @@ def _build_plan_json(
     rolling_target_raw: str,
     entries: list[_Entry],
     rolling_mode: str = "exact",
+    pace_rows: list[_PaceRow] | None = None,
+    rolling_pace: str = "",
 ) -> dict[str, object]:
     try:
         split_value = int(split_value_raw)
@@ -888,6 +1068,26 @@ def _build_plan_json(
         raise SplitConfigFormError("split_value", "Must be greater than zero")
 
     distance_unit = "mi" if split_type == "distance_mi" else "km"
+
+    # The run plan's own paces (issue #277). A fully blank row is ignored;
+    # names are checked by SplitPlanIn.
+    own_paces: dict[str, float] = {}
+    for i, row in enumerate(pace_rows or []):
+        name = row.name.strip()
+        if not name and not row.value.strip():
+            continue
+        if not name:
+            raise SplitConfigFormError(f"pace_name_{i}", "Each pace needs a name")
+        if not row.value.strip():
+            raise SplitConfigFormError(f"pace_value_{i}", f'Give the pace "{name}" a value')
+        own_paces[name] = parse_target_to_mps(
+            row.value, field=f"pace_value_{i}", targets_as=targets_as, distance_unit=distance_unit
+        )
+    paces_json = [{"name": n, "target_mps": v} for n, v in own_paces.items()]
+
+    def paced_target(name: str) -> float | None:
+        # A run plan pace's number; a core pace's is filled in per reader.
+        return own_paces.get(name)
 
     if plan_kind == "custom":
 
@@ -899,7 +1099,9 @@ def _build_plan_json(
                     r.size, field=f"split_size_{i}", distance_unit=distance_unit
                 )
             target: float | None = None
-            if r.target.strip():
+            if r.pace:
+                target = paced_target(r.pace)
+            elif r.target.strip():
                 target = parse_target_to_mps(
                     r.target,
                     field=f"split_target_{i}",
@@ -913,23 +1115,27 @@ def _build_plan_json(
         )
         custom_splits: list[list[float | None]] = []
         custom_modes: list[str] = []
+        custom_paces: list[str | None] = []
         layout: list[dict[str, object]] = []
         index = 0
         for e, entry in enumerate(entries):
             parsed = []
             parsed_modes = []
+            parsed_paces: list[str | None] = []
             for r in entry.rows:
                 if r.size.strip():
                     parsed.append(parse_row(r, index))
                     parsed_modes.append(parse_target_mode(r.mode))
+                    parsed_paces.append(r.pace or None)
                 index += 1
             if not parsed:
                 continue
             if not entry.is_repeat:
-                for pair in parsed:
-                    layout.append({"split": pair})
+                for pair, pace in zip(parsed, parsed_paces, strict=True):
+                    layout.append({"split": pair, "pace": pace})
                     custom_splits.append(pair)
                 custom_modes.extend(parsed_modes)
+                custom_paces.extend(parsed_paces)
                 continue
             count = _parse_repeat(entry.repeat)
             if count is None:
@@ -940,9 +1146,10 @@ def _build_plan_json(
             # allocates a huge list.
             if len(custom_splits) + count * len(parsed) > _MAX_SPLITS:
                 raise too_many
-            layout.append({"repeat": count, "splits": parsed})
+            layout.append({"repeat": count, "splits": parsed, "paces": parsed_paces})
             custom_splits.extend(parsed * count)
             custom_modes.extend(parsed_modes * count)
+            custom_paces.extend(parsed_paces * count)
         if not custom_splits:
             raise SplitConfigFormError("custom_rows", "Add at least one custom split")
         if len(custom_splits) > _MAX_SPLITS:
@@ -954,13 +1161,17 @@ def _build_plan_json(
             "custom_splits": custom_splits,
             "targets_as": targets_as,
             "custom_target_modes": custom_modes,
+            "custom_target_paces": custom_paces,
+            "paces": paces_json,
         }
         if any("repeat" in item for item in layout):
             plan["layout"] = layout
         return plan
 
     rolling_target_mps = None
-    if rolling_target_raw.strip():
+    if rolling_pace:
+        rolling_target_mps = paced_target(rolling_pace)
+    elif rolling_target_raw.strip():
         rolling_target_mps = parse_target_to_mps(
             rolling_target_raw,
             field="rolling_target",
@@ -974,6 +1185,8 @@ def _build_plan_json(
         "custom_splits": [],
         "targets_as": targets_as,
         "rolling_target_mode": parse_target_mode(rolling_mode),
+        "rolling_target_pace": rolling_pace or None,
+        "paces": paces_json,
     }
 
 
@@ -997,17 +1210,32 @@ def create_or_update_split_config(
     split_size: Annotated[list[str] | None, Form()] = None,
     split_target: Annotated[list[str] | None, Form()] = None,
     split_mode: Annotated[list[str] | None, Form()] = None,
+    split_pace: Annotated[list[str] | None, Form()] = None,
     entry_kind: Annotated[list[str] | None, Form()] = None,
     entry_repeat: Annotated[list[str] | None, Form()] = None,
     entry_rows: Annotated[list[str] | None, Form()] = None,
+    rolling_pace: Annotated[str, Form()] = "",
+    pace_name: Annotated[list[str] | None, Form()] = None,
+    pace_value: Annotated[list[str] | None, Form()] = None,
+    pace_prev: Annotated[list[str] | None, Form()] = None,
     overwrite: Annotated[bool, Form()] = False,
 ) -> Response:
     chosen_folder, new_folder_mode = _folder_from_form(folder_choice, folder_new, folder)
+    pace_rows = _pace_rows_from_form(pace_name, pace_value, pace_prev)
+    entries = _entries_from_form(
+        split_size or [],
+        split_target or [],
+        entry_kind,
+        entry_repeat,
+        entry_rows,
+        split_mode,
+        split_pace,
+    )
+    # A pace renamed without a re-render still follows through to its splits.
+    rolling_pace = _follow_renames(entries, rolling_pace, pace_rows)
 
     def form_entries() -> list[_Entry]:
-        return _entries_from_form(
-            split_size or [], split_target or [], entry_kind, entry_repeat, entry_rows, split_mode
-        )
+        return entries
 
     def _rerender(
         error: str, *, name_conflict: str | None = None, status_code: int = 400
@@ -1025,6 +1253,8 @@ def create_or_update_split_config(
             "rolling_mode": parse_target_mode(rolling_mode),
             "targets_on_gap": targets_on_gap,
             "custom_entries": entries,
+            "pace_rows": pace_rows,
+            "rolling_pace": rolling_pace,
             "error": error,
             "name_conflict": name_conflict,
             "folder": chosen_folder,
@@ -1060,6 +1290,8 @@ def create_or_update_split_config(
             rolling_target_raw=rolling_target,
             entries=form_entries(),
             rolling_mode=rolling_mode,
+            pace_rows=pace_rows,
+            rolling_pace=rolling_pace if plan_kind != "custom" else "",
         )
         plan_input["targets_on_gap"] = targets_on_gap
     except SplitConfigFormError as exc:
@@ -1074,7 +1306,8 @@ def create_or_update_split_config(
     try:
         plan_json = split_plan_in_to_json(SplitPlanIn.model_validate(plan_input))
     except ValidationError as exc:
-        return _rerender(str(exc.errors()[0]["msg"]) if exc.errors() else "Invalid split plan")
+        message = str(exc.errors()[0]["msg"]) if exc.errors() else "Invalid run plan"
+        return _rerender(message.removeprefix("Value error, "))
 
     repo = SqlAlchemySplitConfigRepository(session)
 
@@ -1088,7 +1321,7 @@ def create_or_update_split_config(
             collision = repo.get_by_name_for_user(user.id, clean_name)
             if collision is not None and collision.id != existing.id:
                 return _rerender(
-                    f"A split config named '{clean_name}' already exists.",
+                    f"A run plan named '{clean_name}' already exists.",
                     name_conflict=clean_name,
                     status_code=409,
                 )
@@ -1101,7 +1334,7 @@ def create_or_update_split_config(
     collision = repo.get_by_name_for_user(user.id, clean_name)
     if collision is not None and not overwrite:
         return _rerender(
-            f"A split config named '{clean_name}' already exists.",
+            f"A run plan named '{clean_name}' already exists.",
             name_conflict=clean_name,
             status_code=409,
         )
@@ -1129,7 +1362,7 @@ def create_or_update_split_config(
         # explicit rollback is required before the Session is usable again.
         session.rollback()
         return _rerender(
-            f"A split config named '{clean_name}' already exists.",
+            f"A run plan named '{clean_name}' already exists.",
             name_conflict=clean_name,
             status_code=409,
         )

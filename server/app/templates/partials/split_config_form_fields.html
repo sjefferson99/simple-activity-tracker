@@ -15,6 +15,36 @@
   <option value="no_slower" {% if value == "no_slower" %}selected{% endif %}>No slower than</option>
 </select>
 {% endmacro %}
+{# A target as a named pace (issue #277): "Number" uses the typed box;
+   otherwise a core pace from Settings or one of the run plan's own paces.
+   Changing it re-renders the form, which shows or hides the number box. A
+   name that's no longer offered stays selected so Save can report it. #}
+{% macro pace_select(name, value, label, id=None) %}
+<select name="{{ name }}" {% if id %}id="{{ id }}"{% endif %} aria-label="{{ label }}" class="target-pace"
+        hx-post="/split-configs/custom-rows" hx-target="#split-config-form-area"
+        hx-include="#split-config-form" hx-trigger="change">
+  {% set known = namespace(found=false) %}
+  {% for option_value, option_label in pace_options %}
+  {% if option_value == value %}{% set known.found = true %}{% endif %}
+  <option value="{{ option_value }}" {% if option_value == value %}selected{% endif %}>{{ option_label }}</option>
+  {% endfor %}
+  {% if value and not known.found %}
+  <option value="{{ value }}" selected>{{ value }} (not defined)</option>
+  {% endif %}
+</select>
+{% endmacro %}
+{# The unit after a typed target follows the run plan's own "Targets as"
+   and split unit, not Settings. #}
+{% macro target_input(name, text, value_pace, placeholder, label, unit, id=None) %}
+{% if value_pace %}
+<input type="hidden" name="{{ name }}" value="">
+{% else %}
+<input type="text" {% if id %}id="{{ id }}" {% endif %}name="{{ name }}" value="{{ text }}"
+       placeholder="{{ placeholder }}" aria-label="{{ label }} ({{ unit }})">
+<span class="muted target-unit">{{ unit }}</span>
+{% endif %}
+{% endmacro %}
+{% set target_unit = ("min/" ~ ("mi" if split_type == "distance_mi" else "km")) if targets_as == "pace" else "km/h" %}
 {% if error %}<div class="error-banner">{{ error }}</div>{% endif %}
 <form id="split-config-form"
       hx-post="/split-configs"
@@ -33,14 +63,14 @@
      re-renders the form with a name box. A folder that isn't one of the
      user's yet (a copied template's) starts out as a new one. "None" is
      labelled as the default folder (issue #257): unfiled configs are listed
-     under "My splits". #}
+     under "My run plans". #}
   {% set options = folder_options or [] %}
   {% set new_mode = folder_new_mode or (folder and folder not in options) %}
   <label for="folder_choice">Folder <span class="muted">(optional)</span></label>
   <select id="folder_choice" name="folder_choice"
           hx-post="/split-configs/custom-rows" hx-target="#split-config-form-area"
           hx-include="#split-config-form" hx-trigger="change">
-    <option value="" {% if not new_mode and not folder %}selected{% endif %}>Default (My splits)</option>
+    <option value="" {% if not new_mode and not folder %}selected{% endif %}>Default (My run plans)</option>
     {% for option in options %}
     <option value="{{ option }}" {% if not new_mode and folder == option %}selected{% endif %}>{{ option }}</option>
     {% endfor %}
@@ -54,7 +84,7 @@
 
   {% if name_conflict %}
   <div class="error-banner">
-    A split config named "{{ name_conflict }}" already exists.
+    A run plan named "{{ name_conflict }}" already exists.
     <button type="submit" name="overwrite" value="true" class="secondary">Replace it</button>
   </div>
   {% endif %}
@@ -88,7 +118,7 @@
     </div>
   </div>
 
-  <div class="toolbar" role="radiogroup" aria-label="Plan type">
+  <div class="toolbar" role="radiogroup" aria-label="Run plan type">
     <label class="radio-label">
       <input type="radio" name="plan_kind" value="rolling" {% if plan_kind == "rolling" %}checked{% endif %}
              hx-post="/split-configs/custom-rows" hx-target="#split-config-form-area"
@@ -103,16 +133,49 @@
     </label>
   </div>
 
+  {# The run plan's own paces (issue #277). Splits pick these, or a core
+     pace from Settings, instead of typing a number. #}
+  <fieldset data-testid="run-plan-paces">
+    <legend>
+      Paces <span class="muted">(optional; {{ "mm:ss per %s" % ("mi" if split_type == "distance_mi" else "km") if targets_as == "pace" else "km/h" }})</span>
+    </legend>
+    <p class="muted">Name a pace here to use it in several splits. Your core paces
+    (Walk, Slow run, Fast run, Sprint) are set in <a href="/settings#paces">Settings</a>
+    and can always be chosen.</p>
+    {% for pace in pace_rows %}
+    <div class="toolbar pace-row">
+      <input type="hidden" name="pace_prev" value="{{ pace.prev }}">
+      <input type="text" id="pace_name_{{ loop.index0 }}" name="pace_name" value="{{ pace.name }}"
+             maxlength="40" placeholder="e.g. C25K stride" aria-label="Pace {{ loop.index }} name"
+             hx-post="/split-configs/custom-rows" hx-target="#split-config-form-area"
+             hx-include="#split-config-form" hx-trigger="change">
+      <input type="text" id="pace_value_{{ loop.index0 }}" name="pace_value" value="{{ pace.value }}"
+             placeholder="{{ '6:00' if targets_as == 'pace' else '10.0' }}" aria-label="Pace {{ loop.index }} value ({{ target_unit }})"
+             hx-post="/split-configs/custom-rows" hx-target="#split-config-form-area"
+             hx-include="#split-config-form" hx-trigger="change">
+      <span class="muted target-unit">{{ target_unit }}</span>
+      <button type="submit" id="remove_pace_{{ loop.index0 }}" name="remove_pace" value="{{ loop.index0 }}" formnovalidate
+              formaction="/split-configs/custom-rows" formmethod="post" class="secondary">
+        Remove
+      </button>
+    </div>
+    {% endfor %}
+    <button type="submit" id="add_pace" name="row_action" value="add_pace" formnovalidate
+            formaction="/split-configs/custom-rows" formmethod="post" class="secondary">
+      Add pace
+    </button>
+  </fieldset>
+
   {% if plan_kind == "rolling" %}
   <div>
     <label for="rolling_target">
       Target {{ "pace (mm:ss per %s)" % ("mi" if split_type == "distance_mi" else "km") if targets_as == "pace" else "speed (km/h)" }}
       <span class="muted">(optional)</span>
     </label>
-    <div class="toolbar">
+    <div class="toolbar target-row">
       {{ target_mode_select("rolling_mode", rolling_mode or "exact", "Rolling target mode", "rolling_mode") }}
-      <input type="text" id="rolling_target" name="rolling_target" value="{{ rolling_target }}"
-             placeholder="{{ '5:00' if targets_as == 'pace' else '12.0' }}">
+      {{ pace_select("rolling_pace", rolling_pace, "Rolling target pace", "rolling_pace") }}
+      {{ target_input("rolling_target", rolling_target, rolling_pace, '5:00' if targets_as == 'pace' else '12.0', "Rolling target", target_unit, "rolling_target") }}
     </div>
   </div>
   {% else %}
@@ -158,8 +221,8 @@
         <input type="text" name="split_size" value="{{ row.size }}"
                placeholder="{{ '1:30' if split_type == 'time_min' else '1.0' }}" aria-label="Repeat {{ entry_index + 1 }} split {{ row.label }} size">
         {{ target_mode_select("split_mode", row.mode, "Repeat %d split %s target mode" % (entry_index + 1, row.label)) }}
-        <input type="text" name="split_target" value="{{ row.target }}"
-               placeholder="{{ '5:00' if targets_as == 'pace' else '12.0' }}" aria-label="Repeat {{ entry_index + 1 }} split {{ row.label }} target">
+        {{ pace_select("split_pace", row.pace, "Repeat %d split %s target pace" % (entry_index + 1, row.label)) }}
+        {{ target_input("split_target", row.target, row.pace, '5:00' if targets_as == 'pace' else '12.0', "Repeat %d split %s target" % (entry_index + 1, row.label), target_unit) }}
         {% if entry.rows | length > 1 %}
         <button type="submit" name="remove_row" value="{{ row.index }}" formnovalidate
                 formaction="/split-configs/custom-rows" formmethod="post" class="secondary">
@@ -182,8 +245,8 @@
       <input type="text" name="split_size" value="{{ row.size }}"
              placeholder="{{ '1:30' if split_type == 'time_min' else '1.0' }}" aria-label="Split {{ row.label }} size">
       {{ target_mode_select("split_mode", row.mode, "Split %s target mode" % row.label) }}
-      <input type="text" name="split_target" value="{{ row.target }}"
-             placeholder="{{ '5:00' if targets_as == 'pace' else '12.0' }}" aria-label="Split {{ row.label }} target">
+      {{ pace_select("split_pace", row.pace, "Split %s target pace" % row.label) }}
+      {{ target_input("split_target", row.target, row.pace, '5:00' if targets_as == 'pace' else '12.0', "Split %s target" % row.label, target_unit) }}
       <button type="submit" name="remove_row" value="{{ row.index }}" formnovalidate
               formaction="/split-configs/custom-rows" formmethod="post" class="secondary">
         Remove

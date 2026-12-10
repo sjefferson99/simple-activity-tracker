@@ -112,12 +112,12 @@ class _SplitsSummaryRow extends ConsumerWidget {
         : SpeedUnit.initialFor(plan.base.effectiveDistanceUnit);
 
     final summary = plan.isCustom
-        ? 'Splits: custom, ${plan.customSplits.length} splits'
+        ? 'Run plan: custom, ${plan.customSplits.length} splits'
         : plan.rollingTargetSpeedMps != null
-        ? 'Splits: every ${_rollingSizeLabel(plan)} '
+        ? 'Run plan: every ${_rollingSizeLabel(plan)} '
               '@ ${targetBoundSymbol(plan.rollingTargetMode, unit)}'
               '${formatTargetForEditing(plan.rollingTargetSpeedMps!, unit)} ${unit.suffix}'
-        : 'Splits: every ${_rollingSizeLabel(plan)}';
+        : 'Run plan: every ${_rollingSizeLabel(plan)}';
 
     return InkWell(
       onTap: () => Navigator.of(context).push(

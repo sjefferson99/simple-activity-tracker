@@ -134,7 +134,7 @@ void main() {
       await _pump(tester, fake);
 
       expect(find.text('Library'), findsOneWidget);
-      expect(find.text('My splits'), findsOneWidget);
+      expect(find.text('My run plans'), findsOneWidget);
       expect(find.text('Couch to 5K'), findsOneWidget);
       expect(find.textContaining('templates from SAT'), findsOneWidget);
       // Template groups start collapsed.
@@ -153,7 +153,7 @@ void main() {
       await _pump(tester, fake);
 
       expect(find.text('Library'), findsNothing);
-      expect(find.text('My splits'), findsNothing);
+      expect(find.text('My run plans'), findsNothing);
       expect(find.text('Easy'), findsOneWidget);
       await tester.ensureVisible(find.text('Save as…'));
       await tester.tap(find.text('Save as…'));
@@ -200,7 +200,7 @@ void main() {
         await _pump(tester, fakeWithFolders());
         await openSaveAs(tester, 'Mine');
 
-        expect(find.text('Default (My splits)'), findsOneWidget);
+        expect(find.text('Default (My run plans)'), findsOneWidget);
         expect(find.text('No folder'), findsNothing);
         await tester.tap(find.byKey(const ValueKey('save-as-folder')));
         await tester.pumpAndSettle();
@@ -209,7 +209,7 @@ void main() {
             .widgetList<DropdownMenuItem<String>>(find.byType(DropdownMenuItem<String>))
             .map((item) => ((item.child as Text).data))
             .toSet();
-        expect(items, {'Default (My splits)', 'Club', 'Hills', 'New folder…'});
+        expect(items, {'Default (My run plans)', 'Club', 'Hills', 'New folder…'});
       });
 
       testWidgets('the default sends no folder', (tester) async {
@@ -306,7 +306,7 @@ void main() {
         );
       await _pump(tester, fake, home: const SplitLibraryScreen());
 
-      await tester.tap(find.text('Add a split repo'));
+      await tester.tap(find.text('Add a template repo'));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.widgetWithText(TextField, 'Repo URL'),
@@ -393,7 +393,7 @@ void main() {
         ],
       );
 
-      await tester.tap(find.text('Export my configs'));
+      await tester.tap(find.text('Export my run plans'));
       await tester.pumpAndSettle();
       expect(saved.single.$1, matches(RegExp(r'^split-configs-\d{4}-\d{2}-\d{2}\.json$')));
       expect(saved.single.$2, '{"format": "sat-split-configs"}');
@@ -403,7 +403,7 @@ void main() {
     testWidgets('a load failure offers a retry', (tester) async {
       final fake = FakeApiClient()..splitLibraryFailure = const ApiNetworkException('offline');
       await _pump(tester, fake, home: const SplitLibraryScreen());
-      expect(find.textContaining('Could not load split repos'), findsOneWidget);
+      expect(find.textContaining('Could not load template repos'), findsOneWidget);
       expect(find.text('Retry'), findsOneWidget);
     });
   });

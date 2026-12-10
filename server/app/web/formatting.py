@@ -2,6 +2,10 @@
 web UI shows the same km/h-and-min/km convention as the app (see CLAUDE.md
 "Conventions")."""
 
+from collections.abc import Mapping
+
+from app.paces import is_core_pace, pace_label
+
 
 def format_kmh(speed_mps: float | None) -> str:
     if speed_mps is None:
@@ -138,30 +142,51 @@ _SPLIT_TYPE_LABELS = {
 }
 
 
-def format_split_plan_summary(plan: dict[str, object]) -> str:
+def format_split_plan_summary(
+    plan: dict[str, object], core_paces: Mapping[str, float | None] | None = None
+) -> str:
     """A one-line human summary of a saved SplitConfig's plan (issue #126),
     e.g. "Rolling, every 1 km @ 5:00 /km" or "Custom, 6 splits" — used on the
-    split configs list page. Mirrors the equivalent summary mobile's home
+    run plans list page. Mirrors the equivalent summary mobile's home
     screen shows for the current plan (docs/SPLIT-TARGETS-PLAN.md §5.4).
-    A plan judged on grade adjusted pace (issue #254) says so at the end."""
-    summary = _split_plan_summary(plan)
+    A plan judged on grade adjusted pace (issue #254) says so at the end.
+    Named paces (issue #277) are listed, with "not set" for a core pace the
+    user (`core_paces`) hasn't set."""
+    summary = _split_plan_summary(plan, core_paces or {})
     if plan.get("targets_on_gap") is True:
         summary += " · judged on GAP"
     return summary
 
 
-def _split_plan_summary(plan: dict[str, object]) -> str:
+def _pace_text(name: str, core_paces: Mapping[str, float | None]) -> str:
+    if is_core_pace(name) and core_paces.get(name) is None:
+        return f"{pace_label(name)} (not set)"
+    return pace_label(name)
+
+
+def _split_plan_summary(plan: dict[str, object], core_paces: Mapping[str, float | None]) -> str:
     split_type = str(plan.get("split_type") or "distance_km")
     unit = _SPLIT_TYPE_LABELS.get(split_type, split_type)
     custom_splits = plan.get("custom_splits") or []
     if custom_splits:
         count = len(custom_splits) if isinstance(custom_splits, list) else 0
-        return f"Custom, {count} split{'s' if count != 1 else ''}"
+        summary = f"Custom, {count} split{'s' if count != 1 else ''}"
+        names = plan.get("custom_target_paces")
+        used: list[str] = []
+        for name in names if isinstance(names, list) else []:
+            if isinstance(name, str) and name not in used:
+                used.append(name)
+        if used:
+            summary += " · " + ", ".join(_pace_text(n, core_paces) for n in used)
+        return summary
 
     split_value = plan.get("split_value") or 1
     rolling_target_mps_raw = plan.get("rolling_target_mps")
     targets_as = plan.get("targets_as")
     base = f"Rolling, every {split_value} {unit}"
+    rolling_pace = plan.get("rolling_target_pace")
+    if isinstance(rolling_pace, str):
+        return f"{base} @ {_pace_text(rolling_pace, core_paces)}"
     if rolling_target_mps_raw is None:
         return base
     rolling_target_mps = (

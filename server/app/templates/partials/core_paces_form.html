@@ -1,0 +1,20 @@
+{# Core paces (issue #277): four named paces run plans can use. #}
+{% if success %}<p style="color: var(--ok);" role="status">Saved.</p>{% endif %}
+{% if error %}<div class="error-banner" role="alert">{{ error }}</div>{% endif %}
+<form hx-put="/settings/paces" hx-target="#paces-area" id="core-paces-form" data-testid="core-paces-form">
+  <input type="hidden" name="prev_paces_as" value="{{ paces_as }}">
+  <label for="paces_as">Enter as</label>
+  <select id="paces_as" name="paces_as"
+          hx-post="/settings/paces/units" hx-target="#paces-area"
+          hx-include="#core-paces-form" hx-trigger="change">
+    <option value="pace" {% if paces_as == "pace" %}selected{% endif %}>Pace (mm:ss per km)</option>
+    <option value="speed" {% if paces_as == "speed" %}selected{% endif %}>Speed (km/h)</option>
+  </select>
+  {% for key, label, value in pace_fields %}
+  <label for="pace_{{ key }}">{{ label }}</label>
+  <input type="text" id="pace_{{ key }}" name="{{ key }}" value="{{ value }}"
+         placeholder="not set" style="width: 8rem;">
+  {% endfor %}
+  <p class="muted">Leave a pace blank if you don't use it.</p>
+  <button type="submit">Save</button>
+</form>

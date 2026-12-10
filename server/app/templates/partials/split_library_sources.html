@@ -88,13 +88,13 @@
   {% endif %}
 </div>
 {% else %}
-<div class="card"><p class="muted">No split repos yet.</p></div>
+<div class="card"><p class="muted">No template repos yet.</p></div>
 {% endfor %}
 
 {% if can_add %}
 <div class="card">
-  <h2>Add a split repo</h2>
-  <p class="muted">A GitHub, GitLab, Gitea or Forgejo repo with split config files (.json) in a
+  <h2>Add a template repo</h2>
+  <p class="muted">A GitHub, GitLab, Gitea or Forgejo repo with run plan files (.json) in a
   folder, one subfolder per group. For a private repo, give a read-only access token; it's stored
   on this server and never shown again.</p>
   <form hx-post="/split-configs/library/sources" hx-target="#split-library-sources">

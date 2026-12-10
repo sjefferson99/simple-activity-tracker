@@ -27,7 +27,7 @@ class SplitsScreen extends ConsumerWidget {
     final notifier = ref.read(splitPlanControllerProvider.notifier);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Splits')),
+      appBar: AppBar(title: const Text('Run plan')),
       body: SafeArea(
         child: RefreshIndicator(
           // Pull-to-refresh reloads the saved-configs list from the server
@@ -405,15 +405,15 @@ class _PlanTypeSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Plan', style: Theme.of(context).textTheme.titleMedium),
+        Text('Run plan', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),
         Text(
           plan.isCustom
-              ? 'A custom plan: each split below can have its own size and '
+              ? 'A custom run plan: each split below can have its own size and '
                     'target, and a repeat runs a group of splits several '
-                    'times (intervals). Once the plan ends, splits continue '
+                    'times (intervals). Once the run plan ends, splits continue '
                     'at the base size above with no target.'
-              : 'A rolling plan: every split is the base size above, '
+              : 'A rolling run plan: every split is the base size above, '
                     'optionally with one target that applies to all of them.',
           style: Theme.of(context).textTheme.bodySmall,
         ),
@@ -782,7 +782,7 @@ class _CustomPlanTotals extends StatelessWidget {
       key: const ValueKey('custom_plan_totals'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Plan total', style: Theme.of(context).textTheme.titleSmall),
+        Text('Total', style: Theme.of(context).textTheme.titleSmall),
         const SizedBox(height: 4),
         Text('Distance: $distanceText'),
         Text('Time: $durationText'),

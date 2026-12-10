@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% block title %}{{ "Split template" if read_only else ("Edit split config" if config_id else "New split config") }} — Simple Activity Tracker{% endblock %}
+{% block title %}{{ "Run plan template" if read_only else ("Edit run plan" if config_id else "New run plan") }} — Simple Activity Tracker{% endblock %}
 {% block content %}
-<h1>{{ "Split template" if read_only else ("Edit split config" if config_id else "New split config") }}</h1>
+<h1>{{ "Run plan template" if read_only else ("Edit run plan" if config_id else "New run plan") }}</h1>
 {% if read_only %}
 <div class="warning-banner toolbar">
   <span>A template from {{ source_name }}, kept up to date from its repo, so it can't be edited.

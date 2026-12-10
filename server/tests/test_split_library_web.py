@@ -59,7 +59,7 @@ class TestSplitsPage:
         page = client.get("/split-configs").text
         assert len(stub.requests) == 1
         headings = re.findall(r"<h2>(.*?)</h2>", page)
-        assert headings == ["My splits", "Club", "Couch to 5K", "intervals"]
+        assert headings == ["My run plans", "Club", "Couch to 5K", "intervals"]
         assert "C25K week 1 run 1" in page
         assert "Template" in page
         assert "from Simple Activity Tracker templates" in page
@@ -89,7 +89,7 @@ class TestSplitsPage:
     def test_empty_page_points_at_library(self, app_client, auth_headers):
         page = _login(app_client).get("/split-configs").text
         assert "/split-configs/library" in page
-        assert "No saved split configs yet" in page
+        assert "No run plans yet" in page
 
 
 class TestTemplates:
@@ -146,7 +146,7 @@ class TestFolderField:
         # empty choice says so. The stored value is still no folder.
         client = _login(app_client)
         page = client.get("/split-configs/new").text
-        assert '<option value="" selected>Default (My splits)</option>' in page
+        assert '<option value="" selected>Default (My run plans)</option>' in page
         assert "No folder" not in page
 
     def test_folder_survives_row_rerender(self, app_client, auth_headers):
@@ -192,9 +192,9 @@ class TestLibraryPage:
         assert "Couch to 5K" in page
         assert "Nine weeks to 5K" in page
         assert "2 splits" in page
-        assert "Add a split repo" in page
+        assert "Add a template repo" in page
         # The default repo can't be removed or edited.
-        assert "Remove" not in page.split("Add a split repo")[0]
+        assert "Remove" not in page.split("Add a template repo")[0]
 
     def test_add_sync_and_remove_a_repo(self, app_client, auth_headers, monkeypatch):
         stub = install_stub(monkeypatch, default_repo=None)
@@ -277,4 +277,4 @@ class TestWebImportExport:
             files={"file": ("x.json", b"[1, 2]", "application/json")},
         )
         assert response.status_code == 400
-        assert "not a split config file" in response.text
+        assert "not a run plan file" in response.text
