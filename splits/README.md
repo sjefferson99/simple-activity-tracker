@@ -15,7 +15,7 @@ token) and add the repo on the Library page.
 splits/
   couch-to-5k/
     _folder.json          optional: {"name": "Couch to 5K", "description": "…"}
-    week-1-run-1.json     one run plan per file
+    week-1.json           one run plan per file
   intervals/
     …
 ```
@@ -35,7 +35,7 @@ editor and export it:
   "format": "sat-split-config",
   "version": 1,
   "uid": "a UUID, so the template keeps its identity if you rename or move the file",
-  "name": "C25K week 1 run 1",
+  "name": "Couch to 5K week 1",
   "plan": {
     "split_type": "time_min",
     "split_value": 1,

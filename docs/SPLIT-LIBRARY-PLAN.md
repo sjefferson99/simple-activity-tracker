@@ -18,7 +18,7 @@ programmes (#230).
 | L6 | Identity | Every config has a `uid` (existing rows are backfilled with their id). Repo files and export files carry it. Sync matches templates by `uid`, so a renamed or moved file updates in place; import matches the user's own configs by `uid`. |
 | L7 | Hiding | Per **folder** (and per source). A hidden folder's templates disappear from the web list and from `GET /split-configs`, so every app, old or new, stops offering them on its next refresh. |
 | L8 | Own configs in folders | A config has an optional `folder` (free text). Names stay unique per user across folders (O6 unchanged). Templates don't take part in name uniqueness, so an old app's "save as" can never overwrite one. |
-| L9 | Couch to 5K | Built from the NHS 9-week plan: 5 min walk warm-up and cool-down, walk at 10:00/km, run at 7:30/km, one file per run. |
+| L9 | Couch to 5K | Built from the NHS 9-week plan: 5 min walk warm-up and cool-down, walks at the `walk` core pace, runs at `slow_run`, one file per distinct run plan (#299). |
 
 ## 1. File formats
 
@@ -135,10 +135,14 @@ file path (uuid5), which is stable until the file moves.
 
 ## 4. Couch to 5K content (`splits/couch-to-5k/`)
 
-27 files, `week-N-run-M.json`, time-based custom splits, warm-up and cool-down
-walks of 5 min, walk 10:00/km (1.667 m/s), run 7:30/km (2.222 m/s), repeats as
-layout blocks. Weeks 1–4 and 7–9 repeat the same run three times; weeks 5 and 6
-have three different runs.
+13 files, one per distinct run plan, following the
+[NHS running plan](https://www.nhs.uk/better-health/get-active/get-running-with-couch-to-5k/couch-to-5k-running-plan)
+step for step: `week-N.json` for weeks 1–4 and 7–9 (the same run three times
+a week) and `week-N-run-M.json` for weeks 5 and 6 (three different runs).
+Time-based custom splits, warm-up and cool-down walks of 5 min, repeats as
+layout blocks. Walks target the user's `walk` core pace and runs their
+`slow_run` pace. Weeks 1–3 end with a final run straight into the cool-down,
+with no walk between them (#299).
 
 ## 5. Verification
 

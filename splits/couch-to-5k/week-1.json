@@ -1,8 +1,8 @@
 {
   "format": "sat-split-config",
   "version": 1,
-  "uid": "f3f496e0-9fa4-504c-a3c0-167f0e242dea",
-  "name": "C25K week 2 run 2",
+  "uid": "b1c201c2-9bac-575e-88e3-626071d5566b",
+  "name": "Couch to 5K week 1",
   "plan": {
     "split_type": "time_min",
     "split_value": 1,
@@ -13,11 +13,7 @@
         null
       ],
       [
-        90,
-        null
-      ],
-      [
-        120,
+        60,
         null
       ],
       [
@@ -25,7 +21,7 @@
         null
       ],
       [
-        120,
+        60,
         null
       ],
       [
@@ -33,7 +29,7 @@
         null
       ],
       [
-        120,
+        60,
         null
       ],
       [
@@ -41,7 +37,7 @@
         null
       ],
       [
-        120,
+        60,
         null
       ],
       [
@@ -49,7 +45,7 @@
         null
       ],
       [
-        120,
+        60,
         null
       ],
       [
@@ -57,7 +53,23 @@
         null
       ],
       [
-        120,
+        60,
+        null
+      ],
+      [
+        90,
+        null
+      ],
+      [
+        60,
+        null
+      ],
+      [
+        90,
+        null
+      ],
+      [
+        60,
         null
       ],
       [
@@ -79,6 +91,9 @@
       "walk",
       "slow_run",
       "walk",
+      "slow_run",
+      "walk",
+      "slow_run",
       "walk"
     ],
     "targets_as": "pace",
@@ -91,14 +106,14 @@
         "pace": "walk"
       },
       {
-        "repeat": 6,
+        "repeat": 7,
         "splits": [
           [
-            90,
+            60,
             null
           ],
           [
-            120,
+            90,
             null
           ]
         ],
@@ -106,6 +121,13 @@
           "slow_run",
           "walk"
         ]
+      },
+      {
+        "split": [
+          60,
+          null
+        ],
+        "pace": "slow_run"
       },
       {
         "split": [
