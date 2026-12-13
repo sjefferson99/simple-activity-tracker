@@ -157,4 +157,62 @@ void main() {
     expect(find.text('Targets judged on grade adjusted pace'), findsNothing);
     expect(find.textContaining('on target'), findsNothing);
   });
+
+  group('heart rate targets (#301)', () {
+    Map<String, dynamic> hrSplit(int index, Map<String, dynamic>? target, String? verdict,
+            {double judged = 120, double inRange = 110}) =>
+        {
+          ..._split(index: index),
+          'hr_target': target,
+          'hr_verdict': verdict,
+          'hr_seconds_judged': judged,
+          'hr_seconds_in_range': inRange,
+        };
+
+    testWidgets('shows each target with the server verdict and share in range', (tester) async {
+      await _pump(tester, {
+        'split_type': 'distance_km',
+        'splits': [
+          hrSplit(1, {'min_bpm': 130, 'max_bpm': 150, 'zone': 2, 'zone_bound': 'in'}, 'on_target'),
+          _split(index: 2),
+          hrSplit(3, {'min_bpm': null, 'max_bpm': 161, 'zone': 4, 'zone_bound': 'at_most'},
+              'too_high', inRange: 30),
+          hrSplit(4, {'min_bpm': 120, 'max_bpm': null, 'zone': null, 'zone_bound': null},
+              'too_low', inRange: 0),
+        ],
+      });
+
+      expect(find.byKey(const Key('split-hr-target')), findsNWidgets(3));
+      expect(find.text('HR Z2 (130–150) · on target · 92% in range'), findsOneWidget);
+      expect(find.text('HR ≤ Z4 (161) · ▼ too high · 25% in range'), findsOneWidget);
+      expect(find.text('HR ≥ 120 bpm · ▲ too low · 0% in range'), findsOneWidget);
+    });
+
+    testWidgets('no verdict reads as no data', (tester) async {
+      await _pump(tester, {
+        'splits': [
+          hrSplit(1, {'min_bpm': 130, 'max_bpm': 148}, null, judged: 0, inRange: 0),
+        ],
+      });
+      expect(find.text('HR 130–148 bpm · no data'), findsOneWidget);
+    });
+
+    testWidgets('a missing, malformed or unknown target is ignored', (tester) async {
+      await _pump(tester, {
+        'splits': [
+          _split(index: 1),
+          {..._split(index: 2), 'hr_target': 'Z2', 'hr_verdict': 'on_target'},
+          {..._split(index: 3), 'hr_target': {'min_bpm': '130'}},
+          {
+            ..._split(index: 4),
+            'hr_target': {'max_bpm': 150, 'zone': 9, 'zone_bound': 'someday'},
+            'hr_verdict': 'sideways',
+          },
+        ],
+      });
+      // Only split 4 has usable bpm; its bad zone and verdict degrade.
+      expect(find.byKey(const Key('split-hr-target')), findsOneWidget);
+      expect(find.text('HR ≤ 150 bpm · no data'), findsOneWidget);
+    });
+  });
 }

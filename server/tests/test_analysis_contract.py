@@ -59,6 +59,10 @@ def check_against_contract(result: dict[str, Any]) -> list[str]:
         problems += _violations(effort, _CONTRACT["best_efforts[]"], f"best_efforts[{i}].")
     for i, split in enumerate(result.get("splits") or []):
         problems += _violations(split, _CONTRACT["splits[]"], f"splits[{i}].")
+        if isinstance(split.get("hr_target"), dict):
+            problems += _violations(
+                split["hr_target"], _CONTRACT["splits[].hr_target"], f"splits[{i}].hr_target."
+            )
     return problems
 
 

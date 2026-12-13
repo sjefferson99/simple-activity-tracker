@@ -168,6 +168,18 @@ Choices made while building phase 1, within the decisions above:
   long steady splits gave 78–89% in range, so D4's 80% was kept, to revisit after real runs
   with heart rate targets.
 
+## Phase 2 notes (issue #301, branch `server-301-hr-split-targets`)
+
+- API level 13 (the next free one when this was built).
+- Each step counts for its span on the elapsed clock, judged on the 10 s rolling median at
+  its end (at least 3 readings, and a reading at that fix), like the replay tool's share. A
+  step straddling a split boundary or the end of the grace is shared by time.
+- A malformed or misaligned `sat:split_hr_targets` means no heart rate targets; a bad
+  `sat:split_hr_target_zones` loses only the zones.
+- The web shows the target and verdict in an "HR target" column and tints Avg HR; the app's
+  activity history adds a line under each targeted split. Pace names aren't in the GPX yet,
+  so neither shows them.
+
 ## Not decided yet
 
 - Showing the HR target on the HR tile as well as the Split tile.

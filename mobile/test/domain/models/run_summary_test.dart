@@ -7,6 +7,7 @@ import 'package:simple_activity_tracker/domain/models/live_metrics.dart';
 import 'package:simple_activity_tracker/domain/models/run_summary.dart';
 import 'package:simple_activity_tracker/domain/models/split.dart';
 import 'package:simple_activity_tracker/domain/tracking/activity_mode.dart';
+import 'package:simple_activity_tracker/domain/tracking/hr_target.dart';
 
 void main() {
   // Mirrors server/tests/conftest.py's make_summary() â€” the server has no
@@ -85,6 +86,56 @@ void main() {
     );
 
     expect(summary.toJson(), fixture);
+  });
+
+  test('fromMetrics records the heart rate target each split was judged on (#301)', () {
+    final metrics = LiveMetrics(
+      elapsed: const Duration(seconds: 600),
+      distanceMeters: 2000.0,
+      avgSpeedMps: 3.33,
+      completedSplits: const [
+        Split(
+          index: 1,
+          duration: Duration(seconds: 300),
+          avgSpeedMps: 3.33,
+          distanceMeters: 1000.0,
+          hrTarget: HrTarget.range(maxBpm: 161),
+        ),
+        Split(
+          index: 2,
+          duration: Duration(seconds: 300),
+          avgSpeedMps: 3.33,
+          distanceMeters: 1000.0,
+        ),
+      ],
+      currentSplitElapsed: Duration.zero,
+      currentSplitDistanceMeters: 0,
+      currentSplit: const CurrentSplitInfo(
+        index: 3,
+        plannedCount: null,
+        sizeKind: SplitSizeKind.distanceMeters,
+        size: 1000,
+        targetSpeedMps: null,
+      ),
+    );
+
+    final summary = RunSummary.fromMetrics(
+      clientRunId: '11111111-1111-1111-1111-111111111111',
+      startedAt: DateTime.utc(2026, 1, 1, 7, 0, 0),
+      endedAt: DateTime.utc(2026, 1, 1, 7, 10, 0),
+      activityMode: ActivityMode.running,
+      metrics: metrics,
+      sourcePlatform: 'android',
+      sourceAppVersion: '1.0.0+1',
+    );
+
+    final splits = summary.toJson()['splits'] as List<dynamic>;
+    expect(splits[0]['hr_target_max_bpm'], 161);
+    expect((splits[0] as Map).containsKey('hr_target_min_bpm'), isFalse);
+    expect((splits[1] as Map).keys.where((k) => '$k'.startsWith('hr_')), isEmpty);
+    final reread = RunSummary.fromJson(summary.toJson());
+    expect(reread.splits[0].hrTargetMaxBpm, 161);
+    expect(reread.splits[0].hrTargetMinBpm, isNull);
   });
 
   test(

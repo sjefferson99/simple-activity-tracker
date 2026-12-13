@@ -71,6 +71,16 @@ class HrTarget {
   const HrTarget.zone(int zone, {HrZoneBound bound = HrZoneBound.inZone})
     : this._(zone: zone, bound: bound);
 
+  /// A target as a run was judged on it: its bpm, and for a zone target the
+  /// zone and bound it was entered as. Used to show the server's
+  /// `analysis.result` `hr_target` (issue #301).
+  const HrTarget.judged({
+    int? minBpm,
+    int? maxBpm,
+    int? zone,
+    HrZoneBound bound = HrZoneBound.inZone,
+  }) : this._(minBpm: minBpm, maxBpm: maxBpm, zone: zone, bound: bound);
+
   bool get isZone => zone != null;
 
   /// Whether there are bpm to judge on: always for a valid range, and for a

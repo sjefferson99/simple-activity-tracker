@@ -9,6 +9,7 @@ from app.web.formatting import (
     format_distance_km,
     format_duration,
     format_effort_distance,
+    format_hr_target,
     format_kmh,
     format_pace,
     format_rank,
@@ -23,6 +24,7 @@ from app.web.paths import TEMPLATES_DIR
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 templates.env.filters["kmh"] = format_kmh
 templates.env.filters["bpm"] = format_bpm
+templates.env.filters["hr_target"] = format_hr_target
 templates.env.filters["cadence"] = format_cadence
 templates.env.filters["distance_km"] = format_distance_km
 templates.env.filters["duration"] = format_duration

@@ -2278,6 +2278,30 @@
             "title": "Duration Seconds",
             "type": "number"
           },
+          "hr_target_max_bpm": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hr Target Max Bpm"
+          },
+          "hr_target_min_bpm": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hr Target Min Bpm"
+          },
           "index": {
             "minimum": 1.0,
             "title": "Index",
@@ -2688,7 +2712,7 @@
   },
   "info": {
     "title": "Simple Activity Tracker Server",
-    "version": "12"
+    "version": "13"
   },
   "openapi": "3.1.0",
   "paths": {

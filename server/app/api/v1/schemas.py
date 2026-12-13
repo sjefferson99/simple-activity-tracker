@@ -63,6 +63,11 @@ class SplitSummary(BaseModel):
     # Optional (API level 7, issue #226): how the target was judged. Null
     # when the split had no target, or from an app older than #226.
     target_mode: TargetMode | None = None
+    # Optional (API level 13, issue #249): the heart rate target the split
+    # was judged on, in whole bpm, either end open. Both null when the split
+    # had none, or from an app older than #249.
+    hr_target_min_bpm: int | None = Field(default=None, ge=0)
+    hr_target_max_bpm: int | None = Field(default=None, ge=0)
 
 
 class ActivitySource(BaseModel):
