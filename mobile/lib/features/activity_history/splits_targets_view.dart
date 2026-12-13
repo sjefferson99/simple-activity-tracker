@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/api/tolerant_json.dart';
 import '../../core/units/units.dart';
+import '../../domain/tracking/hr_target.dart';
 import '../../domain/tracking/split_target.dart';
 
 /// Renders the `splits` array from a server `AnalysisOut.result` (issue
@@ -20,6 +21,10 @@ import '../../domain/tracking/split_target.dart';
 /// already computed server-side with no grace period — `server/app/analysis/v1.py`)
 /// rather than recomputed from `splitVerdict()`, which is for a live,
 /// still-in-progress split.
+///
+/// A split with a heart rate target (issue #301, servers at API level 13)
+/// gets a second line with the target and the server's `hr_verdict`, judged
+/// on the share of the split's heart rate in range. `verdict` stays pace.
 class SplitsTargetsView extends StatelessWidget {
   final Map<String, dynamic> analysisResult;
 
@@ -129,6 +134,7 @@ class _SplitTargetRow extends StatelessWidget {
     // judged exactly then), so read tolerantly; unknown values are exact.
     final targetMode = SplitTargetMode.fromWire(readString(split, 'target_mode'));
     final verdictName = readString(split, 'verdict');
+    final hrTarget = hrTargetFromAnalysis(readMap(split, 'hr_target'));
 
     final verdict = switch (verdictName) {
       'on_target' => SplitVerdict.onTarget,
@@ -146,33 +152,90 @@ class _SplitTargetRow extends StatelessWidget {
         ? '${formatDistanceMi(distanceM)} mi'
         : '${formatDistanceKm(distanceM)} km';
 
+    final row = Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text('#$index', style: TextStyle(color: theme.colorScheme.onSurfaceVariant)),
+        Text(distanceText),
+        Text(formatDuration(shownDuration)),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              formatSpeedOrPace(avgSpeedMps, speedUnit),
+              style: TextStyle(fontWeight: FontWeight.w500, color: valueColor),
+            ),
+            if (showTarget)
+              Text(
+                targetSpeedMps == null || judgedSpeedMps == null
+                    ? '—'
+                    : formatTargetDelta(judgedSpeedMps, targetSpeedMps, speedUnit, targetMode),
+                style: TextStyle(fontSize: 12, color: valueColor),
+              ),
+          ],
+        ),
+      ],
+    );
+
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text('#$index', style: TextStyle(color: theme.colorScheme.onSurfaceVariant)),
-          Text(distanceText),
-          Text(formatDuration(shownDuration)),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                formatSpeedOrPace(avgSpeedMps, speedUnit),
-                style: TextStyle(fontWeight: FontWeight.w500, color: valueColor),
-              ),
-              if (showTarget)
-                Text(
-                  targetSpeedMps == null || judgedSpeedMps == null
-                      ? '—'
-                      : formatTargetDelta(judgedSpeedMps, targetSpeedMps, speedUnit, targetMode),
-                  style: TextStyle(fontSize: 12, color: valueColor),
-                ),
-            ],
-          ),
-        ],
-      ),
+      child: hrTarget == null
+          ? row
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [row, _HrTargetLine(split: split, target: hrTarget)],
+            ),
+    );
+  }
+}
+
+/// A split's `hr_target` from the server's analysis (issue #301), or null
+/// when it's missing or has no bpm. Read tolerantly: an unknown bound is
+/// shown as "in", a bad zone as no zone.
+HrTarget? hrTargetFromAnalysis(Map<String, dynamic>? json) {
+  final minBpm = readInt(json, 'min_bpm');
+  final maxBpm = readInt(json, 'max_bpm');
+  if (minBpm == null && maxBpm == null) return null;
+  final zone = readInt(json, 'zone');
+  return HrTarget.judged(
+    minBpm: minBpm,
+    maxBpm: maxBpm,
+    zone: zone != null && zone >= 1 && zone <= 5 ? zone : null,
+    bound: HrZoneBound.fromWire(readString(json, 'zone_bound')) ?? HrZoneBound.inZone,
+  );
+}
+
+/// "HR Z2 (130–150) · on target · 92% in range", coloured by the server's
+/// `hr_verdict`; "no data" when the server had too little heart rate to judge.
+class _HrTargetLine extends StatelessWidget {
+  final Map<String, dynamic> split;
+  final HrTarget target;
+
+  const _HrTargetLine({required this.split, required this.target});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final verdict = readString(split, 'hr_verdict');
+    final color = switch (verdict) {
+      'on_target' => Colors.green.shade700,
+      'too_high' || 'too_low' => theme.colorScheme.error,
+      _ => theme.colorScheme.onSurfaceVariant,
+    };
+    final verdictText = switch (verdict) {
+      'on_target' => 'on target',
+      'too_high' => '▼ too high',
+      'too_low' => '▲ too low',
+      _ => 'no data',
+    };
+    final judged = readDouble(split, 'hr_seconds_judged') ?? 0;
+    final inRange = readDouble(split, 'hr_seconds_in_range') ?? 0;
+    final share = judged > 0 ? ' · ${(inRange / judged * 100).round()}% in range' : '';
+    return Text(
+      'HR ${hrTargetLabel(target)} · $verdictText$share',
+      key: const Key('split-hr-target'),
+      style: TextStyle(fontSize: 12, color: color),
     );
   }
 }

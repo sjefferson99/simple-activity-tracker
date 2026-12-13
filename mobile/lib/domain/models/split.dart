@@ -1,3 +1,4 @@
+import '../tracking/hr_target.dart';
 import '../tracking/split_target.dart';
 
 /// A completed split, sized per the run's [SplitPreference].
@@ -20,6 +21,10 @@ class Split {
   /// How [targetSpeedMps] was judged (issue #226); exact without a target.
   final SplitTargetMode targetMode;
 
+  /// The heart rate target this split was judged on (issue #249), its bpm
+  /// filled in at Start for a zone; null without one.
+  final HrTarget? hrTarget;
+
   const Split({
     required this.index,
     required this.duration,
@@ -27,5 +32,6 @@ class Split {
     required this.distanceMeters,
     this.targetSpeedMps,
     this.targetMode = SplitTargetMode.exact,
+    this.hrTarget,
   });
 }

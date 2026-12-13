@@ -51,6 +51,7 @@ final _summary = RunSummary(
       distanceMeters: 1000,
       targetSpeedMps: 3.4,
       targetMode: SplitTargetMode.noFaster,
+      hrTargetMaxBpm: 161,
     ),
   ],
   sourcePlatform: 'android',

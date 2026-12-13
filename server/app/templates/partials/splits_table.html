@@ -40,6 +40,9 @@
 {% set has_hr = splits and splits | selectattr("avg_hr_bpm", "defined") | selectattr("avg_hr_bpm", "ne", none) | list | length > 0 %}
 {# Issue #254: running and walking analyses with altitude put gap_speed_mps on every split. #}
 {% set has_gap = splits and splits | selectattr("gap_speed_mps", "defined") | list | length > 0 %}
+{# Issue #249: a split with a heart rate target has hr_target and hr_verdict
+   (judged on the share of its time in range; `verdict` stays pace). #}
+{% set has_hr_targets = splits and splits | selectattr("hr_target", "defined") | list | length > 0 %}
 {% if splits %}
 {# A custom plan's splits vary in size (see activity_detail.html's
    is_custom_plan comment) — "Splits (1 min)" would misstate that every
@@ -65,6 +68,7 @@
       {% if has_gap %}<th title="{{ gap_tooltip }}">GAP</th>{% endif %}
       <th>Speed</th><th>Elevation</th>
       {% if has_hr %}<th>Avg HR</th>{% endif %}
+      {% if has_hr_targets %}<th title="On target with at least 80% of the split's heart rate in range, after the first minute of a new target">HR target</th>{% endif %}
       {% if has_targets %}<th{% if split_targets_on_gap %} title="Adjusted for each split's gradient"{% endif %}>Target{% if split_targets_on_gap %} (graded){% endif %}</th>{% endif %}
     </tr>
   </thead>
@@ -73,6 +77,7 @@
     {% set shown_seconds = splits | split_display_seconds %}
     {% for split in splits %}
     {% set verdict_class = {"on_target": "split-on-target", "too_fast": "split-off-target", "too_slow": "split-off-target"}.get(split.verdict, "") %}
+    {% set hr_verdict_class = {"on_target": "split-on-target", "too_high": "split-off-target", "too_low": "split-off-target"}.get(split.get("hr_verdict"), "") %}
     <tr>
       <td>{{ split.index }}</td>
       <td>
@@ -86,7 +91,19 @@
       {% if has_gap %}<td data-testid="split-gap">{{ split.get("gap_speed_mps") | pace }}</td>{% endif %}
       <td class="{{ verdict_class }}">{{ split.avg_speed_mps | kmh }}</td>
       <td>{{ "%+.0f"|format(split.elevation_delta_m) }} m</td>
-      {% if has_hr %}<td data-testid="split-hr">{{ split.get("avg_hr_bpm") | bpm }}</td>{% endif %}
+      {% if has_hr %}<td data-testid="split-hr" class="{{ hr_verdict_class }}">{{ split.get("avg_hr_bpm") | bpm }}</td>{% endif %}
+      {% if has_hr_targets %}
+      <td data-testid="split-hr-target">
+        {% if split.get("hr_target") %}
+          {{ split.hr_target | hr_target }}
+          {% set judged = split.get("hr_seconds_judged") or 0 %}
+          <br><span class="{{ hr_verdict_class or 'muted' }}" data-testid="split-hr-verdict">
+            {{- {"on_target": "on target", "too_high": "▼ too high", "too_low": "▲ too low"}.get(split.get("hr_verdict"), "no data") -}}
+            {%- if judged > 0 %} · {{ (100 * (split.get("hr_seconds_in_range") or 0) / judged) | round | int }}% in range{% endif -%}
+          </span>
+        {% else %}—{% endif %}
+      </td>
+      {% endif %}
       {% if has_targets %}
       <td>
         {% if split.target_speed_mps %}

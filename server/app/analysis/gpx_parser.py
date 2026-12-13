@@ -325,6 +325,119 @@ def parse_target_mode(raw: object) -> TargetMode:
     return "exact"
 
 
+HrZoneBound = Literal["in", "at_most", "at_least"]
+"""How a zone heart rate target is judged against its zone (issue #249):
+the run plan format's `bound`, mirroring mobile's HrZoneBound wire names."""
+
+# The plausible bpm of a heart rate target (issue #249), the same range the
+# app's editor and run plan validation accept (mobile's kHrTargetMinBpm/
+# kHrTargetMaxBpm).
+HR_TARGET_MIN_BPM = 30
+HR_TARGET_MAX_BPM = 240
+HR_ZONE_COUNT = 5
+
+_ZONE_BOUND_SUFFIXES: dict[str, HrZoneBound] = {"": "in", "-": "at_most", "+": "at_least"}
+
+
+@dataclass(frozen=True)
+class HrTargetData:
+    """A split's heart rate target (issue #249, docs/HR-SPLIT-TARGETS-PLAN.md
+    D1): the bpm range it was judged on, either end open, from
+    sat:split_hr_targets. `zone`/`zone_bound` say which zone it was entered
+    as, from sat:split_hr_target_zones: display only, since the phone turned
+    the zone into these bpm at Start (D3)."""
+
+    min_bpm: int | None
+    max_bpm: int | None
+    zone: int | None = None
+    zone_bound: HrZoneBound | None = None
+
+    def contains(self, bpm: float) -> bool:
+        """Whether `bpm` is in range, both ends inclusive (mobile's
+        HrTarget.contains)."""
+        return (self.min_bpm is None or bpm >= self.min_bpm) and (
+            self.max_bpm is None or bpm <= self.max_bpm
+        )
+
+
+def _parse_hr_bpm_entry(entry: str) -> tuple[int | None, int | None] | None:
+    """A sat:split_hr_targets entry, `lo-hi` with either end optional
+    (`130-148`, `-162`, `120-`), as (lo, hi); None if malformed."""
+    lo_text, sep, hi_text = entry.partition("-")
+    if not sep or (not lo_text and not hi_text):
+        return None
+    bounds: list[int | None] = []
+    for text in (lo_text, hi_text):
+        if not text:
+            bounds.append(None)
+            continue
+        if not (text.isascii() and text.isdigit()):
+            return None
+        bpm = int(text)
+        if not HR_TARGET_MIN_BPM <= bpm <= HR_TARGET_MAX_BPM:
+            return None
+        bounds.append(bpm)
+    lo, hi = bounds
+    if lo is not None and hi is not None and lo >= hi:
+        return None
+    return lo, hi
+
+
+def _parse_hr_zone_entry(entry: str) -> tuple[int, HrZoneBound] | None:
+    """A sat:split_hr_target_zones entry, `z2`, `z4-` or `z2+`, as (zone,
+    bound); None if malformed."""
+    if len(entry) not in (2, 3) or entry[0] != "z" or entry[1] not in "12345":
+        return None
+    zone = int(entry[1])
+    bound = _ZONE_BOUND_SUFFIXES.get(entry[2:])
+    if bound is None or not 1 <= zone <= HR_ZONE_COUNT:
+        return None
+    return zone, bound
+
+
+def _parse_hr_targets(
+    bpm_raw: str | None, zones_raw: str | None, expected_count: int
+) -> list[HrTargetData | None]:
+    """The plan's heart rate targets (issue #249), one per split
+    (`expected_count`: one for a rolling plan, one per sat:split_plan entry).
+    Like sat:split_target_modes, a list that doesn't line up with the plan,
+    or has any malformed entry, is ignored: no heart rate targets. The zones
+    are display only, so a bad zone list just loses the zones."""
+    if not bpm_raw:
+        return []
+    bpm_entries = [e.strip() for e in bpm_raw.split(";")]
+    if len(bpm_entries) != expected_count:
+        return []
+    ranges: list[tuple[int | None, int | None] | None] = []
+    for entry in bpm_entries:
+        parsed = _parse_hr_bpm_entry(entry) if entry else None
+        if entry and parsed is None:
+            return []
+        ranges.append(parsed)
+
+    zones: list[tuple[int, HrZoneBound] | None] = [None] * expected_count
+    zone_entries = [e.strip() for e in zones_raw.split(";")] if zones_raw else []
+    if len(zone_entries) == expected_count:
+        parsed_zones = [_parse_hr_zone_entry(e) if e else None for e in zone_entries]
+        if all(z is not None or not e for z, e in zip(parsed_zones, zone_entries, strict=True)):
+            zones = parsed_zones
+
+    targets: list[HrTargetData | None] = []
+    for bpm_range, zone in zip(ranges, zones, strict=True):
+        if bpm_range is None:
+            targets.append(None)
+            continue
+        targets.append(
+            HrTargetData(
+                min_bpm=bpm_range[0],
+                max_bpm=bpm_range[1],
+                zone=zone[0] if zone else None,
+                zone_bound=zone[1] if zone else None,
+            )
+        )
+    return targets if any(t is not None for t in targets) else []
+
+
 @dataclass(frozen=True)
 class SplitPlanData:
     """The phone's split plan (issue #99/#100), parsed from the GPX's
@@ -354,10 +467,25 @@ class SplitPlanData:
     # Issue #254, from sat:split_targets_on_gap: judge the targets on grade
     # adjusted pace rather than actual pace (where the activity has GAP).
     targets_on_gap: bool = False
+    # Issue #249, from sat:split_hr_targets/sat:split_hr_target_zones: one
+    # heart rate target (or None) per custom split, or a single one for a
+    # rolling plan. Empty when no split has one.
+    hr_targets: list[HrTargetData | None] = field(default_factory=list)
 
     @property
     def is_custom(self) -> bool:
         return bool(self.custom_splits)
+
+    def hr_target_of(self, index: int) -> HrTargetData | None:
+        """The 1-based split's heart rate target: a custom split's own (none
+        once the plan has rolled on past its last split), or the rolling
+        target for every split of a rolling plan. Mirrors mobile's
+        SplitPlan.hrTargetOf."""
+        if not self.hr_targets:
+            return None
+        if self.is_custom:
+            return self.hr_targets[index - 1] if index <= len(self.hr_targets) else None
+        return self.hr_targets[0]
 
     def custom_target_mode(self, index: int) -> TargetMode:
         """The 0-based custom split's mode ("exact" when none was given)."""
@@ -433,6 +561,8 @@ def parse_split_plan(data: bytes) -> SplitPlanData | None:
     targets_as_raw: str | None = None
     modes_raw: str | None = None
     on_gap_raw: str | None = None
+    hr_targets_raw: str | None = None
+    hr_zones_raw: str | None = None
     for element in gpx.extensions:
         tag = getattr(element, "tag", None)
         if tag == f"{{{_SPLIT_EXTENSIONS_NS}}}split_target":
@@ -445,6 +575,10 @@ def parse_split_plan(data: bytes) -> SplitPlanData | None:
             modes_raw = (element.text or "").strip()
         elif tag == f"{{{_SPLIT_EXTENSIONS_NS}}}split_targets_on_gap":
             on_gap_raw = (element.text or "").strip()
+        elif tag == f"{{{_SPLIT_EXTENSIONS_NS}}}split_hr_targets":
+            hr_targets_raw = (element.text or "").strip()
+        elif tag == f"{{{_SPLIT_EXTENSIONS_NS}}}split_hr_target_zones":
+            hr_zones_raw = (element.text or "").strip()
 
     custom_splits: list[tuple[float, float | None]] = []
     rolling_target_mps: float | None = None
@@ -485,4 +619,7 @@ def parse_split_plan(data: bytes) -> SplitPlanData | None:
         custom_target_modes=custom_target_modes,
         # sat:split_targets_on_gap (issue #254): "true", or absent.
         targets_on_gap=on_gap_raw == "true",
+        hr_targets=_parse_hr_targets(
+            hr_targets_raw, hr_zones_raw, len(custom_splits) if custom_splits else 1
+        ),
     )

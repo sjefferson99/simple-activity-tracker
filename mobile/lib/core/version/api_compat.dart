@@ -8,7 +8,7 @@ library;
 /// The server API level this app was built against. Always equal to the
 /// server's `API_LEVEL` in the same commit (`server/app/api_compat.py`) —
 /// test/core/version/api_compat_test.dart fails if they drift.
-const kAppApiLevel = 12;
+const kAppApiLevel = 13;
 
 /// The oldest server API level this app still supports. Raise it only when
 /// deliberately dropping support for older servers — every server release so
@@ -84,6 +84,13 @@ abstract final class ApiLevels {
   /// `original_updated`, `original_name` and `template_note`. The app keys
   /// off `customisable`, which only such a server sends.
   static const editableTemplates = 12;
+
+  /// Heart rate split targets judged on the server (issue #301): uploaded
+  /// splits take `hr_target_min_bpm`/`hr_target_max_bpm`, and analysed
+  /// splits with a target gain `hr_target`, `hr_verdict`,
+  /// `hr_seconds_judged` and `hr_seconds_in_range`. The GPX carries the
+  /// targets regardless, as `sat:split_hr_targets`.
+  static const hrSplitTargets = 13;
 }
 
 enum ServerCompatibility {

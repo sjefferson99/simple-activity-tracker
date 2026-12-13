@@ -20,6 +20,35 @@ def format_bpm(bpm: float | None) -> str:
     return f"{bpm:.0f} bpm"
 
 
+def format_hr_target(target: object) -> str:
+    """A split's heart rate target (issue #249), from analysis.result's
+    hr_target, as the app's hrTargetLabel shows it: "Z2 (130-150)",
+    "Z5 (170+)", "≤ Z4 (161)", "≥ Z2 (108)" for a zone, "130-148 bpm",
+    "≤ 162 bpm", "≥ 120 bpm" for a range, with an en dash in the range.
+    "—" for anything else."""
+    if not isinstance(target, Mapping):
+        return "—"
+    lo, hi = target.get("min_bpm"), target.get("max_bpm")
+    lo = lo if isinstance(lo, int) else None
+    hi = hi if isinstance(hi, int) else None
+    if lo is not None and hi is not None:
+        bpm = f"{lo}\u2013{hi}"
+    elif lo is not None or hi is not None:
+        bpm = str(lo if lo is not None else hi)
+    else:
+        return "—"
+    zone = target.get("zone")
+    if isinstance(zone, int):
+        bound = target.get("zone_bound")
+        name = {"at_most": "≤ ", "at_least": "≥ "}.get(str(bound), "") + f"Z{zone}"
+        # Zone 5 is open-ended.
+        open_end = "+" if bound == "in" and hi is None else ""
+        return f"{name} ({bpm}{open_end})"
+    if lo is not None and hi is not None:
+        return f"{bpm} bpm"
+    return f"{'≤' if hi is not None else '≥'} {bpm} bpm"
+
+
 def format_cadence(cad: float | None, activity_type: str) -> str:
     """A cadence (issue #253) as Strava shows it: "88 rpm" for a ride, and
     steps per minute on foot, which is twice the stored one-foot value:

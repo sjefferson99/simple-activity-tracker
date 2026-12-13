@@ -20,6 +20,10 @@ Map<String, dynamic> buildUploadSummaryJson(
   final dropped = <String>[
     if (serverApiLevel < ApiLevels.uploadExtendedStats) 'target_speed_mps',
     if (serverApiLevel < ApiLevels.splitTargetModes) 'target_mode',
+    if (serverApiLevel < ApiLevels.hrSplitTargets) ...[
+      'hr_target_min_bpm',
+      'hr_target_max_bpm',
+    ],
   ];
   if (serverApiLevel < ApiLevels.uploadExtendedStats) {
     json.remove('max_speed_mps');

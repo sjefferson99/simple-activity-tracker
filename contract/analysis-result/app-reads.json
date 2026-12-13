@@ -28,6 +28,16 @@
     "target_speed_mps": "number|null|optional",
     "verdict": "string|null|optional",
     "target_mode": "string|null|optional",
-    "gap_speed_mps": "number|null|optional"
+    "gap_speed_mps": "number|null|optional",
+    "hr_target": "object|optional",
+    "hr_verdict": "string|null|optional",
+    "hr_seconds_judged": "number|optional",
+    "hr_seconds_in_range": "number|optional"
+  },
+  "splits[].hr_target": {
+    "min_bpm": "integer|null",
+    "max_bpm": "integer|null",
+    "zone": "integer|null",
+    "zone_bound": "string|null"
   }
 }

@@ -780,6 +780,7 @@ class MetricsEngine {
     distanceMeters: distanceMeters,
     targetSpeedMps: _plan.targetOf(index - 1),
     targetMode: _plan.targetModeOf(index - 1),
+    hrTarget: _plan.hrTargetOf(index - 1),
   );
 
   /// [_plan.sizeOf] returns seconds for a time-kind plan — converted here

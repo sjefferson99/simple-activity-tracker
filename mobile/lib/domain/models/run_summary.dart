@@ -85,6 +85,8 @@ class RunSummary {
             targetMode: split.targetSpeedMps != null && split.targetMode.isBound
                 ? split.targetMode
                 : null,
+            hrTargetMinBpm: split.hrTarget?.minBpm,
+            hrTargetMaxBpm: split.hrTarget?.maxBpm,
           ),
       ],
       sourcePlatform: sourcePlatform,
@@ -147,6 +149,13 @@ class RunSummarySplit {
   /// buildUploadSummaryJson); missing from older sidecars, meaning exact.
   final SplitTargetMode? targetMode;
 
+  /// The heart rate target this split was judged on (issue #249), in whole
+  /// bpm, either end open; both null without one. Sent to the server only
+  /// from API level 13 (see buildUploadSummaryJson); missing from older
+  /// sidecars.
+  final int? hrTargetMinBpm;
+  final int? hrTargetMaxBpm;
+
   const RunSummarySplit({
     required this.index,
     required this.durationSeconds,
@@ -154,6 +163,8 @@ class RunSummarySplit {
     required this.distanceMeters,
     this.targetSpeedMps,
     this.targetMode,
+    this.hrTargetMinBpm,
+    this.hrTargetMaxBpm,
   });
 
   factory RunSummarySplit.fromJson(Map<String, dynamic> json) =>
@@ -171,6 +182,9 @@ class RunSummarySplit {
         targetMode: json['target_mode'] == null
             ? null
             : SplitTargetMode.fromWire(json['target_mode']),
+        // Optional: sidecars written before #249 never wrote these.
+        hrTargetMinBpm: (json['hr_target_min_bpm'] as num?)?.toInt(),
+        hrTargetMaxBpm: (json['hr_target_max_bpm'] as num?)?.toInt(),
       );
 
   Map<String, dynamic> toJson() => {
@@ -182,5 +196,8 @@ class RunSummarySplit {
     // Only when set (issue #226), so a split without one is written as
     // before #226.
     if (targetMode != null) 'target_mode': targetMode!.wireName,
+    // Only when set (issue #249), likewise.
+    'hr_target_min_bpm': ?hrTargetMinBpm,
+    'hr_target_max_bpm': ?hrTargetMaxBpm,
   };
 }

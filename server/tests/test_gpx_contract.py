@@ -60,6 +60,17 @@ def test_server_reads_what_the_app_means(gpx_path: Path) -> None:
     # Issue #271: absent from the expected file means judged on actual pace.
     assert plan.targets_on_gap == expected.get("targets_on_gap", False)
 
+    # Issue #249: sat:split_hr_targets (the bpm judged on, [lo, hi]) and
+    # sat:split_hr_target_zones; absent from the expected file means none.
+    assert [None if t is None else [t.min_bpm, t.max_bpm] for t in plan.hr_targets] == expected.get(
+        "hr_targets", []
+    )
+    zones = [
+        None if t is None or t.zone is None else {"zone": t.zone, "bound": t.zone_bound}
+        for t in plan.hr_targets
+    ]
+    assert (zones if any(zones) else []) == expected.get("hr_target_zones", [])
+
     track = parse_gpx(data)
     points = [p for segment in track.segments for p in segment.points]
     assert len(points) == expected["point_count"]
