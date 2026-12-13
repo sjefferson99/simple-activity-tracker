@@ -318,6 +318,73 @@ class FakeApiClient implements ApiClient {
     return Future.value();
   }
 
+  // --- editable templates (issue #298) --------------------------------------
+
+  final List<(String, SplitConfigSaveRequestDto)> customiseSplitConfigCalls = [];
+  final List<String> resetSplitConfigCalls = [];
+  final List<(String, bool)> copySplitConfigCalls = [];
+
+  Future<SplitConfigDto> Function({
+    required String configId,
+    required SplitConfigSaveRequestDto request,
+  })?
+  customiseSplitConfigHandler;
+
+  Future<SplitConfigDto> Function({required String configId})? resetSplitConfigHandler;
+
+  Future<SplitConfigDto> Function({required String configId, required bool original})?
+  copySplitConfigHandler;
+
+  @override
+  Future<SplitConfigDto> customiseSplitConfig({
+    required String baseUrl,
+    required String token,
+    required String configId,
+    required SplitConfigSaveRequestDto request,
+  }) {
+    customiseSplitConfigCalls.add((configId, request));
+    final handler = customiseSplitConfigHandler;
+    if (handler != null) return handler(configId: configId, request: request);
+    final now = DateTime.utc(2026);
+    return Future.value(
+      SplitConfigDto(
+        id: configId,
+        name: request.name,
+        plan: request.plan,
+        createdAt: now,
+        updatedAt: now,
+        readOnly: true,
+        customisable: true,
+        modified: true,
+      ),
+    );
+  }
+
+  @override
+  Future<SplitConfigDto> resetSplitConfig({
+    required String baseUrl,
+    required String token,
+    required String configId,
+  }) {
+    resetSplitConfigCalls.add(configId);
+    final handler = resetSplitConfigHandler;
+    if (handler != null) return handler(configId: configId);
+    return Future.error(StateError('no resetSplitConfigHandler'));
+  }
+
+  @override
+  Future<SplitConfigDto> copySplitConfig({
+    required String baseUrl,
+    required String token,
+    required String configId,
+    required bool original,
+  }) {
+    copySplitConfigCalls.add((configId, original));
+    final handler = copySplitConfigHandler;
+    if (handler != null) return handler(configId: configId, original: original);
+    return Future.error(StateError('no copySplitConfigHandler'));
+  }
+
   // --- split library (issue #143) -------------------------------------------
   // In memory: folder switches and removals change [splitSources], so the
   // Library screen re-reads what it just changed.

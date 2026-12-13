@@ -78,6 +78,55 @@ class SplitConfig(Base):
     # Templates only: the file the template came from, for messages.
     source_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
 
+    # Templates only (issue #298, docs/SPLIT-LIBRARY-PLAN.md §6): the user's
+    # customisation, saved on top of the repo's original. name/plan above
+    # stay the original, which sync keeps updating; custom_plan set means
+    # the template is modified, and custom_name then holds its name (the
+    # original's when only the plan was changed). Everyone else sees the
+    # effective_* values.
+    custom_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    custom_plan: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    # When the customisation was last saved, and when sync last changed the
+    # original's name or plan: the "original updated" hint compares them.
+    customised_at: Mapped[datetime | None] = mapped_column(TZDateTime, nullable=True)
+    original_updated_at: Mapped[datetime | None] = mapped_column(TZDateTime, nullable=True)
+    # Own configs only: why a modified template became an own config (its
+    # file was deleted upstream, or its repo removed), shown as a note.
+    template_note: Mapped[str | None] = mapped_column(String(300), nullable=True)
+
     @property
     def read_only(self) -> bool:
+        """A template: PATCH/DELETE refuse it. Still true for a modified
+        template, so older apps keep treating templates as load-only; newer
+        ones edit it through the customisation endpoints."""
         return self.source_id is not None
+
+    @property
+    def is_template(self) -> bool:
+        return self.source_id is not None
+
+    @property
+    def modified(self) -> bool:
+        return self.source_id is not None and self.custom_plan is not None
+
+    @property
+    def effective_name(self) -> str:
+        return self.custom_name if self.modified and self.custom_name else self.name
+
+    @property
+    def effective_plan(self) -> dict[str, Any]:
+        return self.custom_plan if self.modified and self.custom_plan is not None else self.plan
+
+    @property
+    def original_updated(self) -> bool:
+        """The repo's original changed after the customisation was saved."""
+        return (
+            self.modified
+            and self.original_updated_at is not None
+            and (self.customised_at is None or self.original_updated_at > self.customised_at)
+        )
+
+    def clear_customisation(self) -> None:
+        self.custom_name = None
+        self.custom_plan = None
+        self.customised_at = None

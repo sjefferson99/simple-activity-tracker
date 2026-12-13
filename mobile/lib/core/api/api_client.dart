@@ -128,6 +128,38 @@ abstract class ApiClient {
     required String configId,
   });
 
+  // --- editable templates (issue #298, API level 12) -----------------------
+  // Only for a config whose `customisable` is true, which only a server at
+  // ApiLevels.editableTemplates or later sends.
+
+  /// Saves [request]'s plan as the user's customisation of the template
+  /// [configId]; its name and folder are kept. Throws
+  /// [ApiRejectedException] with `statusCode == 409` when another of the
+  /// user's configs already has the template's name, and 404 when it's gone.
+  Future<SplitConfigDto> customiseSplitConfig({
+    required String baseUrl,
+    required String token,
+    required String configId,
+    required SplitConfigSaveRequestDto request,
+  });
+
+  /// Drops the user's changes to the template [configId], back to its repo
+  /// original.
+  Future<SplitConfigDto> resetSplitConfig({
+    required String baseUrl,
+    required String token,
+    required String configId,
+  });
+
+  /// Copies [configId] into a new own config in the default folder: a
+  /// template's repo version when [original], else its current one.
+  Future<SplitConfigDto> copySplitConfig({
+    required String baseUrl,
+    required String token,
+    required String configId,
+    required bool original,
+  });
+
   // --- split library (issue #143, API level 4) -----------------------------
   // Only call these when the server's API level is at least
   // ApiLevels.splitLibrary (docs/VERSIONING.md §3.2).

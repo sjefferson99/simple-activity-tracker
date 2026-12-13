@@ -7,6 +7,75 @@ import 'package:simple_activity_tracker/domain/tracking/split_preference.dart';
 
 void main() {
   group('SplitConfigDto.fromJson', () {
+    group('editable templates (issue #298)', () {
+      Map<String, dynamic> json([Map<String, dynamic> extra = const {}]) => {
+        'id': 't1',
+        'name': 'My week 1',
+        'plan': {
+          'split_type': 'distance_km',
+          'split_value': 1,
+          'custom_splits': <dynamic>[],
+          'targets_as': 'pace',
+        },
+        'created_at': '2026-01-01T00:00:00Z',
+        'updated_at': '2026-01-02T00:00:00Z',
+        'read_only': true,
+        'source': {'id': 's1', 'name': 'SAT'},
+        ...extra,
+      };
+
+      test('reads the level 12 fields', () {
+        final dto = SplitConfigDto.fromJson(
+          json({
+            'customisable': true,
+            'modified': true,
+            'original_updated': true,
+            'original_name': 'Week 1',
+            'template_note': null,
+          }),
+        );
+        expect(dto.customisable, isTrue);
+        expect(dto.modified, isTrue);
+        expect(dto.originalUpdated, isTrue);
+        expect(dto.originalName, 'Week 1');
+        expect(dto.templateNote, isNull);
+        expect(dto.isTemplate, isTrue);
+      });
+
+      test('an older server (level 11) leaves a template load-only', () {
+        final dto = SplitConfigDto.fromJson(json());
+        expect(dto.readOnly, isTrue);
+        expect(dto.customisable, isFalse);
+        expect(dto.modified, isFalse);
+        expect(dto.originalUpdated, isFalse);
+        expect(dto.originalName, isNull);
+        expect(dto.isTemplate, isTrue);
+      });
+
+      test('wrongly typed fields fall back to their defaults', () {
+        final dto = SplitConfigDto.fromJson(
+          json({
+            'customisable': 'yes',
+            'modified': 1,
+            'original_name': 3,
+            'template_note': ['x'],
+          }),
+        );
+        expect(dto.customisable, isFalse);
+        expect(dto.modified, isFalse);
+        expect(dto.originalName, isNull);
+        expect(dto.templateNote, isNull);
+      });
+
+      test('an own config with a template note', () {
+        final dto = SplitConfigDto.fromJson(
+          json({'read_only': false, 'source': null, 'template_note': 'Moved to My run plans'}),
+        );
+        expect(dto.isTemplate, isFalse);
+        expect(dto.templateNote, 'Moved to My run plans');
+      });
+    });
+
     test('parses a rolling plan with a target', () {
       final dto = SplitConfigDto.fromJson({
         'id': 'c1',

@@ -386,6 +386,67 @@ class HttpApiClient implements ApiClient {
     );
   }
 
+  @override
+  Future<SplitConfigDto> customiseSplitConfig({
+    required String baseUrl,
+    required String token,
+    required String configId,
+    required SplitConfigSaveRequestDto request,
+  }) async {
+    final response = await _send(
+      () => _client
+          .patch(
+            _uri(
+              baseUrl,
+              '/api/v1/split-configs/${Uri.encodeComponent(configId)}/customisation',
+            ),
+            headers: _jsonHeaders(token),
+            body: jsonEncode(request.toPlanPatchJson()),
+          )
+          .timeout(_requestTimeout),
+    );
+    return SplitConfigDto.fromJson(_decodeJson(response));
+  }
+
+  @override
+  Future<SplitConfigDto> resetSplitConfig({
+    required String baseUrl,
+    required String token,
+    required String configId,
+  }) async {
+    final response = await _send(
+      () => _client
+          .delete(
+            _uri(
+              baseUrl,
+              '/api/v1/split-configs/${Uri.encodeComponent(configId)}/customisation',
+            ),
+            headers: _authHeaders(token),
+          )
+          .timeout(_requestTimeout),
+    );
+    return SplitConfigDto.fromJson(_decodeJson(response));
+  }
+
+  @override
+  Future<SplitConfigDto> copySplitConfig({
+    required String baseUrl,
+    required String token,
+    required String configId,
+    required bool original,
+  }) async {
+    final response = await _send(
+      () => _client
+          .post(
+            _uri(baseUrl, '/api/v1/split-configs/${Uri.encodeComponent(configId)}/copy'),
+            headers: _jsonHeaders(token),
+            body: jsonEncode({'version': original ? 'original' : 'current'}),
+          )
+          .timeout(_requestTimeout),
+    );
+    return SplitConfigDto.fromJson(_decodeJson(response));
+  }
+
   Map<String, String> _jsonHeaders(String token) => {
     ..._authHeaders(token),
     'Content-Type': 'application/json',

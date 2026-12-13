@@ -64,6 +64,12 @@
      user's yet (a copied template's) starts out as a new one. "None" is
      labelled as the default folder (issue #257): unfiled configs are listed
      under "My run plans". #}
+  {% if is_template %}
+  {# A template's folder is its repo's (issue #298, T1): copy it to move it. #}
+  <label>Folder</label>
+  <p class="muted" data-testid="template-folder">{{ template_folder_name or "General" }}, from
+  {{ source_name }}. A template stays in its repo's folder: copy it to file it elsewhere.</p>
+  {% else %}
   {% set options = folder_options or [] %}
   {% set new_mode = folder_new_mode or (folder and folder not in options) %}
   <label for="folder_choice">Folder <span class="muted">(optional)</span></label>
@@ -80,6 +86,7 @@
   <label for="folder_new">New folder name</label>
   <input type="text" id="folder_new" name="folder_new" value="{{ folder or '' }}" maxlength="200"
          placeholder="e.g. Intervals">
+  {% endif %}
   {% endif %}
 
   {% if name_conflict %}
@@ -282,7 +289,7 @@
   {% include "partials/split_config_preview.html" %}
 
   <div class="toolbar">
-    {% if not read_only %}<button type="submit">Save</button>{% endif %}
-    <a href="/split-configs">{{ "Back" if read_only else "Cancel" }}</a>
+    <button type="submit">Save</button>
+    <a href="/split-configs">Cancel</a>
   </div>
 </form>

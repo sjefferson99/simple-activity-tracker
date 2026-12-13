@@ -1,19 +1,41 @@
 {% extends "base.html" %}
-{% block title %}{{ "Run plan template" if read_only else ("Edit run plan" if config_id else "New run plan") }} — Simple Activity Tracker{% endblock %}
+{% block title %}{{ "Edit run plan template" if is_template else ("Edit run plan" if config_id else "New run plan") }} — Simple Activity Tracker{% endblock %}
 {% block content %}
-<h1>{{ "Run plan template" if read_only else ("Edit run plan" if config_id else "New run plan") }}</h1>
-{% if read_only %}
-<div class="warning-banner toolbar">
-  <span>A template from {{ source_name }}, kept up to date from its repo, so it can't be edited.
-  Copy it to make your own version.</span>
-  <a class="button" href="/split-configs/{{ config_id }}/duplicate">Copy</a>
+<h1>{{ "Edit run plan template" if is_template else ("Edit run plan" if config_id else "New run plan") }}
+  {% if template_modified %}<span class="badge badge-modified" data-testid="template-modified">Template, modified</span>
+  {% elif is_template %}<span class="badge">Template</span>{% endif %}</h1>
+{% if is_template %}
+{# Issue #298: a template is edited in place. Save keeps the repo's
+   original and stores the changes on top of it. #}
+<div class="info-banner" data-testid="template-banner">
+  {% if template_modified %}
+  <p>Your changes to the template "{{ template_original_name }}" from {{ source_name }}. The
+  original is kept, so you can go back to it at any time.</p>
+  {% if template_original_updated %}
+  <p data-testid="original-updated"><strong>The original has been updated in its repo since you
+  changed it.</strong> Reset to original to use the new version.</p>
+  {% endif %}
+  {% else %}
+  <p>A template from {{ source_name }}. Your changes are saved on top of it, so you can go back to
+  the original at any time.</p>
+  {% endif %}
+  <div class="toolbar">
+    {% if template_modified %}
+    <button class="secondary" hx-post="/split-configs/{{ config_id }}/reset"
+            hx-vals='{"return_to": "editor"}'
+            hx-confirm="Reset to the original template? Your changes will be lost.">Reset to original</button>
+    <a class="secondary button" href="/split-configs/{{ config_id }}/duplicate?version=original">Copy original</a>
+    <a class="secondary button" href="/split-configs/{{ config_id }}/duplicate?version=current">Copy current</a>
+    {% else %}
+    <a class="secondary button" href="/split-configs/{{ config_id }}/duplicate?version=original">Copy</a>
+    {% endif %}
+  </div>
 </div>
 {% endif %}
+{% if template_note %}<div class="info-banner" data-testid="template-note">{{ template_note }}</div>{% endif %}
 <div class="card">
   <div id="split-config-form-area">
-    {% if read_only %}<fieldset disabled class="plain-fieldset">{% endif %}
     {% include "partials/split_config_form_fields.html" %}
-    {% if read_only %}</fieldset>{% endif %}
   </div>
 </div>
 {% endblock %}

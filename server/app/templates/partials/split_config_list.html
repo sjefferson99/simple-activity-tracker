@@ -1,7 +1,9 @@
 {#
   The splits page's groups (issue #143): the user's own configs by folder,
   then each enabled folder of each template repo they subscribe to. Templates
-  are read-only: View, Copy and Export, never Edit or Delete.
+  are edited in place (issue #298): a customisation is saved on top of the
+  repo's original, so a modified one also offers Reset to original and
+  Copy current. Templates are never deleted here: hide their folder instead.
 #}
 {% if groups %}
 {% for group in groups %}
@@ -23,12 +25,28 @@
       {% for item in group.configs %}
       {% set config = item.config %}
       <tr>
-        <td>{{ config.name }}</td>
-        <td>{{ config.plan | split_plan_summary(core_paces) }}</td>
+        <td>{{ config.effective_name }}
+          {%- if config.modified %} <span class="badge badge-modified" data-testid="template-modified">Template, modified</span>
+          {%- if config.original_updated %}<div class="muted" data-testid="original-updated">The original has been updated since you changed it.</div>{% endif %}
+          {%- endif %}
+          {%- if config.template_note %}<div class="muted" data-testid="template-note">{{ config.template_note }}</div>{% endif -%}
+        </td>
+        <td>{{ config.effective_plan | split_plan_summary(core_paces) }}</td>
         <td class="text-right">
           {% if group.is_template %}
-          <a class="secondary button" href="/split-configs/{{ config.id }}/edit">View</a>
-          <a class="secondary button" href="/split-configs/{{ config.id }}/duplicate">Copy</a>
+          <a class="secondary button" href="/split-configs/{{ config.id }}/edit">Edit</a>
+          {% if config.modified %}
+          <button class="secondary"
+                  hx-post="/split-configs/{{ config.id }}/reset"
+                  hx-target="#split-config-list"
+                  hx-confirm="Reset &quot;{{ config.effective_name }}&quot; to the original template? Your changes will be lost.">
+            Reset to original
+          </button>
+          <a class="secondary button" href="/split-configs/{{ config.id }}/duplicate?version=original">Copy original</a>
+          <a class="secondary button" href="/split-configs/{{ config.id }}/duplicate?version=current">Copy current</a>
+          {% else %}
+          <a class="secondary button" href="/split-configs/{{ config.id }}/duplicate?version=original">Copy</a>
+          {% endif %}
           <a class="secondary button" href="/split-configs/export?id={{ config.id }}" download>Export</a>
           {% else %}
           <a class="secondary button" href="/split-configs/{{ config.id }}/edit">Edit</a>

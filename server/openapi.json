@@ -1205,6 +1205,22 @@
         "title": "ShareOut",
         "type": "object"
       },
+      "SplitConfigCopyRequest": {
+        "description": "Copies a config into the caller's own configs, in the default folder\n(issue #298, T8): a template's repo version (`original`) or its\ncurrent, possibly customised, one.",
+        "properties": {
+          "version": {
+            "default": "current",
+            "enum": [
+              "original",
+              "current"
+            ],
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "title": "SplitConfigCopyRequest",
+        "type": "object"
+      },
       "SplitConfigCreateRequest": {
         "properties": {
           "folder": {
@@ -1239,6 +1255,36 @@
           "plan"
         ],
         "title": "SplitConfigCreateRequest",
+        "type": "object"
+      },
+      "SplitConfigCustomiseRequest": {
+        "description": "Saves a customisation of a template (issue #298). Omitted fields\nkeep their current (effective) value. There's no folder: a template's\nfolder is its repo's (T1); copy it to move it.",
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SplitPlanIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "SplitConfigCustomiseRequest",
         "type": "object"
       },
       "SplitConfigImportResponse": {
@@ -1300,6 +1346,11 @@
             "title": "Created At",
             "type": "string"
           },
+          "customisable": {
+            "default": false,
+            "title": "Customisable",
+            "type": "boolean"
+          },
           "folder": {
             "anyOf": [
               {
@@ -1326,9 +1377,30 @@
             "title": "Id",
             "type": "string"
           },
+          "modified": {
+            "default": false,
+            "title": "Modified",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "original_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Name"
+          },
+          "original_updated": {
+            "default": false,
+            "title": "Original Updated",
+            "type": "boolean"
           },
           "plan": {
             "$ref": "#/components/schemas/SplitPlanIn"
@@ -1347,6 +1419,17 @@
                 "type": "null"
               }
             ]
+          },
+          "template_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Template Note"
           },
           "uid": {
             "anyOf": [
@@ -2605,7 +2688,7 @@
   },
   "info": {
     "title": "Simple Activity Tracker Server",
-    "version": "11"
+    "version": "12"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -4281,6 +4364,160 @@
           }
         },
         "summary": "Patch Split Config",
+        "tags": [
+          "split-configs"
+        ]
+      }
+    },
+    "/api/v1/split-configs/{config_id}/copy": {
+      "post": {
+        "description": "Issue #298: a new own config in the default folder from a config's\n`current` version (the default) or, for a template, its repo\n`original`. Named after it, with \" (copy)\" added when that's taken.",
+        "operationId": "copy_split_config_api_v1_split_configs__config_id__copy_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "config_id",
+            "required": true,
+            "schema": {
+              "title": "Config Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/SplitConfigCopyRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SplitConfigOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Copy Split Config",
+        "tags": [
+          "split-configs"
+        ]
+      }
+    },
+    "/api/v1/split-configs/{config_id}/customisation": {
+      "delete": {
+        "description": "Issue #298: drops a template's customisation, back to the repo's\noriginal. Fine on one that isn't modified.",
+        "operationId": "reset_split_config_api_v1_split_configs__config_id__customisation_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "config_id",
+            "required": true,
+            "schema": {
+              "title": "Config Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SplitConfigOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reset Split Config",
+        "tags": [
+          "split-configs"
+        ]
+      },
+      "patch": {
+        "description": "Issue #298: saves the caller's name and plan on top of a template,\nwhich keeps its repo original (sync goes on updating it). Omitted fields\nkeep their current values. Saving exactly the original drops the\ncustomisation. A name another of the caller's configs has is a 409.",
+        "operationId": "customise_split_config_api_v1_split_configs__config_id__customisation_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "config_id",
+            "required": true,
+            "schema": {
+              "title": "Config Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SplitConfigCustomiseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SplitConfigOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Customise Split Config",
         "tags": [
           "split-configs"
         ]

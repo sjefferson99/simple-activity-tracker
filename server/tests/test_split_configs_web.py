@@ -430,14 +430,15 @@ class TestDuplicate:
         assert 'value="5k tempo (copy 2)"' in page.text
 
     def test_copy_name_fits_the_length_limit(self):
+        from app.split_library.library import copy_name
         from app.validation import SPLIT_CONFIG_NAME_MAX_LENGTH
-        from app.web.split_configs import _copy_name
 
         name = "x" * SPLIT_CONFIG_NAME_MAX_LENGTH
-        copy = _copy_name(name, set())
+        assert copy_name(name, set()) == name
+        copy = copy_name(name, {name})
         assert len(copy) == SPLIT_CONFIG_NAME_MAX_LENGTH
         assert copy.endswith(" (copy)")
-        assert _copy_name(name, {copy}).endswith(" (copy 2)")
+        assert copy_name(name, {name, copy}).endswith(" (copy 2)")
 
     def test_unknown_config_is_404(self, app_client, auth_headers):
         client = _login_cookie_client(app_client)

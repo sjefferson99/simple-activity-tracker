@@ -16,6 +16,7 @@ import 'package:simple_activity_tracker/core/version/api_compat.dart';
 import 'package:simple_activity_tracker/domain/tracking/split_plan.dart';
 import 'package:simple_activity_tracker/domain/tracking/split_preference.dart';
 import 'package:simple_activity_tracker/domain/tracking/split_target.dart';
+import 'package:simple_activity_tracker/features/splits/saved_split_configs_section.dart';
 import 'package:simple_activity_tracker/features/splits/splits_screen.dart';
 
 import '../../fakes/fake_api_client.dart';
@@ -498,20 +499,33 @@ void main() {
     expect(find.textContaining('Saved "My plan"'), findsNothing);
   });
   group('Save updates the loaded config (issue #256)', () {
-    SplitConfigDto own(String id, String name, {String? folder, bool readOnly = false}) =>
-        SplitConfigDto(
-          id: id,
-          name: name,
-          plan: const SplitPlan(
-            base: SplitPreference.defaultPreference,
-            rollingTargetSpeedMps: 2.5,
-          ),
-          createdAt: DateTime.utc(2026),
-          updatedAt: DateTime.utc(2026),
-          folderName: folder,
-          readOnly: readOnly,
-          sourceName: readOnly ? 'SAT' : null,
-        );
+    SplitConfigDto own(
+      String id,
+      String name, {
+      String? folder,
+      bool readOnly = false,
+      bool customisable = false,
+      bool modified = false,
+      bool originalUpdated = false,
+      String? templateNote,
+    }) => SplitConfigDto(
+      id: id,
+      name: name,
+      plan: const SplitPlan(
+        base: SplitPreference.defaultPreference,
+        rollingTargetSpeedMps: 2.5,
+      ),
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+      folderName: folder,
+      readOnly: readOnly,
+      sourceName: readOnly ? 'SAT' : null,
+      customisable: customisable,
+      modified: modified,
+      originalUpdated: originalUpdated,
+      originalName: modified ? 'Week 1' : null,
+      templateNote: templateNote,
+    );
 
     Finder sectionSave() => find.widgetWithText(FilledButton, 'Save');
 
@@ -573,7 +587,9 @@ void main() {
       expect(sectionSave(), findsOneWidget);
     });
 
-    testWidgets('a template is load-only: no Save', (tester) async {
+    testWidgets('a template from an older server (level 11) is load-only: no Save', (
+      tester,
+    ) async {
       final fake = FakeApiClient()
         ..listSplitConfigsHandler = ({required baseUrl, required token}) async => [
           own('t1', 'Week 1', folder: 'C25K', readOnly: true),
@@ -585,6 +601,237 @@ void main() {
 
       expect(sectionSave(), findsNothing);
       expect(containerOf(tester).read(loadedSplitConfigProvider), isNull);
+    });
+
+    group('editable templates (issue #298)', () {
+      Future<void> openC25K(WidgetTester tester) async {
+        await tester.tap(find.text('C25K'));
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> chooseAction(WidgetTester tester, String action) async {
+        await tester.tap(find.byTooltip('Template actions'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(action).last);
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('Save on a loaded template saves its customisation', (
+        tester,
+      ) async {
+        final fake = FakeApiClient();
+        fake.listSplitConfigsHandler = ({required baseUrl, required token}) async => [
+          own(
+            't1',
+            'Week 1',
+            folder: 'C25K',
+            readOnly: true,
+            customisable: true,
+            modified: fake.customiseSplitConfigCalls.isNotEmpty,
+          ),
+        ];
+        await _pumpSignedIn(tester, fake);
+        await openC25K(tester);
+        await load(tester, 'Week 1');
+
+        expect(
+          find.text('Loaded from template "Week 1" in C25K'),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('Save keeps the original template'),
+          findsOneWidget,
+        );
+        final container = containerOf(tester);
+        final tweaked = container
+            .read(splitPlanControllerProvider)
+            .copyWith(rollingTargetSpeedMps: 3.1);
+        await container
+            .read(splitPlanControllerProvider.notifier)
+            .select(tweaked);
+        await tester.pumpAndSettle();
+
+        await tester.tap(sectionSave());
+        await tester.pumpAndSettle();
+
+        final (id, request) = fake.customiseSplitConfigCalls.single;
+        expect(id, 't1');
+        expect(request.plan.rollingTargetSpeedMps, 3.1);
+        // Plan only: the template keeps its name.
+        expect(request.toPlanPatchJson().keys, ['plan']);
+        expect(fake.updateSplitConfigPlanCalls, isEmpty);
+        expect(fake.saveSplitConfigCalls, isEmpty);
+        // Now marked as modified where the plan is edited.
+        final loaded = container.read(loadedSplitConfigProvider)!;
+        expect(loaded.template, isTrue);
+        expect(loaded.modified, isTrue);
+        expect(find.byType(TemplateModifiedBadge), findsWidgets);
+      });
+
+      testWidgets('a name clash on Save is shown', (tester) async {
+        final fake = FakeApiClient()
+          ..listSplitConfigsHandler =
+              ({required baseUrl, required token}) async => [
+                own(
+                  't1',
+                  'Week 1',
+                  folder: 'C25K',
+                  readOnly: true,
+                  customisable: true,
+                ),
+              ];
+        fake.customiseSplitConfigHandler =
+            ({required configId, required request}) async =>
+                throw const ApiRejectedException(
+                  "A run plan named 'Week 1' already exists.",
+                  statusCode: 409,
+                );
+        await _pumpSignedIn(tester, fake);
+        await openC25K(tester);
+        await load(tester, 'Week 1');
+        await tester.tap(sectionSave());
+        await tester.pumpAndSettle();
+
+        expect(
+          find.textContaining("A run plan named 'Week 1' already exists."),
+          findsOneWidget,
+        );
+      });
+
+      testWidgets('a modified template is marked, with its notes', (
+        tester,
+      ) async {
+        final fake = FakeApiClient()
+          ..listSplitConfigsHandler =
+              ({required baseUrl, required token}) async => [
+                own(
+                  't1',
+                  'My week 1',
+                  folder: 'C25K',
+                  readOnly: true,
+                  customisable: true,
+                  modified: true,
+                  originalUpdated: true,
+                ),
+                own(
+                  'c1',
+                  'Orphan',
+                  templateNote: 'Moved to My run plans because …',
+                ),
+              ];
+        await _pumpSignedIn(tester, fake);
+        expect(find.text('Moved to My run plans because …'), findsOneWidget);
+        await openC25K(tester);
+
+        expect(find.byType(TemplateModifiedBadge), findsOneWidget);
+        expect(
+          find.text('The original has been updated since you changed it.'),
+          findsOneWidget,
+        );
+        await load(tester, 'My week 1');
+        expect(
+          containerOf(tester).read(loadedSplitConfigProvider)!.modified,
+          isTrue,
+        );
+      });
+
+      testWidgets('an unmodified template offers Load and Copy only', (
+        tester,
+      ) async {
+        final fake = FakeApiClient()
+          ..listSplitConfigsHandler =
+              ({required baseUrl, required token}) async => [
+                own(
+                  't1',
+                  'Week 1',
+                  folder: 'C25K',
+                  readOnly: true,
+                  customisable: true,
+                ),
+              ];
+        await _pumpSignedIn(tester, fake);
+        await openC25K(tester);
+        await tester.tap(find.byTooltip('Template actions'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Load'), findsOneWidget);
+        expect(find.text('Copy'), findsOneWidget);
+        expect(find.text('Reset to original'), findsNothing);
+        expect(find.text('Copy current'), findsNothing);
+      });
+
+      testWidgets('Reset to original asks first, then resets', (tester) async {
+        var modified = true;
+        final fake = FakeApiClient();
+        fake.listSplitConfigsHandler =
+            ({required baseUrl, required token}) async => [
+              own(
+                't1',
+                modified ? 'My week 1' : 'Week 1',
+                folder: 'C25K',
+                readOnly: true,
+                customisable: true,
+                modified: modified,
+              ),
+            ];
+        fake.resetSplitConfigHandler = ({required configId}) async {
+          modified = false;
+          return own(
+            't1',
+            'Week 1',
+            folder: 'C25K',
+            readOnly: true,
+            customisable: true,
+          );
+        };
+        await _pumpSignedIn(tester, fake);
+        await openC25K(tester);
+        await load(tester, 'My week 1');
+
+        await chooseAction(tester, 'Reset to original');
+        expect(find.text('Reset to original?'), findsOneWidget);
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(fake.resetSplitConfigCalls, isEmpty);
+
+        await chooseAction(tester, 'Reset to original');
+        await tester.tap(find.widgetWithText(FilledButton, 'Reset'));
+        await tester.pumpAndSettle();
+        expect(fake.resetSplitConfigCalls, ['t1']);
+        expect(find.text('Reset "Week 1" to the original'), findsOneWidget);
+        // Save still points at it, now unmodified.
+        final loaded = containerOf(tester).read(loadedSplitConfigProvider)!;
+        expect(loaded.name, 'Week 1');
+        expect(loaded.modified, isFalse);
+      });
+
+      testWidgets('Copy original and Copy current', (tester) async {
+        final fake = FakeApiClient()
+          ..listSplitConfigsHandler =
+              ({required baseUrl, required token}) async => [
+                own(
+                  't1',
+                  'My week 1',
+                  folder: 'C25K',
+                  readOnly: true,
+                  customisable: true,
+                  modified: true,
+                ),
+              ];
+        fake.copySplitConfigHandler = ({
+          required configId,
+          required original,
+        }) async => own('c9', original ? 'Week 1' : 'My week 1 (copy)');
+        await _pumpSignedIn(tester, fake);
+        await openC25K(tester);
+
+        await chooseAction(tester, 'Copy original');
+        expect(fake.copySplitConfigCalls.last, ('t1', true));
+        expect(find.text('Copied as "Week 1" to My run plans'), findsOneWidget);
+
+        await chooseAction(tester, 'Copy current');
+        expect(fake.copySplitConfigCalls.last, ('t1', false));
+      });
     });
 
     testWidgets('a config deleted since loading: Save forgets it and says so', (tester) async {

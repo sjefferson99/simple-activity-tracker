@@ -93,39 +93,130 @@ class TestSplitsPage:
 
 
 class TestTemplates:
-    def test_view_is_read_only(self, app_client, auth_headers, monkeypatch):
+    def test_editor_is_editable_with_the_folder_locked(self, app_client, auth_headers, monkeypatch):
+        # Issue #298: a template opens in the normal editor and can be saved,
+        # but its folder is the repo's (T1).
         _with_default_repo(app_client, monkeypatch)
         client = _login(app_client)
         client.get("/split-configs")
         template_id = _template_id(client, auth_headers)
         page = client.get(f"/split-configs/{template_id}/edit").text
-        assert "<fieldset disabled" in page
-        assert ">Save</button>" not in page
-        assert f'href="/split-configs/{template_id}/duplicate"' in page
-        assert 'value="Couch to 5K"' in page
-
-    def test_copy_keeps_free_name_and_folder(self, app_client, auth_headers, monkeypatch):
-        _with_default_repo(app_client, monkeypatch)
-        client = _login(app_client)
-        client.get("/split-configs")
-        template_id = _template_id(client, auth_headers)
-        page = client.get(f"/split-configs/{template_id}/duplicate").text
-        assert 'value="C25K week 1 run 1"' in page
-        # Not one of the user's folders yet, so it starts as a new one.
-        assert '<option value="__new__" selected>' in page
-        assert 'name="folder_new" value="Couch to 5K"' in page
         assert "<fieldset disabled" not in page
-        assert 'name="config_id" value=""' in page
+        assert ">Save</button>" in page
+        assert 'data-testid="template-banner"' in page
+        assert 'id="folder_choice"' not in page
+        assert 'data-testid="template-folder">Couch to 5K' in page
+        assert f'href="/split-configs/{template_id}/duplicate?version=original"' in page
+        # Not modified yet: no Reset, a single Copy.
+        assert "Reset to original" not in page
+        assert "Copy current" not in page
+        # A row re-render keeps the template's form.
+        rerender = client.post(
+            "/split-configs/custom-rows",
+            headers=HTMX,
+            data={"config_id": template_id, "plan_kind": "custom", "row_action": "add"},
+        )
+        assert 'id="folder_choice"' not in rerender.text
+        assert 'data-testid="template-folder"' in rerender.text
 
-    def test_web_save_and_delete_of_template_are_refused(
+    def test_copy_keeps_free_name_in_the_default_folder(
         self, app_client, auth_headers, monkeypatch
     ):
+        # T8: Copy original / Copy current go in the default folder.
         _with_default_repo(app_client, monkeypatch)
         client = _login(app_client)
         client.get("/split-configs")
         template_id = _template_id(client, auth_headers)
-        assert _create(client, config_id=template_id).status_code == 403
+        page = client.get(f"/split-configs/{template_id}/duplicate?version=original").text
+        assert 'value="C25K week 1 run 1"' in page
+        assert '<option value="" selected>Default (My run plans)</option>' in page
+        assert 'name="folder_new"' not in page
+        assert 'name="config_id" value=""' in page
+
+    def test_save_customises_and_delete_is_refused(self, app_client, auth_headers, monkeypatch):
+        _with_default_repo(app_client, monkeypatch)
+        client = _login(app_client)
+        client.get("/split-configs")
+        template_id = _template_id(client, auth_headers)
+        response = _create(client, config_id=template_id, name="My week 1", folder="Elsewhere")
+        assert response.status_code == 200
+        configs = client.get("/api/v1/split-configs", headers=auth_headers).json()["configs"]
+        saved = next(c for c in configs if c["id"] == template_id)
+        assert saved["name"] == "My week 1"
+        assert saved["modified"] is True
+        assert saved["original_name"] == "C25K week 1 run 1"
+        # The folder is the repo's whatever the form says (T1).
+        assert saved["folder"] == "couch-to-5k"
+        assert saved["plan"]["rolling_target_mps"] is not None
         assert client.delete(f"/split-configs/{template_id}", headers=HTMX).status_code == 403
+
+    def test_modified_template_list_and_editor(self, app_client, auth_headers, monkeypatch):
+        _with_default_repo(app_client, monkeypatch)
+        client = _login(app_client)
+        client.get("/split-configs")
+        template_id = _template_id(client, auth_headers)
+        _create(client, config_id=template_id, name="My week 1")
+        page = client.get("/split-configs").text
+        assert "<td>My week 1" in page
+        assert "C25K week 1 run 1</td>" not in page
+        assert 'data-testid="template-modified"' in page
+        assert f'hx-post="/split-configs/{template_id}/reset"' in page
+        assert f"/split-configs/{template_id}/duplicate?version=original" in page
+        assert f"/split-configs/{template_id}/duplicate?version=current" in page
+        editor = client.get(f"/split-configs/{template_id}/edit").text
+        assert 'data-testid="template-modified"' in editor
+        assert 'value="My week 1"' in editor
+        assert "Reset to original" in editor
+        # Copy current starts from the customisation (its name is taken, by
+        # itself), Copy original from the repo's version.
+        current = client.get(f"/split-configs/{template_id}/duplicate?version=current").text
+        assert 'value="My week 1 (copy)"' in current
+        original = client.get(f"/split-configs/{template_id}/duplicate?version=original").text
+        assert 'value="C25K week 1 run 1"' in original
+
+    def test_reset_from_list_and_editor(self, app_client, auth_headers, monkeypatch):
+        _with_default_repo(app_client, monkeypatch)
+        client = _login(app_client)
+        client.get("/split-configs")
+        template_id = _template_id(client, auth_headers)
+        _create(client, config_id=template_id, name="My week 1")
+        response = client.post(f"/split-configs/{template_id}/reset", headers=HTMX)
+        assert response.status_code == 200
+        assert "<td>C25K week 1 run 1</td>" in response.text
+        assert 'data-testid="template-modified"' not in response.text
+        _create(client, config_id=template_id, name="My week 1")
+        response = client.post(
+            f"/split-configs/{template_id}/reset", headers=HTMX, data={"return_to": "editor"}
+        )
+        assert response.headers["HX-Redirect"] == f"/split-configs/{template_id}/edit"
+        configs = client.get("/api/v1/split-configs", headers=auth_headers).json()["configs"]
+        assert next(c for c in configs if c["id"] == template_id)["modified"] is False
+
+    def test_reset_refuses_own_config(self, app_client, auth_headers):
+        client = _login(app_client)
+        _create(client, name="Hills")
+        configs = client.get("/api/v1/split-configs", headers=auth_headers).json()["configs"]
+        response = client.post(f"/split-configs/{configs[0]['id']}/reset", headers=HTMX)
+        assert response.status_code == 404
+
+    def test_template_name_taken_is_shown_inline(self, app_client, auth_headers, monkeypatch):
+        # T9, both ways round.
+        _with_default_repo(app_client, monkeypatch)
+        client = _login(app_client)
+        client.get("/split-configs")
+        template_id = _template_id(client, auth_headers)
+        assert _create(client, name="Hills").status_code == 200
+        response = _create(client, config_id=template_id, name="Hills")
+        assert response.status_code == 409
+        assert "already exists" in response.text
+        assert 'data-testid="template-folder"' in response.text
+        # No "Replace it": only own configs can be replaced.
+        assert ">Replace it</button>" not in response.text
+        _create(client, config_id=template_id, name="Mine")
+        response = _create(client, name="Mine", overwrite="true")
+        assert response.status_code == 409
+        assert "a modified template" in response.text
+        assert ">Replace it</button>" not in response.text
 
 
 class TestFolderField:

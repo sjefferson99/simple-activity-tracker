@@ -6,6 +6,11 @@ Issue #143 (docs/SPLIT-LIBRARY-PLAN.md, API level 4) adds folders, read-only
 templates synced from split repos (listed alongside own configs, refused by
 PATCH/DELETE), and import/export.
 
+Issue #298 (API level 12) makes templates editable in place: a
+customisation saved on top of the repo's original through
+/{id}/customisation, plus /{id}/copy. PATCH/DELETE still refuse a template,
+so older apps keep seeing them as load-only.
+
 Unlike Activity.split_plan (a per-activity snapshot taken at upload time,
 never referencing a SplitConfig row — see app/models/activity.py), rows here
 are the user's own curated, editable library. No pagination (§1 of the plan
@@ -24,7 +29,9 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.errors import api_error
 from app.api.v1.schemas import (
+    SplitConfigCopyRequest,
     SplitConfigCreateRequest,
+    SplitConfigCustomiseRequest,
     SplitConfigImportResponse,
     SplitConfigListResponse,
     SplitConfigOut,
@@ -62,8 +69,8 @@ def config_out(visible: library.VisibleConfig, core: Mapping[str, float | None])
     config = visible.config
     return SplitConfigOut(
         id=config.id,
-        name=config.name,
-        plan=SplitPlanIn.model_validate(resolve_plan(config.plan, core)),
+        name=config.effective_name,
+        plan=SplitPlanIn.model_validate(resolve_plan(config.effective_plan, core)),
         created_at=config.created_at,
         updated_at=config.updated_at,
         uid=config.uid,
@@ -75,6 +82,11 @@ def config_out(visible: library.VisibleConfig, core: Mapping[str, float | None])
             if visible.source is not None
             else None
         ),
+        customisable=config.is_template,
+        modified=config.modified,
+        original_updated=config.original_updated,
+        original_name=config.name if config.modified else None,
+        template_note=config.template_note,
     )
 
 
@@ -95,6 +107,17 @@ def _read_only_error() -> Exception:
         403,
         "read_only",
         "This run plan is a template from a repo and can't be changed. Copy it to make your own.",
+    )
+
+
+def _template_name_error(name: str) -> Exception:
+    """A create whose name a modified template already has (issue #298, T9).
+    Not a 409: overwrite only ever replaces own configs, so retrying with
+    overwrite=true couldn't help."""
+    return api_error(
+        422,
+        "name_taken",
+        f"A run plan named '{name}' already exists (a modified template). Choose another name.",
     )
 
 
@@ -156,8 +179,15 @@ def build_export(
     own = SqlAlchemySplitConfigRepository(session).list_for_user(user_id)
     if folder is not None:
         own = [c for c in own if (c.folder or "") == folder]
-    stem = f"split-configs-{folder}" if folder else "split-configs"
-    return files.bundle_document([(c, c.folder) for c in own]), export_filename(stem)
+        stem = f"split-configs-{folder}" if folder else "split-configs"
+        return files.bundle_document([(c, c.folder) for c in own]), export_filename(stem)
+    # Everything: modified templates count as custom configs too (issue
+    # #298, T6), filed under their folder's name.
+    entries: list[tuple[SplitConfig, str | None]] = [(c, c.folder) for c in own]
+    for config in library.modified_templates(session, user_id):
+        visible = library.visible_config(session, user_id, config.id)
+        entries.append((config, visible.folder_name if visible else None))
+    return files.bundle_document(entries), export_filename("split-configs")
 
 
 def export_response(document: dict[str, object], filename: str) -> Response:
@@ -244,6 +274,12 @@ def create_split_config(
     repo = SqlAlchemySplitConfigRepository(session)
     folder_given = "folder" in body.model_fields_set
 
+    if (
+        repo.get_by_name_for_user(user.id, body.name) is None
+        and library.modified_template_named(session, user.id, body.name) is not None
+    ):
+        raise _template_name_error(body.name)
+
     if body.overwrite:
         existing = repo.get_by_name_for_user(user.id, body.name)
         if existing is not None:
@@ -300,8 +336,7 @@ def patch_split_config(
         raise _read_only_error()
 
     if body.name is not None and body.name != config.name:
-        collision = repo.get_by_name_for_user(user.id, body.name)
-        if collision is not None and collision.id != config.id:
+        if body.name in library.taken_names(session, user.id, exclude_id=config.id):
             raise api_error(409, "name_conflict", f"A run plan named '{body.name}' already exists.")
         config.name = body.name
     if body.plan is not None:
@@ -328,3 +363,75 @@ def delete_split_config(
     if config.read_only:
         raise _read_only_error()
     repo.delete(config)
+
+
+def _template_for(session: Session, user_id: str, config_id: str) -> library.VisibleConfig:
+    visible = library.visible_config(session, user_id, config_id)
+    if visible is None:
+        raise api_error(404, "not_found", "Run plan not found")
+    if not visible.config.is_template:
+        raise api_error(
+            409, "not_template", "Only a template has a customisation. Use PATCH to change it."
+        )
+    return visible
+
+
+@router.patch("/{config_id}/customisation", response_model=SplitConfigOut)
+def customise_split_config(
+    config_id: str,
+    body: SplitConfigCustomiseRequest,
+    request: Request,
+    user: CurrentUser,
+    session: Annotated[Session, Depends(db_session)],
+) -> SplitConfigOut:
+    """Issue #298: saves the caller's name and plan on top of a template,
+    which keeps its repo original (sync goes on updating it). Omitted fields
+    keep their current values. Saving exactly the original drops the
+    customisation. A name another of the caller's configs has is a 409."""
+    _require_rate_limit(request)
+    visible = _template_for(session, user.id, config_id)
+    config = visible.config
+    name = body.name if body.name is not None else config.effective_name
+    plan = _plan_to_json(body.plan) if body.plan is not None else config.effective_plan
+    try:
+        library.customise_template(session, config, name=name, plan=plan)
+    except library.NameTakenError as exc:
+        raise api_error(409, "name_conflict", str(exc)) from exc
+    session.flush()
+    return config_out(visible, core_paces_of(user))
+
+
+@router.delete("/{config_id}/customisation", response_model=SplitConfigOut)
+def reset_split_config(
+    config_id: str,
+    request: Request,
+    user: CurrentUser,
+    session: Annotated[Session, Depends(db_session)],
+) -> SplitConfigOut:
+    """Issue #298: drops a template's customisation, back to the repo's
+    original. Fine on one that isn't modified."""
+    _require_rate_limit(request)
+    visible = _template_for(session, user.id, config_id)
+    library.reset_template(visible.config)
+    session.flush()
+    return config_out(visible, core_paces_of(user))
+
+
+@router.post("/{config_id}/copy", response_model=SplitConfigOut, status_code=201)
+def copy_split_config(
+    config_id: str,
+    request: Request,
+    user: CurrentUser,
+    session: Annotated[Session, Depends(db_session)],
+    body: Annotated[SplitConfigCopyRequest | None, Body()] = None,
+) -> SplitConfigOut:
+    """Issue #298: a new own config in the default folder from a config's
+    `current` version (the default) or, for a template, its repo
+    `original`. Named after it, with " (copy)" added when that's taken."""
+    _require_rate_limit(request)
+    visible = library.visible_config(session, user.id, config_id)
+    if visible is None:
+        raise api_error(404, "not_found", "Run plan not found")
+    version = body.version if body is not None else "current"
+    copy = library.copy_config(session, visible.config, original=version == "original")
+    return _own_out(copy, user)

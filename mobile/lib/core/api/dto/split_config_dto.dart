@@ -35,6 +35,28 @@ class SplitConfigDto {
   /// The split repo a template came from.
   final String? sourceName;
 
+  // Editable templates (issue #298, API level 12). Older servers send none
+  // of these, which leaves a template load-only, as before.
+
+  /// A template the user can change in place: saved through
+  /// [ApiClient.customiseSplitConfig], reset and copied. [readOnly] stays
+  /// true for it, which is what keeps older apps from editing it.
+  final bool customisable;
+
+  /// A template with the user's changes saved on top of its original:
+  /// [name] and [plan] are the customised ones.
+  final bool modified;
+
+  /// The original changed in its repo after the user's changes were saved.
+  final bool originalUpdated;
+
+  /// A modified template's original name.
+  final String? originalName;
+
+  /// An own config that used to be a modified template: why it moved to
+  /// the default folder (its template was deleted, or its repo removed).
+  final String? templateNote;
+
   const SplitConfigDto({
     required this.id,
     required this.name,
@@ -44,7 +66,15 @@ class SplitConfigDto {
     this.folderName,
     this.readOnly = false,
     this.sourceName,
+    this.customisable = false,
+    this.modified = false,
+    this.originalUpdated = false,
+    this.originalName,
+    this.templateNote,
   });
+
+  /// From a split repo, whether or not it can be changed here.
+  bool get isTemplate => readOnly || customisable;
 
   factory SplitConfigDto.fromJson(Map<String, dynamic> json) => SplitConfigDto(
     id: json['id'] as String,
@@ -55,6 +85,11 @@ class SplitConfigDto {
     folderName: _nonBlank(readString(json, 'folder_name') ?? readString(json, 'folder')),
     readOnly: json['read_only'] == true,
     sourceName: readString(readMap(json, 'source'), 'name'),
+    customisable: json['customisable'] == true,
+    modified: json['modified'] == true,
+    originalUpdated: json['original_updated'] == true,
+    originalName: _nonBlank(readString(json, 'original_name')),
+    templateNote: _nonBlank(readString(json, 'template_note')),
   );
 
   static String? _nonBlank(String? value) =>

@@ -647,8 +647,10 @@ def _default_form_context(user: object) -> dict[str, object]:
     }
 
 
-def _form_context_from_config(config: SplitConfig) -> dict[str, object]:
-    plan = config.plan
+def _form_context_from_config(config: SplitConfig, *, original: bool = False) -> dict[str, object]:
+    """The editor's fields for a config: a template's effective (customised)
+    name and plan, or with `original` its repo version (issue #298)."""
+    plan = config.plan if original else config.effective_plan
     is_custom = bool(plan.get("custom_splits"))
     rolling_target_mps = plan.get("rolling_target_mps")
     raw_rolling_pace = plan.get("rolling_target_pace")
@@ -661,7 +663,7 @@ def _form_context_from_config(config: SplitConfig) -> dict[str, object]:
     )
     return {
         "config_id": config.id,
-        "name": config.name,
+        "name": config.name if original else config.effective_name,
         "split_type": plan.get("split_type") or "distance_km",
         "split_value": str(plan.get("split_value") or 1),
         "targets_as": plan.get("targets_as") or "pace",
@@ -731,7 +733,7 @@ def _list_context(session: Session, user: object, user_id: str) -> dict[str, obj
                     )
                 )
     for group in groups:
-        group.configs.sort(key=lambda v: _natural_key(v.config.name))
+        group.configs.sort(key=lambda v: _natural_key(v.config.effective_name))
     return {"user": user, "groups": groups, "core_paces": core_paces_of(user)}
 
 
@@ -751,6 +753,27 @@ def _folder_from_form(folder_choice: str | None, folder_new: str, folder: str) -
     if folder_choice == _NEW_FOLDER:
         return folder_new, True
     return folder_choice, False
+
+
+def _template_context(session: Session, user_id: str, config_id: str | None) -> dict[str, object]:
+    """Extra editor context for a template (issue #298): it's edited in
+    place, but its folder is the repo's (T1), so the form shows that instead
+    of the Folder dropdown, plus its "template" / "template, modified"
+    marker. Empty for an own config or a new one."""
+    if not config_id:
+        return {}
+    visible = library.visible_config(session, user_id, config_id)
+    if visible is None or not visible.config.is_template:
+        return {}
+    config = visible.config
+    return {
+        "is_template": True,
+        "template_modified": config.modified,
+        "template_original_updated": config.original_updated,
+        "template_original_name": config.name,
+        "template_folder_name": visible.folder_name or "",
+        "source_name": visible.source.name if visible.source else "",
+    }
 
 
 @router.get("/split-configs")
@@ -800,30 +823,14 @@ def edit_split_config_page(
         "user": user,
         **_form_context_from_config(config),
         "folder_options": _folder_options(session, user.id),
+        # A template (issue #298) is edited in place: Save stores a
+        # customisation on top of its repo original.
+        **_template_context(session, user.id, config.id),
+        "template_note": config.template_note,
     }
-    if config.read_only:
-        # A template (issue #143) shows in the same editor, but disabled,
-        # with Copy as the way to change it.
-        context.update(
-            read_only=True,
-            folder=visible.folder_name or "",
-            source_name=visible.source.name if visible.source else "",
-        )
     return templates.TemplateResponse(
         request, "split_config_form.html", _attach_preview(context, session, user.id)
     )
-
-
-def _copy_name(name: str, taken: set[str]) -> str:
-    """First free "<name> (copy)", "<name> (copy 2)", … for the user, with the
-    original name shortened if needed so the suffix still fits the limit."""
-    n = 1
-    while True:
-        suffix = " (copy)" if n == 1 else f" (copy {n})"
-        candidate = name[: SPLIT_CONFIG_NAME_MAX_LENGTH - len(suffix)].rstrip() + suffix
-        if candidate not in taken:
-            return candidate
-        n += 1
 
 
 @router.get("/split-configs/{config_id}/duplicate")
@@ -832,31 +839,34 @@ def duplicate_split_config_page(
     request: Request,
     user: WebUser,
     session: Annotated[Session, Depends(db_session)],
+    version: Annotated[str, Query(max_length=20)] = "current",
 ) -> Response:
     """Opens the editor as a *new* config pre-filled from an existing one
     (issue #231). Nothing is saved until Save, which goes through the normal
     create path (validation, name-collision handling), so abandoning the
-    page leaves no stray copy behind."""
-    repo = SqlAlchemySplitConfigRepository(session)
+    page leaves no stray copy behind.
+
+    A template (issue #298) offers Copy original (`version=original`, its
+    repo version) and Copy current (its customisation): either keeps the
+    name when that's free and goes in the default folder (T8)."""
     visible = library.visible_config(session, user.id, config_id)
     if visible is None:
         return Response(status_code=404)
     config = visible.config
-    taken = {c.name for c in repo.list_for_user(user.id)}
-    # A template's copy (issue #143) keeps its name when that's free, and
-    # files under the template's folder name, so a copied Couch to 5K run
-    # lands in the user's own "Couch to 5K" folder.
-    name = (
-        config.name
-        if config.read_only and config.name not in taken
-        else _copy_name(config.name, taken)
-    )
+    original = version == "original"
+    form = _form_context_from_config(config, original=original)
+    taken = library.taken_names(session, user.id)
+    base_name = str(form["name"])
+    if config.is_template:
+        name = library.copy_name(base_name, taken)
+    else:
+        name = library.copy_name(base_name, taken | {base_name})
     context = {
         "user": user,
-        **_form_context_from_config(config),
+        **form,
         "config_id": None,
         "name": name,
-        "folder": (visible.folder_name or "") if config.read_only else (config.folder or ""),
+        "folder": "" if config.is_template else (config.folder or ""),
         "folder_options": _folder_options(session, user.id),
     }
     return templates.TemplateResponse(
@@ -1020,6 +1030,7 @@ def add_custom_row(
         "folder": chosen_folder,
         "folder_new_mode": new_folder_mode,
         "folder_options": _folder_options(session, user.id),
+        **_template_context(session, user.id, config_id),
     }
     return templates.TemplateResponse(
         request,
@@ -1297,6 +1308,7 @@ def create_or_update_split_config(
             "folder": chosen_folder,
             "folder_new_mode": new_folder_mode,
             "folder_options": _folder_options(session, user.id),
+            **_template_context(session, user.id, config_id),
         }
         return templates.TemplateResponse(
             request,
@@ -1355,16 +1367,24 @@ def create_or_update_split_config(
         existing = repo.get_for_user(user.id, config_id)
         if existing is None:
             return Response(status_code=404)
-        if existing.read_only:
-            return Response(status_code=403)
-        if clean_name != existing.name:
-            collision = repo.get_by_name_for_user(user.id, clean_name)
-            if collision is not None and collision.id != existing.id:
-                return _rerender(
-                    f"A run plan named '{clean_name}' already exists.",
-                    name_conflict=clean_name,
-                    status_code=409,
-                )
+        if existing.is_template:
+            # Issue #298: a customisation on top of the repo original. The
+            # folder isn't the user's to change (T1), so it isn't read.
+            try:
+                library.customise_template(session, existing, name=clean_name, plan=plan_json)
+            except library.NameTakenError as exc:
+                return _rerender(f"{exc} Choose another name.", status_code=409)
+            return Response(status_code=200, headers={"HX-Redirect": "/split-configs"})
+        if clean_name != existing.name and clean_name in library.taken_names(
+            session, user.id, exclude_id=existing.id
+        ):
+            return _rerender(
+                f"A run plan named '{clean_name}' already exists.",
+                name_conflict=clean_name
+                if repo.get_by_name_for_user(user.id, clean_name) is not None
+                else None,
+                status_code=409,
+            )
         existing.name = clean_name
         existing.plan = plan_json
         existing.folder = clean_folder
@@ -1372,6 +1392,13 @@ def create_or_update_split_config(
         return Response(status_code=200, headers={"HX-Redirect": "/split-configs"})
 
     collision = repo.get_by_name_for_user(user.id, clean_name)
+    if collision is None and library.modified_template_named(session, user.id, clean_name):
+        # Issue #298 (T9): only own configs can be replaced.
+        return _rerender(
+            f"A run plan named '{clean_name}' already exists (a modified template). "
+            "Choose another name.",
+            status_code=409,
+        )
     if collision is not None and not overwrite:
         return _rerender(
             f"A run plan named '{clean_name}' already exists.",
@@ -1407,6 +1434,33 @@ def create_or_update_split_config(
             status_code=409,
         )
     return Response(status_code=200, headers={"HX-Redirect": "/split-configs"})
+
+
+@router.post("/split-configs/{config_id}/reset", dependencies=[Depends(require_htmx_header)])
+def reset_split_config(
+    config_id: str,
+    request: Request,
+    user: WebUser,
+    session: Annotated[Session, Depends(db_session)],
+    return_to: Annotated[str, Form()] = "list",
+) -> Response:
+    """Reset to original (issue #298): drops a template's customisation.
+    From the list, re-renders it; from the editor, reloads the editor."""
+    client_ip = request.client.host if request.client else "unknown"
+    if not account_action_rate_limiter.allow(f"ip:{client_ip}"):
+        return Response(status_code=429)
+    visible = library.visible_config(session, user.id, config_id)
+    if visible is None or not visible.config.is_template:
+        return Response(status_code=404)
+    library.reset_template(visible.config)
+    session.flush()
+    if return_to == "editor":
+        return Response(
+            status_code=200, headers={"HX-Redirect": f"/split-configs/{config_id}/edit"}
+        )
+    return templates.TemplateResponse(
+        request, "partials/split_config_list.html", _list_context(session, user, user.id)
+    )
 
 
 @router.delete("/split-configs/{config_id}", dependencies=[Depends(require_htmx_header)])
