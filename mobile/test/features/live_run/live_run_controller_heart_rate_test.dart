@@ -72,7 +72,22 @@ void _installFakeWakelockPlatform() {
   mock('isEnabled', (_) => false);
 }
 
+/// The one clock the controller, the sensor controllers and the fake GPS all
+/// read, moved on before every fix and sensor notification. On the real
+/// clock a wheel reading and a fix could tie (Windows' clock is coarse),
+/// which restarts the wheel's count (issue #304).
+class _TestClock {
+  DateTime _now = DateTime.utc(2026, 6, 1, 9);
+
+  DateTime now() => _now;
+
+  void advance() => _now = _now.add(const Duration(milliseconds: 100));
+}
+
 class _ManualLocationService implements LocationService {
+  _ManualLocationService(this.clock);
+
+  final _TestClock clock;
   final _controller = StreamController<LocationSample>.broadcast();
 
   @override
@@ -86,15 +101,18 @@ class _ManualLocationService implements LocationService {
   @override
   Stream<LocationSample> get stream => _controller.stream;
 
-  void emit(int i) => _controller.add(
-    LocationSample(
-      latitude: 51.5 + i * 0.0001,
-      longitude: -0.1,
-      accuracyMeters: 5,
-      hasAccuracy: true,
-      timestamp: DateTime.now().toUtc(),
-    ),
-  );
+  void emit(int i) {
+    clock.advance();
+    _controller.add(
+      LocationSample(
+        latitude: 51.5 + i * 0.0001,
+        longitude: -0.1,
+        accuracyMeters: 5,
+        hasAccuracy: true,
+        timestamp: clock.now(),
+      ),
+    );
+  }
 }
 
 void main() {
@@ -104,6 +122,7 @@ void main() {
   late FakeBleSensorService strap;
   late FakeBleSensorService crank;
   late FakeBleSensorService wheel;
+  late _TestClock clock;
   late _ManualLocationService gps;
   late FakeMotionService motion;
   late MotionService motionService;
@@ -118,7 +137,20 @@ void main() {
       {...storage},
     );
     final tempDir = Directory.systemTemp.createTempSync('live_run_hr_test');
-    addTearDown(() => tempDir.deleteSync(recursive: true));
+    addTearDown(() async {
+      // stop() leaves a background refresh reading the run files, and
+      // Windows can't delete a file that's still open: give that real I/O
+      // a moment to finish (as live_run_controller_test.dart does).
+      for (var attempt = 0; ; attempt++) {
+        try {
+          tempDir.deleteSync(recursive: true);
+          return;
+        } on FileSystemException {
+          if (attempt >= 20) rethrow;
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+      }
+    });
     PathProviderPlatform.instance = _FakePathProviderPlatform(tempDir.path);
     PackageInfoPlatform.instance = _FakePackageInfoPlatform();
 
@@ -157,14 +189,19 @@ void main() {
     c.read(heartRateControllerProvider);
     c.read(cadenceSensorControllerProvider);
     c.read(speedSensorControllerProvider);
+    c.read(heartRateControllerProvider.notifier).now = clock.now;
+    c.read(cadenceSensorControllerProvider.notifier).now = clock.now;
+    c.read(speedSensorControllerProvider.notifier).now = clock.now;
+    c.read(liveRunControllerProvider.notifier).wallClock = clock.now;
     return c;
   }
 
   setUp(() {
-    strap = FakeBleSensorService();
-    crank = FakeBleSensorService();
-    wheel = FakeBleSensorService();
-    gps = _ManualLocationService();
+    clock = _TestClock();
+    strap = FakeBleSensorService()..onEmit = clock.advance;
+    crank = FakeBleSensorService()..onEmit = clock.advance;
+    wheel = FakeBleSensorService()..onEmit = clock.advance;
+    gps = _ManualLocationService(clock);
     motion = FakeMotionService();
     motionService = motion;
   });

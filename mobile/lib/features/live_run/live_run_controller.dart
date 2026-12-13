@@ -97,6 +97,12 @@ class LiveRunController extends Notifier<LiveRunState> {
   @visibleForTesting
   Duration tickInterval = const Duration(seconds: 1);
 
+  /// The phone clock: run start/stop, fix arrival, sensor lookups. Replaced
+  /// only by tests, which share one controlled clock with the sensor
+  /// controllers and fake GPS so timestamps can't tie (issue #304).
+  @visibleForTesting
+  DateTime Function() wallClock = DateTime.now;
+
   StreamSubscription<LocationSample>? _subscription;
   /// Replaced at each start() to pick up the run's activity mode.
   CalibratedDisplaySpeed _displaySpeed =
@@ -224,7 +230,7 @@ class LiveRunController extends Notifier<LiveRunState> {
     _runToken++;
 
     _clientRunId = const Uuid().v4();
-    _startedAt = DateTime.now().toUtc();
+    _startedAt = wallClock().toUtc();
     _runClock = RunClock(startedAt: _startedAt!);
 
     // Fixed for the run's duration — read once here, not from a live
@@ -290,7 +296,7 @@ class LiveRunController extends Notifier<LiveRunState> {
           startedAt: _startedAt!,
           splitPlan: _splitPlan!,
         );
-    _currentGpxFile = await newRunGpxFile(DateTime.now());
+    _currentGpxFile = await newRunGpxFile(wallClock());
     _gpxLog = RunGpxLog(
       _currentGpxFile!,
       _splitPlan!,
@@ -325,7 +331,7 @@ class LiveRunController extends Notifier<LiveRunState> {
         .read(motionServiceProvider)
         .accelerationMagnitude
         .listen(
-          (magnitude) => _motionWindow.add(magnitude, DateTime.now()),
+          (magnitude) => _motionWindow.add(magnitude, wallClock()),
           onError: (Object _) {},
           cancelOnError: true,
         );
@@ -333,7 +339,7 @@ class LiveRunController extends Notifier<LiveRunState> {
         .read(barometerServiceProvider)
         .pressureHpa
         .listen(
-          (hpa) => _pressureWindow.add(hpa, DateTime.now()),
+          (hpa) => _pressureWindow.add(hpa, wallClock()),
           onError: (Object _) {},
           cancelOnError: true,
         );
@@ -345,7 +351,7 @@ class LiveRunController extends Notifier<LiveRunState> {
     if (_phase != RunPhase.tracking) return;
     final current = state as LiveRunActive;
     // The wheel's distance and speed don't wait for a fix (issue #267).
-    final now = DateTime.now();
+    final now = wallClock();
     final wheel = _feedWheel(now);
     _emitActive(
       RunPhase.tracking,
@@ -388,7 +394,7 @@ class LiveRunController extends Notifier<LiveRunState> {
   void pause() {
     if (_phase != RunPhase.tracking) return;
     _displaySpeed.reset();
-    _runClock?.pause(DateTime.now().toUtc());
+    _runClock?.pause(wallClock().toUtc());
     _emitActive(RunPhase.paused, speedMps: null, accuracyMeters: null);
     ref.read(liveUploadServiceProvider).pause();
   }
@@ -396,7 +402,7 @@ class LiveRunController extends Notifier<LiveRunState> {
   void resume() {
     if (_phase != RunPhase.paused) return;
     _displaySpeed.reset();
-    _runClock?.resume(DateTime.now().toUtc());
+    _runClock?.resume(wallClock().toUtc());
     _metricsEngine?.resetSegmentAnchor();
     _gapTracker?.resetAnchor();
     _gpxLog?.startNewSegment();
@@ -408,7 +414,7 @@ class LiveRunController extends Notifier<LiveRunState> {
     // Stop ends the clock's last span — idempotent if already paused, which
     // keeps the pause instant as the end. Before the metrics snapshot so the
     // summary and the GPX's sat:clock_spans agree on when the run ended.
-    _runClock?.pause(DateTime.now().toUtc());
+    _runClock?.pause(wallClock().toUtc());
     final metrics = _currentMetrics();
     final gpxFile = _currentGpxFile;
     final clientRunId = _clientRunId;
@@ -430,7 +436,7 @@ class LiveRunController extends Notifier<LiveRunState> {
       final summary = RunSummary.fromMetrics(
         clientRunId: clientRunId,
         startedAt: startedAt,
-        endedAt: DateTime.now().toUtc(),
+        endedAt: wallClock().toUtc(),
         activityMode: activityMode,
         metrics: metrics,
         sourcePlatform: _sourcePlatform,
@@ -544,7 +550,7 @@ class LiveRunController extends Notifier<LiveRunState> {
     _acquiringTimeoutTimer?.cancel();
     _acquiringTimeoutTimer = null;
 
-    final now = DateTime.now();
+    final now = wallClock();
     final pressure = _pressureWindow.at(now);
     final motion = _motionWindow.at(now);
     // Before the fix, so the fix's wheel distance includes the wheel's
@@ -622,7 +628,7 @@ class LiveRunController extends Notifier<LiveRunState> {
   /// stamped in: pace and heart rate combined (issue #249 D2).
   LiveMetrics _currentMetrics() {
     final engine = _metricsEngine;
-    final now = DateTime.now();
+    final now = wallClock();
     engine?.advanceTo(now.toUtc());
     final timed = _withGap(engine?.metrics ?? LiveMetrics.zero);
     final pace = _splitVerdictTracker.update(timed);
@@ -715,7 +721,7 @@ class LiveRunController extends Notifier<LiveRunState> {
   LiveHeartRate? _liveHeartRate() {
     final heartRate = ref.read(heartRateControllerProvider);
     if (!heartRate.isConnected) return null;
-    final bpm = heartRate.bpmAt(DateTime.now());
+    final bpm = heartRate.bpmAt(wallClock());
     // Issues #245, #248: the zone, from the user's zones, once there are
     // any (a % basis needs a max HR, set or recorded).
     final floors = ref.read(heartRateZoneControllerProvider).floorsBpm;
@@ -733,7 +739,7 @@ class LiveRunController extends Notifier<LiveRunState> {
     final cadence = crankCadenceOf(
       ref.read(cadenceSensorControllerProvider),
       ref.read(speedSensorControllerProvider),
-      DateTime.now(),
+      wallClock(),
     );
     return cadence == null ? null : LiveCadence(rpm: cadence.rpm);
   }
