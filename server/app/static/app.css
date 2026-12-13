@@ -363,6 +363,17 @@ button.secondary:hover, .button.secondary:hover { background: var(--bg); color: 
   margin-bottom: 1rem;
 }
 
+/* Issue #298: a template's editor and notes. */
+.info-banner {
+  background: rgba(29, 78, 216, 0.07);
+  border: 1px solid rgba(29, 78, 216, 0.35);
+  padding: 0.6rem 0.9rem;
+  border-radius: 6px;
+  margin-bottom: 1rem;
+}
+.info-banner p { margin: 0 0 0.5rem; }
+.info-banner .toolbar { margin: 0; }
+
 .empty-state {
   text-align: center;
   color: var(--text-muted);
@@ -377,6 +388,7 @@ button.secondary:hover, .button.secondary:hover { background: var(--bg); color: 
   background: var(--border);
   color: var(--text-muted);
 }
+.badge.badge-modified { background: rgba(124, 58, 237, 0.15); color: #6d28d9; }
 .badge.admin { background: rgba(15, 118, 110, 0.15); color: var(--accent-hover); }
 .badge.disabled { background: rgba(194, 65, 12, 0.15); color: var(--danger); }
 .badge.type-running { background: rgba(29, 78, 216, 0.15); color: #1d4ed8; }

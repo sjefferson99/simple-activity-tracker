@@ -186,7 +186,9 @@ def parse_folder_meta(data: bytes) -> tuple[str | None, str | None]:
 
 def _plan_for_file(config: SplitConfig) -> dict[str, object]:
     # Re-validate on the way out, so a file always matches what import reads.
-    return split_plan_in_to_json(SplitPlanIn.model_validate(config.plan))
+    # A modified template exports its customisation, the same as an own
+    # config (issue #298, T6).
+    return split_plan_in_to_json(SplitPlanIn.model_validate(config.effective_plan))
 
 
 def one_document(config: SplitConfig) -> dict[str, object]:
@@ -195,7 +197,7 @@ def one_document(config: SplitConfig) -> dict[str, object]:
         "format": FORMAT_ONE,
         "version": FORMAT_VERSION,
         "uid": config.uid,
-        "name": config.name,
+        "name": config.effective_name,
         "plan": _plan_for_file(config),
     }
 
@@ -208,7 +210,7 @@ def bundle_document(configs: list[tuple[SplitConfig, str | None]]) -> dict[str, 
         "configs": [
             {
                 "uid": config.uid,
-                "name": config.name,
+                "name": config.effective_name,
                 "folder": folder,
                 "plan": _plan_for_file(config),
             }

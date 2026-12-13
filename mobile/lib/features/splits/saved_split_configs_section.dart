@@ -72,14 +72,23 @@ final _savedSplitConfigsProvider =
 Future<void> _reconcileLoadedConfig(Ref ref, List<SplitConfigDto> configs) async {
   final loaded = ref.read(loadedSplitConfigProvider);
   if (loaded == null) return;
-  final match = configs.where((c) => c.id == loaded.id && !c.readOnly).firstOrNull;
+  final match = configs.where((c) => c.id == loaded.id && _saveable(c)).firstOrNull;
   final current = match == null ? null : _loadedFrom(match);
   if (current == loaded) return;
   await ref.read(loadedSplitConfigProvider.notifier).set(current);
 }
 
-LoadedSplitConfig _loadedFrom(SplitConfigDto config) =>
-    LoadedSplitConfig(id: config.id, name: config.name, folder: config.folderName);
+/// Whether Save can write back to [config]: an own config, or a template a
+/// newer server lets the user change in place (issue #298).
+bool _saveable(SplitConfigDto config) => !config.readOnly || config.customisable;
+
+LoadedSplitConfig _loadedFrom(SplitConfigDto config) => LoadedSplitConfig(
+  id: config.id,
+  name: config.name,
+  folder: config.folderName,
+  template: config.isTemplate,
+  modified: config.modified,
+);
 
 /// Re-fetches the saved split configs list from the server — used by the
 /// Splits screen's pull-to-refresh gesture (`RefreshIndicator`) so "reload
@@ -238,23 +247,44 @@ class _LoadFromSavedList extends ConsumerWidget {
   Widget _tile(BuildContext context, WidgetRef ref, SplitConfigDto config) => ListTile(
     contentPadding: EdgeInsets.zero,
     dense: true,
-    title: Text(config.name),
-    subtitle: Text(
-      config.readOnly ? 'Template · ${_summarize(config.plan)}' : _summarize(config.plan),
+    title: Row(
+      children: [
+        Flexible(child: Text(config.name, overflow: TextOverflow.ellipsis)),
+        if (config.modified) ...[const SizedBox(width: 6), const TemplateModifiedBadge()],
+      ],
     ),
-    trailing: const Icon(Icons.download_outlined),
-    onTap: () async {
-      // A template is load-only, so there's nothing for Save to update.
-      await ref
-          .read(splitPlanControllerProvider.notifier)
-          .load(config.plan, source: config.readOnly ? null : _loadedFrom(config));
-      if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Loaded "${config.name}"')));
-      }
-    },
+    subtitle: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          config.isTemplate && !config.modified
+              ? 'Template · ${_summarize(config.plan)}'
+              : _summarize(config.plan),
+        ),
+        // Issue #298: the notes the web shows too.
+        if (config.originalUpdated)
+          const Text('The original has been updated since you changed it.'),
+        if (config.templateNote != null) Text(config.templateNote!),
+      ],
+    ),
+    trailing: config.customisable
+        ? _TemplateActions(config: config, onLoad: () => _load(context, ref, config))
+        : const Icon(Icons.download_outlined),
+    onTap: () => _load(context, ref, config),
   );
+
+  Future<void> _load(BuildContext context, WidgetRef ref, SplitConfigDto config) async {
+    // A template from an older server is load-only, so there's nothing for
+    // Save to update. A newer one saves the changes on top of it (#298).
+    await ref
+        .read(splitPlanControllerProvider.notifier)
+        .load(config.plan, source: _saveable(config) ? _loadedFrom(config) : null);
+    if (context.mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Loaded "${config.name}"')));
+    }
+  }
 
   String _summarize(SplitPlan plan) {
     if (plan.isCustom) {
@@ -268,6 +298,137 @@ class _LoadFromSavedList extends ConsumerWidget {
     };
     return 'Rolling, every ${plan.base.value} $unit'
         '${plan.rollingTargetSpeedMps != null ? ' with a target' : ''}';
+  }
+}
+
+/// "Template, modified" (issue #298): a template with the user's changes
+/// saved on top of its original, as the web marks it.
+class TemplateModifiedBadge extends StatelessWidget {
+  const TemplateModifiedBadge({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      decoration: BoxDecoration(
+        color: scheme.tertiaryContainer,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        'Template, modified',
+        style: Theme.of(
+          context,
+        ).textTheme.labelSmall?.copyWith(color: scheme.onTertiaryContainer),
+      ),
+    );
+  }
+}
+
+enum _TemplateAction { load, reset, copyOriginal, copyCurrent }
+
+/// A template's menu (issue #298): Load, and like the web, Reset to
+/// original and Copy current once it's modified, and Copy (the original).
+class _TemplateActions extends ConsumerWidget {
+  final SplitConfigDto config;
+  final Future<void> Function() onLoad;
+
+  const _TemplateActions({required this.config, required this.onLoad});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return PopupMenuButton<_TemplateAction>(
+      tooltip: 'Template actions',
+      icon: const Icon(Icons.more_vert),
+      onSelected: (action) => switch (action) {
+        _TemplateAction.load => onLoad(),
+        _TemplateAction.reset => _reset(context, ref),
+        _TemplateAction.copyOriginal => _copy(context, ref, original: true),
+        _TemplateAction.copyCurrent => _copy(context, ref, original: false),
+      },
+      itemBuilder: (_) => [
+        const PopupMenuItem(value: _TemplateAction.load, child: Text('Load')),
+        if (config.modified)
+          const PopupMenuItem(value: _TemplateAction.reset, child: Text('Reset to original')),
+        PopupMenuItem(
+          value: _TemplateAction.copyOriginal,
+          child: Text(config.modified ? 'Copy original' : 'Copy'),
+        ),
+        if (config.modified)
+          const PopupMenuItem(value: _TemplateAction.copyCurrent, child: Text('Copy current')),
+      ],
+    );
+  }
+
+  Future<_ServerCreds?> _creds(WidgetRef ref) async =>
+      _credsFrom(AsyncData(await ref.read(authStateControllerProvider.future)));
+
+  void _snack(BuildContext context, String message) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _reset(BuildContext context, WidgetRef ref) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Reset to original?'),
+        content: Text(
+          'Your changes to "${config.name}" will be lost, and it goes back to the '
+          'template "${config.originalName ?? config.name}" as its repo has it.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Reset'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final creds = await _creds(ref);
+    if (creds == null) return;
+    try {
+      final reset = await ref
+          .read(apiClientProvider)
+          .resetSplitConfig(baseUrl: creds.baseUrl, token: creds.token, configId: config.id);
+      // Save keeps pointing at it, now unmodified; the plan being edited
+      // stays as it is until the template is loaded again.
+      if (ref.read(loadedSplitConfigProvider)?.id == config.id) {
+        await ref.read(loadedSplitConfigProvider.notifier).set(_loadedFrom(reset));
+      }
+      ref.invalidate(_savedSplitConfigsProvider);
+      if (context.mounted) _snack(context, 'Reset "${reset.name}" to the original');
+    } on Object catch (e) {
+      if (context.mounted) {
+        _snack(context, 'Could not reset: ${e is ApiException ? e.message : e}');
+      }
+    }
+  }
+
+  Future<void> _copy(BuildContext context, WidgetRef ref, {required bool original}) async {
+    final creds = await _creds(ref);
+    if (creds == null) return;
+    try {
+      final copy = await ref
+          .read(apiClientProvider)
+          .copySplitConfig(
+            baseUrl: creds.baseUrl,
+            token: creds.token,
+            configId: config.id,
+            original: original,
+          );
+      ref.invalidate(_savedSplitConfigsProvider);
+      if (context.mounted) _snack(context, 'Copied as "${copy.name}" to My run plans');
+    } on Object catch (e) {
+      if (context.mounted) {
+        _snack(context, 'Could not copy: ${e is ApiException ? e.message : e}');
+      }
+    }
   }
 }
 
@@ -292,7 +453,7 @@ List<SplitConfigGroup> groupSplitConfigs(List<SplitConfigDto> configs) {
   final own = <String?, List<SplitConfigDto>>{};
   final templates = <(String, String), List<SplitConfigDto>>{};
   for (final config in configs) {
-    if (config.readOnly) {
+    if (config.isTemplate) {
       final key = (config.sourceName ?? 'Templates', config.folderName ?? 'General');
       templates.putIfAbsent(key, () => []).add(config);
     } else {
@@ -364,13 +525,27 @@ class _SaveButtonsState extends ConsumerState<_SaveButtons> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (loaded != null) ...[
-          Text(
-            [
-              'Loaded from "${loaded.name}"',
-              if (loaded.folder != null) 'in ${loaded.folder}',
-            ].join(' '),
-            style: Theme.of(context).textTheme.bodySmall,
+          Wrap(
+            spacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                [
+                  loaded.template
+                      ? 'Loaded from template "${loaded.name}"'
+                      : 'Loaded from "${loaded.name}"',
+                  if (loaded.folder != null) 'in ${loaded.folder}',
+                ].join(' '),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              if (loaded.modified) const TemplateModifiedBadge(),
+            ],
           ),
+          if (loaded.template)
+            Text(
+              'Save keeps the original template: your changes are saved on top of it.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
           const SizedBox(height: 8),
         ],
         Wrap(
@@ -415,7 +590,7 @@ class _SaveButtonsState extends ConsumerState<_SaveButtons> {
     final configs = ref.read(_savedSplitConfigsProvider).value ?? const [];
     return {
       for (final c in configs)
-        if (!c.readOnly && c.folderName != null) c.folderName!,
+        if (!c.isTemplate && c.folderName != null) c.folderName!,
     }.toList()..sort(naturalCompare);
   }
 
@@ -475,7 +650,9 @@ class _SaveButtonsState extends ConsumerState<_SaveButtons> {
   }
 
   /// Save (issue #256): writes the current plan over the config it was
-  /// loaded from, keeping that config's name and folder.
+  /// loaded from, keeping that config's name and folder. For a template
+  /// (issue #298) that's the user's customisation of it; the repo's
+  /// original is kept.
   Future<void> _update(BuildContext context, LoadedSplitConfig loaded) async {
     setState(() => _saving = true);
     try {
@@ -486,12 +663,19 @@ class _SaveButtonsState extends ConsumerState<_SaveButtons> {
         if (context.mounted) _snack(context, SplitConfigSaveRequestDto.hrTargetsUnsupportedMessage);
         return;
       }
-      final saved = await api.updateSplitConfigPlan(
-        baseUrl: creds.baseUrl,
-        token: creds.token,
-        configId: loaded.id,
-        request: request,
-      );
+      final saved = loaded.template
+          ? await api.customiseSplitConfig(
+              baseUrl: creds.baseUrl,
+              token: creds.token,
+              configId: loaded.id,
+              request: request,
+            )
+          : await api.updateSplitConfigPlan(
+              baseUrl: creds.baseUrl,
+              token: creds.token,
+              configId: loaded.id,
+              request: request,
+            );
       await ref.read(loadedSplitConfigProvider.notifier).set(_loadedFrom(saved));
       ref.invalidate(_savedSplitConfigsProvider);
       if (context.mounted) _showSaved(context, request, saved.name);
@@ -506,6 +690,15 @@ class _SaveButtonsState extends ConsumerState<_SaveButtons> {
             '"${loaded.name}" no longer exists on the server. Use Save as… to save it again.',
           );
         }
+      } else if (e.statusCode == 409 && loaded.template && context.mounted) {
+        // Issue #298 (T9): a modified template's name must be free, and an
+        // older Copy kept the template's name. The phone can't rename, so
+        // say how to get unstuck.
+        _snack(
+          context,
+          'Could not save: another of your run plans is already called "${loaded.name}". '
+          'Rename one of them on the web, or use Save as… to save a copy.',
+        );
       } else if (context.mounted) {
         _snack(context, 'Could not save: ${e.message}');
       }

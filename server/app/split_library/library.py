@@ -8,8 +8,9 @@ import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
-from sqlalchemy import ColumnElement, and_, delete, select
+from sqlalchemy import ColumnElement, and_, delete, or_, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -212,6 +213,16 @@ def add_source(
 
 
 def delete_source(session: Session, source: SplitSource) -> None:
+    """Removes the repo and its templates. A modified template is kept as an
+    own config (issue #298), like one whose file was deleted upstream."""
+    modified = session.execute(
+        select(SplitConfig).where(
+            SplitConfig.source_id == source.id, SplitConfig.custom_plan.is_not(None)
+        )
+    ).scalars()
+    for config in list(modified):
+        detach_template(session, config, NOTE_SOURCE_REMOVED)
+    session.flush()
     session.execute(delete(SplitConfig).where(SplitConfig.source_id == source.id))
     session.execute(delete(SplitSourceFolder).where(SplitSourceFolder.source_id == source.id))
     session.flush()
@@ -261,7 +272,7 @@ def list_visible(session: Session, user_id: str) -> list[VisibleConfig]:
         )
     )
     result.extend(VisibleConfig(config=c, folder_name=f.display_name, source=s) for c, s, f in rows)
-    result.sort(key=lambda v: (v.config.name, v.config.id))
+    result.sort(key=lambda v: (v.config.effective_name, v.config.id))
     return result
 
 
@@ -303,6 +314,146 @@ def own_folders(session: Session, user_id: str) -> list[str]:
     return sorted({str(f) for (f,) in rows}, key=str.casefold)
 
 
+# --- names and template customisation (issue #298) -----------------------------
+
+NOTE_TEMPLATE_DELETED = (
+    "Moved to My run plans because its original template was deleted from the repo, "
+    "so it's now a standard custom run plan."
+)
+NOTE_SOURCE_REMOVED = (
+    "Moved to My run plans because its template repo was removed, "
+    "so it's now a standard custom run plan."
+)
+
+
+class NameTakenError(ValueError):
+    """Another of the user's configs already has this name."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(f"A run plan named '{name}' already exists.")
+        self.name = name
+
+
+def taken_names(session: Session, user_id: str, *, exclude_id: str | None = None) -> set[str]:
+    """Names that count towards uniqueness (O6/L8, T9): own configs and
+    modified templates, hidden ones included (they'd clash when shown
+    again). Unmodified templates never count."""
+    rows = session.execute(
+        select(SplitConfig.id, SplitConfig.name, SplitConfig.custom_name).where(
+            SplitConfig.user_id == user_id,
+            or_(SplitConfig.source_id.is_(None), SplitConfig.custom_plan.is_not(None)),
+        )
+    )
+    return {
+        (custom or name)
+        for config_id, name, custom in rows
+        if exclude_id is None or config_id != exclude_id
+    }
+
+
+def modified_templates(session: Session, user_id: str) -> list[SplitConfig]:
+    stmt = select(SplitConfig).where(
+        SplitConfig.user_id == user_id,
+        SplitConfig.source_id.is_not(None),
+        SplitConfig.custom_plan.is_not(None),
+    )
+    return list(session.execute(stmt).scalars())
+
+
+def modified_template_named(session: Session, user_id: str, name: str) -> SplitConfig | None:
+    return (
+        session.execute(
+            select(SplitConfig).where(
+                SplitConfig.user_id == user_id,
+                SplitConfig.source_id.is_not(None),
+                SplitConfig.custom_plan.is_not(None),
+                SplitConfig.custom_name == name,
+            )
+        )
+        .scalars()
+        .first()
+    )
+
+
+def customise_template(
+    session: Session, config: SplitConfig, *, name: str, plan: dict[str, Any]
+) -> None:
+    """Saves the user's name and plan on top of a template's original (T1:
+    the folder stays the repo's). Saving exactly the original drops the
+    customisation, so the template follows its repo again. Raises
+    NameTakenError when another config has the name (T9)."""
+    if (name, plan) == (config.name, config.plan):
+        config.clear_customisation()
+        return
+    if name in taken_names(session, config.user_id, exclude_id=config.id):
+        raise NameTakenError(name)
+    config.custom_name = name
+    config.custom_plan = plan
+    config.customised_at = datetime.now(UTC)
+
+
+def reset_template(config: SplitConfig) -> None:
+    config.clear_customisation()
+
+
+def copy_name(name: str, taken: set[str]) -> str:
+    """`name` when free, else the first free "<name> (copy)", "(copy 2)", …,
+    the name shortened if needed so the suffix still fits."""
+    if name not in taken:
+        return name
+    n = 1
+    while True:
+        suffix = " (copy)" if n == 1 else f" (copy {n})"
+        candidate = name[: SPLIT_CONFIG_NAME_MAX_LENGTH - len(suffix)].rstrip() + suffix
+        if candidate not in taken:
+            return candidate
+        n += 1
+
+
+def copy_config(session: Session, config: SplitConfig, *, original: bool) -> SplitConfig:
+    """A new own config in the default folder (T8) from a template's repo
+    version (`original`) or its current, possibly customised, one. For an
+    own config both are the config itself."""
+    name = config.name if original else config.effective_name
+    plan = config.plan if original else config.effective_plan
+    now = datetime.now(UTC)
+    copy = SplitConfig(
+        user_id=config.user_id,
+        name=copy_name(name, taken_names(session, config.user_id)),
+        plan=dict(plan),
+        folder=None,
+        created_at=now,
+        updated_at=now,
+    )
+    session.add(copy)
+    session.flush()
+    return copy
+
+
+def detach_template(session: Session, config: SplitConfig, note: str) -> None:
+    """Turns a modified template whose original is going away into a
+    standard own config in the default folder (T3), keeping the
+    customisation and its uid unless an own config already has that uid."""
+    name = config.effective_name
+    plan = config.effective_plan
+    own = session.execute(
+        select(SplitConfig.uid, SplitConfig.name).where(
+            SplitConfig.user_id == config.user_id, SplitConfig.source_id.is_(None)
+        )
+    ).all()
+    if config.uid in {uid for uid, _ in own}:
+        config.uid = str(uuid.uuid4())
+    config.name = _free_name(name, {n for _, n in own})
+    config.plan = plan
+    config.clear_customisation()
+    config.original_updated_at = None
+    config.source_id = None
+    config.source_path = None
+    config.folder = None
+    config.template_note = note
+    config.updated_at = datetime.now(UTC)
+
+
 # --- import --------------------------------------------------------------------
 
 
@@ -341,7 +492,8 @@ def import_configs(
         ).scalars()
     )
     by_uid = {c.uid: c for c in own}
-    taken = {c.name for c in own}
+    # Modified templates' names count too (issue #298, T9).
+    taken = taken_names(session, user_id)
     now = datetime.now(UTC)
     for item in parsed:
         existing = by_uid.get(item.uid) if item.uid else None
@@ -512,6 +664,10 @@ def _sync_locked(session: Session, source: SplitSource) -> SyncResult:
             config.plan,
             relative,
         ):
+            if (row.name, row.plan) != (config.name, config.plan):
+                # A customisation stays in place (issue #298, T2); this
+                # lets it show "original updated since you customised".
+                row.original_updated_at = now
             row.name, row.folder, row.plan, row.source_path = (
                 config.name,
                 folder,
@@ -521,7 +677,12 @@ def _sync_locked(session: Session, source: SplitSource) -> SyncResult:
             row.updated_at = now
             result.updated += 1
     for row in existing.values():
-        session.delete(row)
+        if row.modified:
+            # Kept as an own config, not lost (issue #298, T3).
+            detach_template(session, row, NOTE_TEMPLATE_DELETED)
+            session.flush()
+        else:
+            session.delete(row)
         result.removed += 1
     session.flush()
 

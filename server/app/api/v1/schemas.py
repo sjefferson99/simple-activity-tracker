@@ -556,8 +556,23 @@ class SplitConfigOut(BaseModel):
     # repo ("" for the repo's top folder); show folder_name instead.
     folder: str | None = None
     folder_name: str | None = None
+    # A template: PATCH/DELETE refuse it with 403, so older apps treat it
+    # as load-only. Still true once it's modified.
     read_only: bool = False
     source: SplitConfigSourceRef | None = None
+    # Editable templates (issue #298, API level 12). `name` and `plan` above
+    # are always the effective (customised) ones. A customisable config is
+    # changed through /{id}/customisation, not PATCH.
+    customisable: bool = False
+    # A template with the user's changes saved on top of its original.
+    modified: bool = False
+    # The modified template's original changed in its repo since then.
+    original_updated: bool = False
+    # A modified template's original name (what Reset goes back to).
+    original_name: str | None = None
+    # An own config that used to be a modified template: why it moved to the
+    # default folder (its file was deleted upstream, or its repo removed).
+    template_note: str | None = None
 
 
 class SplitConfigListResponse(BaseModel):
@@ -615,6 +630,37 @@ class SplitConfigPatchRequest(BaseModel):
         if not stripped:
             raise ValueError("name must not be blank")
         return stripped
+
+
+class SplitConfigCustomiseRequest(BaseModel):
+    """Saves a customisation of a template (issue #298). Omitted fields
+    keep their current (effective) value. There's no folder: a template's
+    folder is its repo's (T1); copy it to move it."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    name: str | None = Field(default=None, min_length=1, max_length=SPLIT_CONFIG_NAME_MAX_LENGTH)
+    plan: SplitPlanIn | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _strip_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("name must not be blank")
+        return stripped
+
+
+class SplitConfigCopyRequest(BaseModel):
+    """Copies a config into the caller's own configs, in the default folder
+    (issue #298, T8): a template's repo version (`original`) or its
+    current, possibly customised, one."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    version: Literal["original", "current"] = "current"
 
 
 class SplitConfigImportResponse(BaseModel):

@@ -114,9 +114,28 @@ class LoadedSplitConfig {
   final String name;
   final String? folder;
 
-  const LoadedSplitConfig({required this.id, required this.name, this.folder});
+  /// An editable template (issue #298): Save stores the plan as the user's
+  /// customisation of it rather than overwriting an own config.
+  final bool template;
 
-  Map<String, Object?> toJson() => {'id': id, 'name': name, 'folder': folder};
+  /// The template already has the user's changes ("template, modified").
+  final bool modified;
+
+  const LoadedSplitConfig({
+    required this.id,
+    required this.name,
+    this.folder,
+    this.template = false,
+    this.modified = false,
+  });
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'name': name,
+    'folder': folder,
+    if (template) 'template': true,
+    if (modified) 'modified': true,
+  };
 
   static LoadedSplitConfig? fromJson(Object? json) {
     if (json is! Map) return null;
@@ -124,7 +143,13 @@ class LoadedSplitConfig {
     final name = json['name'];
     final folder = json['folder'];
     if (id is! String || name is! String) return null;
-    return LoadedSplitConfig(id: id, name: name, folder: folder is String ? folder : null);
+    return LoadedSplitConfig(
+      id: id,
+      name: name,
+      folder: folder is String ? folder : null,
+      template: json['template'] == true,
+      modified: json['modified'] == true,
+    );
   }
 
   @override
@@ -132,10 +157,12 @@ class LoadedSplitConfig {
       other is LoadedSplitConfig &&
       other.id == id &&
       other.name == name &&
-      other.folder == folder;
+      other.folder == folder &&
+      other.template == template &&
+      other.modified == modified;
 
   @override
-  int get hashCode => Object.hash(id, name, folder);
+  int get hashCode => Object.hash(id, name, folder, template, modified);
 }
 
 final loadedSplitConfigProvider =

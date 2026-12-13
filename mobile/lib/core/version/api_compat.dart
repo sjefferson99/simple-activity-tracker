@@ -8,7 +8,7 @@ library;
 /// The server API level this app was built against. Always equal to the
 /// server's `API_LEVEL` in the same commit (`server/app/api_compat.py`) —
 /// test/core/version/api_compat_test.dart fails if they drift.
-const kAppApiLevel = 11;
+const kAppApiLevel = 12;
 
 /// The oldest server API level this app still supports. Raise it only when
 /// deliberately dropping support for older servers — every server release so
@@ -76,6 +76,14 @@ abstract final class ApiLevels {
   /// and `/me/settings` has `core_paces`. Responses still carry the resolved
   /// numbers, so an app that ignores the names keeps working.
   static const namedPaces = 11;
+
+  /// Editable templates (issue #298): a template's name and plan are
+  /// changed in place through `/split-configs/{id}/customisation` (PATCH to
+  /// save, DELETE to reset to the original), and `/split-configs/{id}/copy`
+  /// copies it. Split configs gain `customisable`, `modified`,
+  /// `original_updated`, `original_name` and `template_note`. The app keys
+  /// off `customisable`, which only such a server sends.
+  static const editableTemplates = 12;
 }
 
 enum ServerCompatibility {
