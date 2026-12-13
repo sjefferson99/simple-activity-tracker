@@ -21,6 +21,7 @@ import 'package:simple_activity_tracker/core/location/location_service.dart';
 import 'package:simple_activity_tracker/core/sync/live_sharing_store.dart';
 import 'package:simple_activity_tracker/core/sync/live_upload_service.dart';
 import 'package:simple_activity_tracker/core/sync/sync_service.dart';
+import 'package:simple_activity_tracker/core/tracking/activity_mode_controller.dart';
 import 'package:simple_activity_tracker/core/tracking/split_plan_controller.dart';
 import 'package:simple_activity_tracker/features/live_run/live_run_controller.dart';
 import 'package:simple_activity_tracker/features/live_run/live_run_state.dart';
@@ -271,6 +272,81 @@ void main() {
           .whereType<File>()
           .singleWhere((file) => file.path.endsWith('.gpx'));
       expect(await gpx.readAsString(), contains('90@1.5;60@3'));
+    });
+  });
+
+  group('heart rate zone targets at start (issue #249)', () {
+    const plan = {
+      'base': {'kind': 'timeMin', 'value': 1, 'timeSplitDisplayUnit': 'km'},
+      'customSplits': [
+        {
+          'size': 90,
+          'hrTarget': {'zone': 2, 'bound': 'in'},
+        },
+        {
+          'size': 60,
+          'targetSpeedMps': 3,
+          'hrTarget': {'max_bpm': 162},
+        },
+      ],
+      'targetsAsPace': true,
+    };
+
+    Future<ProviderContainer> startWith(Map<String, String> stored) async {
+      final c = container(
+        _NeverEmittingLocationService(),
+        extraOverrides: [
+          syncServiceProvider.overrideWithValue(
+            SyncService(
+              apiClient: FakeApiClient(),
+              runStore: FakeRunStore(),
+              authService: AuthService(apiClient: FakeApiClient()),
+              connectivity: FakeConnectivityMonitor(),
+              periodicRetryInterval: null,
+            ),
+          ),
+        ],
+      );
+      const storage = FlutterSecureStorage();
+      for (final MapEntry(:key, :value) in stored.entries) {
+        await storage.write(key: key, value: value);
+      }
+      // Loaded in the background, as by the home screen on a real launch.
+      c.read(splitPlanControllerProvider);
+      c.read(activityModeControllerProvider);
+      await pumpEventQueue();
+      final controller = c.read(liveRunControllerProvider.notifier)
+        ..acquiringTimeout = const Duration(seconds: 30);
+      await controller.start();
+      return c;
+    }
+
+    test('no max heart rate refuses to start', () async {
+      final c = await startWith({'split_plan': jsonEncode(plan)});
+      final state = c.read(liveRunControllerProvider);
+      expect(state, isA<LiveRunPlanNotReady>());
+      expect((state as LiveRunPlanNotReady).messages, [
+        'Set your max heart rate in Settings to use zone targets',
+      ]);
+    });
+
+    test('a ride never waits on the run plan', () async {
+      final c = await startWith({'split_plan': jsonEncode(plan), 'activity_mode': 'cycling'});
+      expect(c.read(liveRunControllerProvider), isA<LiveRunAcquiring>());
+      await c.read(liveRunControllerProvider.notifier).stop();
+    });
+
+    test('with one it starts, the zone filled in as bpm in the GPX', () async {
+      final c = await startWith({'split_plan': jsonEncode(plan), 'max_hr_set_bpm': '180'});
+      expect(c.read(liveRunControllerProvider), isA<LiveRunAcquiring>());
+      await c.read(liveRunControllerProvider.notifier).stop();
+      final gpx = await tempDir
+          .listSync(recursive: true)
+          .whereType<File>()
+          .singleWhere((file) => file.path.endsWith('.gpx'))
+          .readAsString();
+      expect(gpx, contains('<sat:split_hr_targets>108-125;-162</sat:split_hr_targets>'));
+      expect(gpx, contains('<sat:split_hr_target_zones>z2;</sat:split_hr_target_zones>'));
     });
   });
 

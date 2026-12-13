@@ -1,3 +1,4 @@
+import '../tracking/hr_target.dart';
 import '../tracking/split_target.dart';
 
 /// Whether a split's [CurrentSplitInfo.size] is a distance (metres) or a
@@ -38,6 +39,10 @@ class CurrentSplitInfo {
   /// [judgesOnGap] in live_split_verdict.dart.
   final bool targetsOnGap;
 
+  /// This split's heart rate target (issue #249), its bpm filled in (a run
+  /// plan's zones are resolved at Start), or null for none.
+  final HrTarget? hrTarget;
+
   const CurrentSplitInfo({
     required this.index,
     required this.plannedCount,
@@ -46,6 +51,7 @@ class CurrentSplitInfo {
     required this.targetSpeedMps,
     this.targetMode = SplitTargetMode.exact,
     this.targetsOnGap = false,
+    this.hrTarget,
   });
 
   @override
@@ -57,7 +63,8 @@ class CurrentSplitInfo {
       other.size == size &&
       other.targetSpeedMps == targetSpeedMps &&
       other.targetMode == targetMode &&
-      other.targetsOnGap == targetsOnGap;
+      other.targetsOnGap == targetsOnGap &&
+      other.hrTarget == hrTarget;
 
   @override
   int get hashCode => Object.hash(
@@ -68,5 +75,6 @@ class CurrentSplitInfo {
     targetSpeedMps,
     targetMode,
     targetsOnGap,
+    hrTarget,
   );
 }

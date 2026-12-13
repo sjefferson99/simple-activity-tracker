@@ -172,12 +172,18 @@ class HeartRateZoneController extends Notifier<HeartRateZoneSettings> {
   HeartRateZoneStore get _store => ref.read(heartRateZoneStoreProvider);
 
   bool _userHasChanged = false;
+  final Completer<void> _loaded = Completer<void>();
 
   @override
   HeartRateZoneSettings build() {
     unawaited(_load());
     return const HeartRateZoneSettings();
   }
+
+  /// Completes once the stored settings are read (not the server refresh),
+  /// so run start never checks a plan's zone targets against the empty
+  /// default (issue #249).
+  Future<void> ensureLoaded() => _loaded.future;
 
   /// Runs unawaited from [build], so nothing may escape it: unreadable
   /// storage just leaves the defaults (no max HR, so no zones).
@@ -187,6 +193,8 @@ class HeartRateZoneController extends Notifier<HeartRateZoneSettings> {
       if (!_userHasChanged) state = stored;
     } on Object {
       // Keep the defaults.
+    } finally {
+      if (!_loaded.isCompleted) _loaded.complete();
     }
     await refresh();
   }

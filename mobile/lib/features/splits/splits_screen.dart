@@ -14,6 +14,7 @@ import '../../domain/tracking/split_plan_estimate.dart';
 import '../../domain/tracking/split_preference.dart';
 import '../../domain/tracking/split_target.dart';
 import 'longest_run_note.dart';
+import 'hr_target_widgets.dart';
 import 'pace_widgets.dart';
 import 'saved_split_configs_section.dart';
 
@@ -463,6 +464,7 @@ class _PlanTypeSection extends StatelessWidget {
                           targetSpeedMps: plan.rollingTargetSpeedMps,
                           targetMode: plan.rollingTargetMode,
                           paceName: plan.rollingTargetPace,
+                          hrTarget: plan.rollingHrTarget,
                         ),
                       ],
                     )
@@ -571,6 +573,16 @@ class _RollingPlanSection extends StatelessWidget {
               style: Theme.of(context).textTheme.bodySmall,
             ),
         ],
+        // Every rolling split's heart rate target (issue #249).
+        HrTargetButton(
+          key: const ValueKey('rolling_hr_target'),
+          target: plan.rollingHrTarget,
+          onChanged: (target) => notifier.select(
+            target == null
+                ? plan.copyWith(clearRollingHrTarget: true)
+                : plan.copyWith(rollingHrTarget: target),
+          ),
+        ),
       ],
     );
   }
@@ -636,8 +648,11 @@ class _CustomPlanSection extends StatelessWidget {
 
     // "Apply target to all" sits on the plan's first row, whichever kind of
     // entry that is.
+    // The first split's heart rate target goes with it (issue #249).
     final VoidCallback? applyFirstTargetToAll =
-        firstSplit.targetSpeedMps == null && firstSplit.paceName == null
+        firstSplit.targetSpeedMps == null &&
+            firstSplit.paceName == null &&
+            firstSplit.hrTarget == null
         ? null
         : () {
             PlannedSplit withTarget(PlannedSplit s) => PlannedSplit(
@@ -645,6 +660,7 @@ class _CustomPlanSection extends StatelessWidget {
               targetSpeedMps: firstSplit.targetSpeedMps,
               targetMode: firstSplit.targetMode,
               paceName: firstSplit.paceName,
+              hrTarget: firstSplit.hrTarget,
             );
             selectEntries([
               for (final entry in entries)
@@ -1125,6 +1141,21 @@ class _CustomSplitRow extends StatelessWidget {
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
+          // The heart rate target (issue #249) on a line of its own: split
+          // rows already take two lines, and the pace line is full on a
+          // narrow phone.
+          Padding(
+            padding: const EdgeInsets.only(left: 24),
+            child: HrTargetButton(
+              key: ValueKey('custom_hr_target-$id'),
+              target: split.hrTarget,
+              onChanged: (target) => onChanged(
+                target == null
+                    ? split.copyWith(clearHrTarget: true)
+                    : split.copyWith(hrTarget: target),
+              ),
+            ),
+          ),
           if (onApplyTargetToAll != null)
             Padding(
               padding: const EdgeInsets.only(left: 28),

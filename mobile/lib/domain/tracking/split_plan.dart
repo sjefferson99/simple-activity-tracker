@@ -1,4 +1,5 @@
 import '../../core/units/units.dart' show DistanceUnit;
+import 'hr_target.dart';
 import 'run_paces.dart';
 import 'split_preference.dart';
 import 'split_target.dart';
@@ -29,14 +30,21 @@ class PlannedSplit {
   /// again at run start ([SplitPlan.withPacesFilled]).
   final String? paceName;
 
+  /// This split's heart rate target (issue #249), alongside or instead of
+  /// [targetSpeedMps]. A zone target's bpm are filled in at run start
+  /// ([SplitPlan.withHrZonesFilled]).
+  final HrTarget? hrTarget;
+
   const PlannedSplit({
     required this.size,
     this.targetSpeedMps,
     this.targetMode = SplitTargetMode.exact,
     this.paceName,
+    this.hrTarget,
   });
 
-  /// [clearTarget] also drops the pace: a typed number replaces both.
+  /// [clearTarget] also drops the pace: a typed number replaces both. It
+  /// leaves the heart rate target, which [clearHrTarget] clears.
   PlannedSplit copyWith({
     double? size,
     double? targetSpeedMps,
@@ -44,6 +52,8 @@ class PlannedSplit {
     SplitTargetMode? targetMode,
     String? paceName,
     bool clearPace = false,
+    HrTarget? hrTarget,
+    bool clearHrTarget = false,
   }) => PlannedSplit(
     size: size ?? this.size,
     targetSpeedMps: clearTarget
@@ -51,6 +61,7 @@ class PlannedSplit {
         : (targetSpeedMps ?? this.targetSpeedMps),
     targetMode: targetMode ?? this.targetMode,
     paceName: clearTarget || clearPace ? null : (paceName ?? this.paceName),
+    hrTarget: clearHrTarget ? null : (hrTarget ?? this.hrTarget),
   );
 
   Map<String, Object?> toJson() => {
@@ -58,6 +69,7 @@ class PlannedSplit {
     if (targetSpeedMps != null) 'targetSpeedMps': targetSpeedMps,
     if (targetMode.isBound) 'targetMode': targetMode.wireName,
     if (paceName != null) 'pace': paceName,
+    if (hrTarget != null) 'hrTarget': hrTarget!.toJson(),
   };
 
   factory PlannedSplit.fromJson(Map<String, Object?> json) => PlannedSplit(
@@ -68,6 +80,7 @@ class PlannedSplit {
       final String name when name.isNotEmpty => name,
       _ => null,
     },
+    hrTarget: HrTarget.fromJson(json['hrTarget']),
   );
 
   @override
@@ -76,10 +89,12 @@ class PlannedSplit {
       other.size == size &&
       other.targetSpeedMps == targetSpeedMps &&
       other.targetMode == targetMode &&
-      other.paceName == paceName;
+      other.paceName == paceName &&
+      other.hrTarget == hrTarget;
 
   @override
-  int get hashCode => Object.hash(size, targetSpeedMps, targetMode, paceName);
+  int get hashCode =>
+      Object.hash(size, targetSpeedMps, targetMode, paceName, hrTarget);
 }
 
 /// One entry of a custom plan as the editor lays it out (issue #225): a
@@ -224,6 +239,10 @@ class SplitPlan {
   /// [PlannedSplit.paceName]; ignored for a custom plan.
   final String? rollingTargetPace;
 
+  /// The heart rate target of every rolling split (issue #249), like
+  /// [rollingTargetSpeedMps]; ignored for a custom plan.
+  final HrTarget? rollingHrTarget;
+
   const SplitPlan({
     required this.base,
     this.rollingTargetSpeedMps,
@@ -234,6 +253,7 @@ class SplitPlan {
     this.targetsOnGap = false,
     this.paces = const [],
     this.rollingTargetPace,
+    this.rollingHrTarget,
   });
 
   static const SplitPlan defaultPlan = SplitPlan(
@@ -287,6 +307,65 @@ class SplitPlan {
     return rollingTargetMode;
   }
 
+  /// Heart rate target for the 0-based [splitIndex]th split (issue #249),
+  /// following the same rules as [targetOf]: none once a custom plan's
+  /// splits are exhausted.
+  HrTarget? hrTargetOf(int splitIndex) {
+    if (isCustom) {
+      return splitIndex < customSplits.length
+          ? customSplits[splitIndex].hrTarget
+          : null;
+    }
+    return rollingHrTarget;
+  }
+
+  /// The heart rate targets in run order: the custom splits' (null where a
+  /// split has none), or the rolling target.
+  List<HrTarget?> get _hrTargets => isCustom
+      ? [for (final s in customSplits) s.hrTarget]
+      : [rollingHrTarget];
+
+  /// Whether any split has a heart rate target.
+  bool get hasHrTargets => _hrTargets.any((t) => t != null);
+
+  /// Whether any heart rate target is a zone, needing zones to run.
+  bool get usesHrZones => _hrTargets.any((t) => t?.isZone ?? false);
+
+  /// Why this plan can't start with [zoneFloors] (D3): it has zone targets
+  /// and there are no zones. Empty when it can.
+  List<String> missingHrZones(List<double>? zoneFloors) =>
+      usesHrZones && zoneFloors == null
+      ? const ['Set your max heart rate in Settings to use zone targets']
+      : const [];
+
+  /// This plan with every zone target's bpm filled in from [zoneFloors]
+  /// (cleared without zones). Used at run start alongside
+  /// [withPacesFilled], and by the editor to show current values.
+  SplitPlan withHrZonesFilled(List<double>? zoneFloors) => _mapSplits(
+    (s) => s.hrTarget?.isZone ?? false
+        ? s.copyWith(hrTarget: s.hrTarget!.withZoneFilled(zoneFloors))
+        : s,
+    rollingHrTarget: rollingHrTarget?.withZoneFilled(zoneFloors),
+  );
+
+  /// The value written to the GPX's `sat:split_hr_targets` extension (issue
+  /// #249): the bpm each split was judged on, one entry for a rolling plan
+  /// or one per `sat:split_plan` entry, joined by `;`; an entry is empty for
+  /// a split with no heart rate target. Null (no element) without any, so
+  /// such a GPX is unchanged.
+  String? get gpxHrTargetsValue {
+    if (!_hrTargets.any((t) => t?.hasBpm ?? false)) return null;
+    return [for (final t in _hrTargets) t?.gpxBpmValue ?? ''].join(';');
+  }
+
+  /// The value written to `sat:split_hr_target_zones`, for display: same
+  /// layout as [gpxHrTargetsValue], with each zone target's zone. Null
+  /// without zone targets.
+  String? get gpxHrTargetZonesValue {
+    if (!usesHrZones) return null;
+    return [for (final t in _hrTargets) t?.gpxZoneValue ?? ''].join(';');
+  }
+
   /// The pace names the plan's targets follow, in run order (repeats
   /// included): the custom splits', or the rolling target's.
   Iterable<String> get usedPaceNames => isCustom
@@ -314,6 +393,7 @@ class SplitPlan {
         targetSpeedMps: valueOf(name),
         targetMode: split.targetMode,
         paceName: name,
+        hrTarget: split.hrTarget,
       );
     }
 
@@ -343,6 +423,7 @@ class SplitPlan {
     (double?,)? rollingTarget,
     List<RunPace>? paces,
     String? rollingTargetPace,
+    HrTarget? rollingHrTarget,
   }) => SplitPlan(
     base: base,
     rollingTargetSpeedMps: rollingTarget != null
@@ -364,6 +445,7 @@ class SplitPlan {
     targetsOnGap: targetsOnGap,
     paces: paces ?? this.paces,
     rollingTargetPace: rollingTargetPace ?? this.rollingTargetPace,
+    rollingHrTarget: rollingHrTarget ?? this.rollingHrTarget,
   );
 
   /// Whether any target in the plan is judged other than exactly.
@@ -438,6 +520,7 @@ class SplitPlan {
     if (targetsOnGap) 'targetsOnGap': true,
     if (paces.isNotEmpty) 'paces': [for (final p in paces) p.toJson()],
     if (rollingTargetPace != null) 'rollingTargetPace': rollingTargetPace,
+    if (rollingHrTarget != null) 'rollingHrTarget': rollingHrTarget!.toJson(),
   };
 
   /// Parses a previously-persisted plan, or null if the JSON is malformed —
@@ -493,6 +576,7 @@ class SplitPlan {
           final String name when name.isNotEmpty => name,
           _ => null,
         },
+        rollingHrTarget: HrTarget.fromJson(json['rollingHrTarget']),
       );
     } catch (_) {
       return null;
@@ -566,6 +650,8 @@ class SplitPlan {
     List<RunPace>? paces,
     String? rollingTargetPace,
     bool clearRollingPace = false,
+    HrTarget? rollingHrTarget,
+    bool clearRollingHrTarget = false,
   }) {
     // [customEntries] (the editor's grouped form) sets both the flat list
     // and the layout; a bare [customSplits] replaces the plan with single
@@ -598,6 +684,9 @@ class SplitPlan {
       rollingTargetPace: clearRollingTarget || clearRollingPace
           ? null
           : (rollingTargetPace ?? this.rollingTargetPace),
+      rollingHrTarget: clearRollingHrTarget
+          ? null
+          : (rollingHrTarget ?? this.rollingHrTarget),
     );
   }
 
@@ -612,7 +701,8 @@ class SplitPlan {
       other.targetsAsPace == targetsAsPace &&
       other.targetsOnGap == targetsOnGap &&
       _listEquals(other.paces, paces) &&
-      other.rollingTargetPace == rollingTargetPace;
+      other.rollingTargetPace == rollingTargetPace &&
+      other.rollingHrTarget == rollingHrTarget;
 
   @override
   int get hashCode => Object.hash(
@@ -625,6 +715,7 @@ class SplitPlan {
     targetsOnGap,
     Object.hashAll(paces),
     rollingTargetPace,
+    rollingHrTarget,
   );
 }
 

@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_activity_tracker/core/files/run_gpx_log.dart';
 import 'package:simple_activity_tracker/domain/models/track_point.dart';
 import 'package:simple_activity_tracker/domain/tracking/activity_mode.dart';
+import 'package:simple_activity_tracker/domain/tracking/heart_rate_zones.dart';
+import 'package:simple_activity_tracker/domain/tracking/hr_target.dart';
 import 'package:simple_activity_tracker/domain/tracking/run_clock.dart';
 import 'package:simple_activity_tracker/domain/tracking/split_plan.dart';
 import 'package:simple_activity_tracker/domain/tracking/split_preference.dart';
@@ -99,6 +101,25 @@ final _cases = <String, _Case>{
   // like the others. Older servers ignore both; newer ones credit the
   // wheel's distance (issue #281).
   'wheel-speed': (plan: SplitPlan.defaultPlan, pressureHpa: null),
+  // Issue #249: sat:split_hr_targets (the bpm each split was judged on) and
+  // sat:split_hr_target_zones (the zone it was entered as), one entry per
+  // sat:split_plan entry. Written from the plan as run, its zone filled in
+  // at Start (max HR 180: zone 4 tops out at 161).
+  'hr-targets': (
+    plan: const SplitPlan(
+      base: SplitPreference.defaultPreference,
+      customSplits: [
+        PlannedSplit(
+          size: 400,
+          targetSpeedMps: 3.5,
+          hrTarget: HrTarget.zone(4, bound: HrZoneBound.atMost),
+        ),
+        PlannedSplit(size: 200),
+        PlannedSplit(size: 400, hrTarget: HrTarget.range(minBpm: 130, maxBpm: 148)),
+      ],
+    ).withHrZonesFilled(heartRateZoneFloorsBpm(HeartRateZoneScheme.defaults, maxHrBpm: 180)),
+    pressureHpa: null,
+  ),
 };
 
 /// Each case's (heart rate, cadence) on every fix; none for the others, so
@@ -121,6 +142,7 @@ final _pauses = <String, List<(DateTime, DateTime)>>{
   'cadence': [],
   'targets-on-gap': [],
   'wheel-speed': [],
+  'hr-targets': [],
 };
 
 /// 12 fixes, 10 s apart, ~30 m apart heading north — a steady 3 m/s jog.
@@ -185,6 +207,25 @@ Map<String, dynamic> _expected(
   },
   // Only when set, so older cases' files are as before.
   if (plan.targetsOnGap) 'targets_on_gap': true,
+  // Issue #249: one [min, max] per split (rolling: one), null for no heart
+  // rate target or no end; zones only where a target was entered as one.
+  if (plan.hasHrTargets) ...{
+    'hr_targets': [
+      for (var i = 0; i < (plan.isCustom ? plan.customSplits.length : 1); i++)
+        switch (plan.hrTargetOf(i)) {
+          final HrTarget t => [t.minBpm, t.maxBpm],
+          null => null,
+        },
+    ],
+    if (plan.usesHrZones)
+      'hr_target_zones': [
+        for (var i = 0; i < (plan.isCustom ? plan.customSplits.length : 1); i++)
+          switch (plan.hrTargetOf(i)) {
+            HrTarget(:final int zone, :final bound) => {'zone': zone, 'bound': bound.wireName},
+            _ => null,
+          },
+      ],
+  },
   'point_count': points.length,
   'first_point': {
     'accuracy_m': points.first.accuracyMeters,
