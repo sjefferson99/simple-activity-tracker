@@ -6,6 +6,7 @@ import '../../core/heart_rate/heart_rate_zone_controller.dart';
 import '../../core/tracking/activity_mode_controller.dart';
 import '../../core/tracking/split_plan_controller.dart';
 import '../../core/units/units.dart';
+import '../../domain/tracking/hr_target.dart';
 import '../../domain/models/live_metrics.dart';
 import '../../domain/models/split.dart' as domain;
 import '../../domain/tracking/activity_mode.dart';
@@ -114,16 +115,25 @@ class _SplitsSummaryRow extends ConsumerWidget {
         : SpeedUnit.initialFor(plan.base.effectiveDistanceUnit);
 
     final rollingPace = plan.rollingTargetPace;
+    // A heart rate target (issue #249) with today's bpm for a zone.
+    final floors = ref.watch(heartRateZoneControllerProvider).floorsBpm;
+    final rollingHr = plan.rollingHrTarget;
+    final hrText = rollingHr == null
+        ? null
+        : 'HR ${hrTargetLabel(rollingHr.withZoneFilled(floors))}';
+    final paceText = rollingPace != null
+        // A named pace (issue #277) by name: its value is filled in at start.
+        ? '${targetBoundSymbol(plan.rollingTargetMode, unit)}${paceLabel(rollingPace)}'
+        : plan.rollingTargetSpeedMps != null
+        ? '${targetBoundSymbol(plan.rollingTargetMode, unit)}'
+              '${formatTargetForEditing(plan.rollingTargetSpeedMps!, unit)} ${unit.suffix}'
+        : null;
+    final targets = [?paceText, ?hrText];
     final summary = plan.isCustom
         ? 'Run plan: custom, ${plan.customSplits.length} splits'
-        // A named pace (issue #277) by name: its value is filled in at start.
-        : rollingPace != null
-        ? 'Run plan: every ${_rollingSizeLabel(plan)} '
-              '@ ${targetBoundSymbol(plan.rollingTargetMode, unit)}${paceLabel(rollingPace)}'
-        : plan.rollingTargetSpeedMps != null
-        ? 'Run plan: every ${_rollingSizeLabel(plan)} '
-              '@ ${targetBoundSymbol(plan.rollingTargetMode, unit)}'
-              '${formatTargetForEditing(plan.rollingTargetSpeedMps!, unit)} ${unit.suffix}'
+              '${plan.hasHrTargets ? ', with heart rate targets' : ''}'
+        : targets.isNotEmpty
+        ? 'Run plan: every ${_rollingSizeLabel(plan)} @ ${targets.join(' · ')}'
         : 'Run plan: every ${_rollingSizeLabel(plan)}';
 
     return InkWell(

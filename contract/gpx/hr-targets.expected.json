@@ -1,0 +1,50 @@
+{
+  "split_type": "distance_km",
+  "split_value": 1,
+  "rolling_target_mps": null,
+  "custom_splits": [
+    [
+      400.0,
+      3.5
+    ],
+    [
+      200.0,
+      null
+    ],
+    [
+      400.0,
+      null
+    ]
+  ],
+  "targets_as": "pace",
+  "hr_targets": [
+    [
+      null,
+      161
+    ],
+    null,
+    [
+      130,
+      148
+    ]
+  ],
+  "hr_target_zones": [
+    {
+      "zone": 4,
+      "bound": "at_most"
+    },
+    null,
+    null
+  ],
+  "point_count": 12,
+  "first_point": {
+    "accuracy_m": 4.0,
+    "speed_mps": 3.0
+  },
+  "clock_spans": [
+    [
+      "2026-09-24T06:59:52.000Z",
+      "2026-09-24T07:01:52.000Z"
+    ]
+  ]
+}

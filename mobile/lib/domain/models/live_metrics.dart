@@ -1,4 +1,5 @@
 import '../tracking/grade_adjusted_pace.dart';
+import '../tracking/live_hr_verdict.dart' show SplitVerdictReason;
 import '../tracking/split_target.dart';
 import 'current_split_info.dart';
 import 'split.dart';
@@ -77,6 +78,15 @@ class LiveMetrics {
   /// wherever no tracker ran (e.g. a reopened run).
   final SplitVerdict? currentSplitVerdict;
 
+  /// What decided [currentSplitVerdict] (issue #249 D2): the pace target, or
+  /// the heart rate target. Null with no verdict.
+  final SplitVerdictReason? currentSplitVerdictReason;
+
+  /// The smoothed heart rate the split's heart rate target is judged on
+  /// (issue #249 D5), for the spoken reason. Null without a reading, or
+  /// wherever no tracker ran.
+  final double? currentSplitHrBpm;
+
   /// Null when no heart rate strap is connected. Stamped in by the
   /// controller, not [MetricsEngine], like [currentSplitVerdict].
   final LiveHeartRate? heartRate;
@@ -101,6 +111,8 @@ class LiveMetrics {
     this.elevationGainMeters = 0,
     this.elapsedWallClock = Duration.zero,
     this.currentSplitVerdict,
+    this.currentSplitVerdictReason,
+    this.currentSplitHrBpm,
     this.heartRate,
     this.cadence,
     this.gap,
@@ -118,14 +130,21 @@ class LiveMetrics {
     maxSpeedMps: maxSpeedMps,
     elevationGainMeters: elevationGainMeters,
     currentSplitVerdict: currentSplitVerdict,
+    currentSplitVerdictReason: currentSplitVerdictReason,
+    currentSplitHrBpm: currentSplitHrBpm,
     heartRate: heartRate,
     cadence: cadence,
     gap: gap,
   );
 
-  /// A copy with [currentSplitVerdict] replaced (null included, which
-  /// [copyWith]'s `??` style can't express).
-  LiveMetrics withCurrentSplitVerdict(SplitVerdict? verdict) => LiveMetrics(
+  /// A copy with [currentSplitVerdict] (and its [reason] and the judged
+  /// [hrBpm]) replaced, null included, which [copyWith]'s `??` style can't
+  /// express.
+  LiveMetrics withCurrentSplitVerdict(
+    SplitVerdict? verdict, {
+    SplitVerdictReason? reason,
+    double? hrBpm,
+  }) => LiveMetrics(
     elapsed: elapsed,
     elapsedWallClock: elapsedWallClock,
     distanceMeters: distanceMeters,
@@ -137,6 +156,8 @@ class LiveMetrics {
     maxSpeedMps: maxSpeedMps,
     elevationGainMeters: elevationGainMeters,
     currentSplitVerdict: verdict,
+    currentSplitVerdictReason: verdict == null ? null : reason,
+    currentSplitHrBpm: hrBpm,
     heartRate: heartRate,
     cadence: cadence,
     gap: gap,
@@ -155,6 +176,8 @@ class LiveMetrics {
     maxSpeedMps: maxSpeedMps,
     elevationGainMeters: elevationGainMeters,
     currentSplitVerdict: currentSplitVerdict,
+    currentSplitVerdictReason: currentSplitVerdictReason,
+    currentSplitHrBpm: currentSplitHrBpm,
     heartRate: heartRate,
     cadence: cadence,
     gap: gap,
@@ -173,6 +196,8 @@ class LiveMetrics {
     maxSpeedMps: maxSpeedMps,
     elevationGainMeters: elevationGainMeters,
     currentSplitVerdict: currentSplitVerdict,
+    currentSplitVerdictReason: currentSplitVerdictReason,
+    currentSplitHrBpm: currentSplitHrBpm,
     heartRate: heartRate,
     cadence: cadence,
     gap: gap,
@@ -191,6 +216,8 @@ class LiveMetrics {
     maxSpeedMps: maxSpeedMps,
     elevationGainMeters: elevationGainMeters,
     currentSplitVerdict: currentSplitVerdict,
+    currentSplitVerdictReason: currentSplitVerdictReason,
+    currentSplitHrBpm: currentSplitHrBpm,
     heartRate: heartRate,
     cadence: cadence,
     gap: gap,

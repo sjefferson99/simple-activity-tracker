@@ -274,6 +274,73 @@ void main() {
     });
   });
 
+  group('heart rate zone targets at start (issue #249)', () {
+    const plan = {
+      'base': {'kind': 'timeMin', 'value': 1, 'timeSplitDisplayUnit': 'km'},
+      'customSplits': [
+        {
+          'size': 90,
+          'hrTarget': {'zone': 2, 'bound': 'in'},
+        },
+        {
+          'size': 60,
+          'targetSpeedMps': 3,
+          'hrTarget': {'max_bpm': 162},
+        },
+      ],
+      'targetsAsPace': true,
+    };
+
+    Future<ProviderContainer> startWith(Map<String, String> stored) async {
+      final c = container(
+        _NeverEmittingLocationService(),
+        extraOverrides: [
+          syncServiceProvider.overrideWithValue(
+            SyncService(
+              apiClient: FakeApiClient(),
+              runStore: FakeRunStore(),
+              authService: AuthService(apiClient: FakeApiClient()),
+              connectivity: FakeConnectivityMonitor(),
+              periodicRetryInterval: null,
+            ),
+          ),
+        ],
+      );
+      const storage = FlutterSecureStorage();
+      for (final MapEntry(:key, :value) in stored.entries) {
+        await storage.write(key: key, value: value);
+      }
+      c.read(splitPlanControllerProvider);
+      await pumpEventQueue();
+      final controller = c.read(liveRunControllerProvider.notifier)
+        ..acquiringTimeout = const Duration(seconds: 30);
+      await controller.start();
+      return c;
+    }
+
+    test('no max heart rate refuses to start', () async {
+      final c = await startWith({'split_plan': jsonEncode(plan)});
+      final state = c.read(liveRunControllerProvider);
+      expect(state, isA<LiveRunPlanNotReady>());
+      expect((state as LiveRunPlanNotReady).messages, [
+        'Set your max heart rate in Settings to use zone targets',
+      ]);
+    });
+
+    test('with one it starts, the zone filled in as bpm in the GPX', () async {
+      final c = await startWith({'split_plan': jsonEncode(plan), 'max_hr_set_bpm': '180'});
+      expect(c.read(liveRunControllerProvider), isA<LiveRunAcquiring>());
+      await c.read(liveRunControllerProvider.notifier).stop();
+      final gpx = await tempDir
+          .listSync(recursive: true)
+          .whereType<File>()
+          .singleWhere((file) => file.path.endsWith('.gpx'))
+          .readAsString();
+      expect(gpx, contains('<sat:split_hr_targets>108-125;-162</sat:split_hr_targets>'));
+      expect(gpx, contains('<sat:split_hr_target_zones>z2;</sat:split_hr_target_zones>'));
+    });
+  });
+
   test('each fix logs the barometer and motion around it in the GPX', () async {
     final gpx = await recordOneFix(() {
       barometer

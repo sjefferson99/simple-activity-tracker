@@ -1,4 +1,6 @@
 import '../../domain/models/current_split_info.dart';
+import '../../domain/tracking/hr_target.dart';
+import '../../domain/tracking/live_hr_verdict.dart';
 import '../../domain/tracking/split_audio_cue.dart';
 import '../../domain/tracking/split_target.dart';
 import '../units/units.dart';
@@ -11,13 +13,40 @@ import '../units/units.dart';
 /// before any GPS tick has even arrived. Kept separate from [SplitAudioCue]
 /// (pure `domain/`, no [SpeedUnit]/formatting) and from `SplitAudioService`
 /// (just plays whatever text it's given).
+///
+/// A heart rate target (issue #249 D7) follows the pace: "Target 6 minutes
+/// per kilometre, heart rate zone 2", or "Target heart rate zone 2" alone.
 String targetAnnouncement(CurrentSplitInfo split, SpeedUnit unit) {
   final target = split.targetSpeedMps;
-  if (target == null) return 'No target.';
-  final speech = speakSpeedOrPace(target, unit);
-  return speech == null
-      ? 'No target.'
-      : 'Target ${_speakBound(split.targetMode)}$speech.';
+  final speech = target == null ? null : speakSpeedOrPace(target, unit);
+  final hr = split.hrTarget;
+  final hrSpeech = hr == null ? null : speakHrTarget(hr);
+  final parts = [
+    if (speech != null) '${_speakBound(split.targetMode)}$speech',
+    ?hrSpeech,
+  ];
+  return parts.isEmpty ? 'No target.' : 'Target ${parts.join(', ')}.';
+}
+
+/// Speaks a heart rate target: "heart rate zone 2", "heart rate no more than
+/// zone 4", "heart rate 130 to 148", "heart rate at least 120". A zone target
+/// is spoken as its zone, whatever bpm it was filled in with. Null for a
+/// target with nothing to say (a range with no bpm).
+String? speakHrTarget(HrTarget target) {
+  final zone = target.zone;
+  if (zone != null) {
+    return switch (target.bound) {
+      HrZoneBound.inZone => 'heart rate zone $zone',
+      HrZoneBound.atMost => 'heart rate no more than zone $zone',
+      HrZoneBound.atLeast => 'heart rate at least zone $zone',
+    };
+  }
+  return switch ((target.minBpm, target.maxBpm)) {
+    (final int lo, final int hi) => 'heart rate $lo to $hi',
+    (null, final int hi) => 'heart rate no more than $hi',
+    (final int lo, null) => 'heart rate at least $lo',
+    (null, null) => null,
+  };
 }
 
 /// "no faster than " / "no slower than " before a bounded target's speech
@@ -56,8 +85,13 @@ String? splitStartAnnouncement(SplitAudioCue cue, SpeedUnit unit) {
 /// to compare (shouldn't happen in practice, since [detectSplitAudioCue]
 /// only emits a verdict cue when `splitVerdict` itself returned non-null,
 /// which already requires both).
+///
+/// When heart rate decided the verdict (issue #249 D7), the phrase gives the
+/// heart rate instead: "Heart rate 168, ease off." / "Heart rate 118, pick it
+/// up."
 String? splitVerdictAnnouncement(SplitAudioCue cue, SpeedUnit unit) {
   if (cue.kind != SplitAudioCueKind.verdict) return null;
+  if (cue.reason == SplitVerdictReason.heartRate) return _hrVerdictAnnouncement(cue);
   final target = cue.split.targetSpeedMps;
   final avg = cue.avgSpeedMps;
   if (target == null || avg == null) return null;
@@ -82,4 +116,14 @@ String? splitVerdictAnnouncement(SplitAudioCue cue, SpeedUnit unit) {
   final targetSpeech = speakSpeedOrPace(target, unit);
   return '$noun is $delta, target ${unit.isPace ? 'pace' : 'speed'} is '
       '${_speakBound(mode)}$targetSpeech.';
+}
+
+String _hrVerdictAnnouncement(SplitAudioCue cue) {
+  final bpm = cue.hrBpm;
+  final heartRate = bpm == null ? 'Heart rate' : 'Heart rate ${bpm.round()}';
+  return switch (cue.verdict) {
+    SplitVerdict.onTarget || null => 'Back on target.',
+    SplitVerdict.tooFast => '$heartRate, ease off.',
+    SplitVerdict.tooSlow => '$heartRate, pick it up.',
+  };
 }

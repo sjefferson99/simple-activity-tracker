@@ -50,6 +50,7 @@ import '../../domain/tracking/gpx_cadence.dart';
 import '../../domain/tracking/heart_rate_zones.dart';
 import '../../domain/tracking/run_clock.dart';
 import '../../domain/tracking/run_phase.dart';
+import '../../domain/tracking/live_hr_verdict.dart';
 import '../../domain/tracking/live_split_verdict.dart';
 import '../../domain/tracking/split_audio_cue.dart';
 import '../../domain/tracking/split_audio_settings.dart';
@@ -139,6 +140,13 @@ class LiveRunController extends Notifier<LiveRunState> {
   // tile and the audio cues share one verdict. Reset with the audio state.
   final _splitVerdictTracker = LiveSplitVerdictTracker();
 
+  // Heart rate split targets (issue #249): the strap's recent readings, for
+  // the smoothed heart rate a target is judged on, and that target's verdict
+  // with its grace period and hysteresis. Combined with the pace verdict
+  // into the one verdict the Split tile and cues share. Reset with it.
+  final _hrWindow = HeartRateMedianWindow();
+  final _hrVerdictTracker = LiveHrVerdictTracker();
+
   // Bumped every time a run starts. stop() closes over the token for the
   // run it's finishing, so a slow export that resolves after the user has
   // already started (and possibly finished) another run can tell it no
@@ -171,10 +179,16 @@ class LiveRunController extends Notifier<LiveRunState> {
     // against the empty default.
     await ref.read(corePacesControllerProvider.notifier).ensureLoaded();
     final corePaces = ref.read(corePacesControllerProvider).paces;
+    // Issue #249 (D3): likewise a plan with zone targets and no zones.
+    await ref.read(heartRateZoneControllerProvider.notifier).ensureLoaded();
+    final zoneFloors = ref.read(heartRateZoneControllerProvider).floorsBpm;
     final requestedPlan = ref.read(splitPlanControllerProvider);
-    final missingPaces = requestedPlan.missingPaces(corePaces);
-    if (missingPaces.isNotEmpty) {
-      state = LiveRunPlanNotReady(missingPaces);
+    final notReady = [
+      ...requestedPlan.missingPaces(corePaces),
+      ...requestedPlan.missingHrZones(zoneFloors),
+    ];
+    if (notReady.isNotEmpty) {
+      state = LiveRunPlanNotReady(notReady);
       return;
     }
 
@@ -218,8 +232,11 @@ class LiveRunController extends Notifier<LiveRunState> {
     // the toggle may have moved on by then.
     _activityMode = ref.read(activityModeControllerProvider);
     _displaySpeed = CalibratedDisplaySpeed.forMode(_activityMode!);
-    // Named paces filled in with today's values: the run uses numbers only.
-    _splitPlan = requestedPlan.withPacesFilled(corePaces);
+    // Named paces and zone targets filled in with today's values: the run
+    // (live verdicts, GPX, upload) uses numbers only.
+    _splitPlan = requestedPlan
+        .withPacesFilled(corePaces)
+        .withHrZonesFilled(zoneFloors);
     // Fixed for the run's duration, same rationale as _activityMode/
     // _splitPlan above — a mid-run settings change on the Splits screen
     // (already possible while paused) can't retroactively change what an
@@ -234,6 +251,8 @@ class LiveRunController extends Notifier<LiveRunState> {
     _previousMetricsForAudio = null;
     _lastVerdictCueElapsed = null;
     _splitVerdictTracker.reset();
+    _hrWindow.reset();
+    _hrVerdictTracker.reset();
     // Shares _runClock, so splits are timed on exactly the clock the Time
     // tile shows and pause() stops (issue #161).
     _metricsEngine = MetricsEngine(
@@ -436,6 +455,8 @@ class LiveRunController extends Notifier<LiveRunState> {
     _previousMetricsForAudio = null;
     _lastVerdictCueElapsed = null;
     _splitVerdictTracker.reset();
+    _hrWindow.reset();
+    _hrVerdictTracker.reset();
 
     state = LiveRunFinished(
       metrics: metrics,
@@ -595,12 +616,35 @@ class LiveRunController extends Notifier<LiveRunState> {
 
   /// The engine's metrics with its elapsed clock moved on to now (closing a
   /// time split on the clock even with no fix) and the live split verdict
-  /// stamped in.
+  /// stamped in: pace and heart rate combined (issue #249 D2).
   LiveMetrics _currentMetrics() {
     final engine = _metricsEngine;
-    engine?.advanceTo(DateTime.now().toUtc());
+    final now = DateTime.now();
+    engine?.advanceTo(now.toUtc());
     final timed = _withGap(engine?.metrics ?? LiveMetrics.zero);
-    return timed.withCurrentSplitVerdict(_splitVerdictTracker.update(timed));
+    final pace = _splitVerdictTracker.update(timed);
+    final hrBpm = _smoothedHeartRate(now);
+    final hr = _hrVerdictTracker.update(
+      split: timed.currentSplit,
+      elapsed: timed.elapsedWallClock,
+      medianBpm: hrBpm,
+    );
+    final combined = combinedSplitVerdict(pace, hr);
+    return timed.withCurrentSplitVerdict(
+      combined?.$1,
+      reason: combined?.$2,
+      hrBpm: hrBpm,
+    );
+  }
+
+  /// The strap's heart rate over the last 10 s (issue #249 D5), or null
+  /// with no strap or no recent reading (D8).
+  double? _smoothedHeartRate(DateTime now) {
+    final heartRate = ref.read(heartRateControllerProvider);
+    final reading = heartRate.connectedReading;
+    final at = heartRate.latestAt;
+    if (reading != null && at != null) _hrWindow.add(reading.bpm, at);
+    return _hrWindow.medianAt(now);
   }
 
   /// [metrics] with the grade adjusted figures stamped in (issue #271), so
@@ -736,6 +780,7 @@ class LiveRunController extends Notifier<LiveRunState> {
     targetSpeedMps: plan.targetOf(0),
     targetMode: plan.targetModeOf(0),
     targetsOnGap: plan.targetsOnGap,
+    hrTarget: plan.hrTargetOf(0),
   );
 
   /// Detects and plays a split audio cue (issue #125) for this tick, if any

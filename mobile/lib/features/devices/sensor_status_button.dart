@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/ble/ble_sensor_controller.dart';
+import '../../core/tracking/split_plan_controller.dart';
 import '../../domain/tracking/activity_mode.dart';
 import 'connected_devices_screen.dart';
 import 'sensor_kind.dart';
@@ -104,6 +105,10 @@ const strapHintWindow = Duration(seconds: 30);
 /// A small, muted line under the status at the start of an activity when a
 /// paired sensor that matters for [activityMode] isn't connected: the strap
 /// always, the cadence and speed sensors on rides. Nothing modal, no sound.
+///
+/// A run plan with heart rate targets (issue #249 D8) also names a strap
+/// that isn't connected even when none is paired, and says why it matters:
+/// without one those targets aren't judged.
 class SensorsNotConnectedHint extends ConsumerWidget {
   final double fontSize;
   final ActivityMode activityMode;
@@ -116,15 +121,22 @@ class SensorsNotConnectedHint extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final hrTargets =
+        activityMode.supportsSplits && ref.watch(splitPlanControllerProvider).hasHrTargets;
     final missing = [
       for (final kind in SensorKind.values)
         if (!kind.ridesOnly || activityMode == ActivityMode.cycling)
-          if (kind.watch(ref).isPairedButNotConnected) kind,
+          if (kind.watch(ref).isPairedButNotConnected ||
+              (kind == SensorKind.heartRate && hrTargets && !kind.watch(ref).isConnected))
+            kind,
     ];
+    final why = hrTargets && missing.contains(SensorKind.heartRate)
+        ? ': heart rate targets need it'
+        : '';
     final (icon, text) = switch (missing) {
       [] => (null, null),
-      [final kind] => (kind.disconnectedIcon, '${kind.title} not connected'),
-      _ => (Icons.sensors_off, '${_titles(missing)} not connected'),
+      [final kind] => (kind.disconnectedIcon, '${kind.title} not connected$why'),
+      _ => (Icons.sensors_off, '${_titles(missing)} not connected$why'),
     };
     if (text == null) return const SizedBox.shrink();
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;

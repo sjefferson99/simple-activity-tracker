@@ -152,6 +152,22 @@ named paces #277). Re-check before phase 2 merges, as #277 had to.
    - The app's save gate (D11) and tolerant read.
    - If phase 2 has already merged and taken the level, this phase takes the next one.
 
+## Phase 1 notes
+
+Choices made while building phase 1, within the decisions above:
+
+- The D6 grace is measured on the run clock (Time tile's clock), so a pause doesn't count
+  towards it. A split with no heart rate target between two Z2 splits restarts it.
+- The editor doesn't offer "at most Z5" or "at least Z1": neither excludes anything.
+- "Apply target to all" copies the first split's heart rate target as well as its pace.
+- A heart rate target on its own still colours the Split tile and makes cues (D2).
+- `tool/replay_split_audio.dart` takes `--hr-target=LO-HI` to impose a target on a run
+  recorded without one, prints each split's share of judged time in range (D4), and now
+  simulates the once-a-minute repeat (#201), so its cue counts aren't comparable with #154's.
+- First replay of 3 real runs (no HR targets while running): a 120–140 bpm range on their
+  long steady splits gave 78–89% in range, so D4's 80% was kept, to revisit after real runs
+  with heart rate targets.
+
 ## Not decided yet
 
 - Showing the HR target on the HR tile as well as the Split tile.
