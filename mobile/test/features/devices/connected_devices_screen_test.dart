@@ -1,12 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/test/test_flutter_secure_storage_platform.dart';
+import 'package:flutter_secure_storage_platform_interface/flutter_secure_storage_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_activity_tracker/core/ble/ble_sensor_service.dart';
 import 'package:simple_activity_tracker/core/ble/paired_sensor_store.dart';
 import 'package:simple_activity_tracker/core/cadence/cadence_sensor_controller.dart';
 import 'package:simple_activity_tracker/core/heart_rate/heart_rate_controller.dart';
 import 'package:simple_activity_tracker/core/speed/speed_sensor_controller.dart';
+import 'package:simple_activity_tracker/core/tracking/split_plan_controller.dart';
 import 'package:simple_activity_tracker/domain/tracking/activity_mode.dart';
+import 'package:simple_activity_tracker/domain/tracking/hr_target.dart';
+import 'package:simple_activity_tracker/domain/tracking/split_plan.dart';
+import 'package:simple_activity_tracker/domain/tracking/split_preference.dart';
 import 'package:simple_activity_tracker/features/devices/cadence_sensor_screen.dart';
 import 'package:simple_activity_tracker/features/devices/connected_devices_screen.dart';
 import 'package:simple_activity_tracker/features/devices/heart_rate_strap_screen.dart';
@@ -33,6 +39,9 @@ void main() {
   late ProviderContainer container;
 
   setUp(() {
+    // The start hint reads the run plan (issue #249): each test starts with
+    // none stored.
+    FlutterSecureStoragePlatform.instance = TestFlutterSecureStoragePlatform({});
     service = FakeBleSensorService();
     store = FakePairedSensorStore();
     crank = FakeBleSensorService();
@@ -292,6 +301,30 @@ void main() {
       expect(find.textContaining('not connected'), findsNothing);
       await finish(tester);
     });
+
+    testWidgets(
+      'a run plan with heart rate targets names a missing strap, paired or not (issue #249)',
+      (tester) async {
+        const hint = SensorsNotConnectedHint(fontSize: 12, activityMode: ActivityMode.running);
+        await pump(tester, hint);
+        expect(find.textContaining('not connected'), findsNothing);
+
+        await container
+            .read(splitPlanControllerProvider.notifier)
+            .select(
+              const SplitPlan(
+                base: SplitPreference.defaultPreference,
+                rollingHrTarget: HrTarget.zone(2),
+              ),
+            );
+        await settle(tester);
+        expect(
+          find.text('Heart rate strap not connected: heart rate targets need it'),
+          findsOneWidget,
+        );
+        await finish(tester);
+      },
+    );
   });
 
   group('several sensors of a kind (issue #266)', () {

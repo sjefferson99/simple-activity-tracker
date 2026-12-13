@@ -821,6 +821,7 @@ class MetricsEngine {
         targetSpeedMps: _plan.targetOf(splitIndex),
         targetMode: _plan.targetModeOf(splitIndex),
         targetsOnGap: _plan.targetsOnGap,
+        hrTarget: _plan.hrTargetOf(splitIndex),
       ),
       maxSpeedMps: _maxSpeedMps,
       elevationGainMeters: _elevation.gainMeters,

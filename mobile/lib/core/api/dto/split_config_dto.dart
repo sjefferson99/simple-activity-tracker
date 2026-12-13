@@ -243,6 +243,16 @@ class SplitConfigSaveRequestDto {
   bool get sendsPaces =>
       plan.usesPaces && serverApiLevel >= ApiLevels.namedPaces;
 
+  /// Whether this save would lose [plan]'s heart rate targets (issue #249
+  /// D11), so it's refused: unlike a pace name there's no number to fall
+  /// back on. No server stores them yet (docs/HR-SPLIT-TARGETS-PLAN.md
+  /// phase 3 adds the level).
+  bool get losesHrTargets => plan.hasHrTargets;
+
+  /// What to tell the user when [losesHrTargets].
+  static const hrTargetsUnsupportedMessage =
+      'This server needs updating to save heart rate targets';
+
   Map<String, dynamic> toJson() => {
     'name': name,
     'plan': splitPlanWireJson(

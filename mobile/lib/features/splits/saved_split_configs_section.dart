@@ -482,6 +482,10 @@ class _SaveButtonsState extends ConsumerState<_SaveButtons> {
       final creds = await _signedIn();
       final api = ref.read(apiClientProvider);
       final request = await _request(api, creds.baseUrl, creds.token, loaded.name);
+      if (request.losesHrTargets) {
+        if (context.mounted) _snack(context, SplitConfigSaveRequestDto.hrTargetsUnsupportedMessage);
+        return;
+      }
       final saved = await api.updateSplitConfigPlan(
         baseUrl: creds.baseUrl,
         token: creds.token,
@@ -532,6 +536,10 @@ class _SaveButtonsState extends ConsumerState<_SaveButtons> {
         overwrite: overwrite,
         folder: folder,
       );
+      if (request.losesHrTargets) {
+        if (context.mounted) _snack(context, SplitConfigSaveRequestDto.hrTargetsUnsupportedMessage);
+        return;
+      }
       final saved = await api.saveSplitConfig(
         baseUrl: creds.baseUrl,
         token: creds.token,

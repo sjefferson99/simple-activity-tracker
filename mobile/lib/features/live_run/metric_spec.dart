@@ -2,6 +2,8 @@ import '../../core/units/units.dart';
 import '../../domain/models/current_split_info.dart';
 import '../../domain/models/live_metrics.dart';
 import '../../domain/tracking/activity_mode.dart';
+import '../../domain/tracking/hr_target.dart';
+import '../../domain/tracking/live_hr_verdict.dart';
 import '../../domain/tracking/live_split_verdict.dart';
 import '../../domain/tracking/split_target.dart';
 
@@ -130,7 +132,10 @@ final MetricSpec _currentSplitSpec = MetricSpec(
       'green when you are within 1.3% of it (about 4 s/km at 5:00/km) and '
       'red otherwise, with an arrow showing which way to adjust. When the '
       'plan judges targets on grade adjusted pace, this shows the split\'s '
-      'grade adjusted pace instead (marked GAP).',
+      'grade adjusted pace instead (marked GAP). A heart rate target is '
+      'judged on your heart rate over the last 10 seconds, from a minute '
+      'into the target; when your heart rate is out of range it decides '
+      'the colour, otherwise the pace target does.',
   // Judged on grade adjusted pace (issue #271), the figure shown is the
   // one the colour and delta are about.
   valueOf: (metrics, currentSpeedMps, unit) =>
@@ -144,7 +149,22 @@ final MetricSpec _currentSplitSpec = MetricSpec(
     final header =
         'Split $countText · $sizeText${judgesOnGap(metrics) ? ' · GAP' : ''}';
     final target = split.targetSpeedMps;
-    if (target == null) return header;
+    final hrTarget = split.hrTarget;
+    if (target == null && hrTarget == null) return header;
+
+    // Heart rate decided the verdict (issue #249 D2): say what it read.
+    final byHr = metrics.currentSplitVerdictReason == SplitVerdictReason.heartRate;
+    final bpm = metrics.currentSplitHrBpm?.round();
+    final hrDelta = switch (metrics.currentSplitVerdict) {
+      _ when !byHr => null,
+      SplitVerdict.onTarget || null => 'on target',
+      SplitVerdict.tooFast => bpm == null ? 'HR high' : 'HR $bpm high',
+      SplitVerdict.tooSlow => bpm == null ? 'HR low' : 'HR $bpm low',
+    };
+    final hrText = hrTarget == null ? null : 'HR ${hrTargetLabel(hrTarget)}';
+    if (target == null) {
+      return hrDelta == null ? '$header @ $hrText' : '$header @ $hrText\n$hrDelta';
+    }
 
     // The target itself stays on screen even once a delta is available —
     // otherwise the one number you're aiming for disappears the moment you
@@ -153,7 +173,9 @@ final MetricSpec _currentSplitSpec = MetricSpec(
     // to see the 5.0 km/h target that judgement was made against).
     final targetText =
         '${targetBoundSymbol(split.targetMode, unit)}'
-        '${formatTargetForEditing(target, unit)}';
+        '${formatTargetForEditing(target, unit)}'
+        '${hrText == null ? '' : ' · $hrText'}';
+    if (hrDelta != null) return '$header @ $targetText\n$hrDelta';
     final avg = judgedCurrentSplitSpeedMps(metrics);
     if (avg == null) return '$header @ $targetText';
     // While hysteresis holds the split on target (issue #154), say so rather

@@ -185,6 +185,12 @@ class RunGpxLog {
           // only when set; older servers ignore it and judge actual pace.
           '$_extensionsPrefix:split_targets_on_gap':
               ?_splitPlan.gpxTargetsOnGapValue,
+          // Heart rate targets (issue #249): the bpm each split was judged
+          // on, and for display the zone a target was entered as. Only when
+          // a split has one; older servers ignore both and judge pace only.
+          '$_extensionsPrefix:split_hr_targets': ?_splitPlan.gpxHrTargetsValue,
+          '$_extensionsPrefix:split_hr_target_zones':
+              ?_splitPlan.gpxHrTargetZonesValue,
         },
         // When the run's clock ran (issue #161): splits are timed on this
         // clock — since Start, stopped only by Pause — and the fixes alone

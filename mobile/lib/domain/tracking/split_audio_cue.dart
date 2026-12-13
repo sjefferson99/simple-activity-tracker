@@ -1,5 +1,6 @@
 import '../models/current_split_info.dart';
 import '../models/live_metrics.dart';
+import 'live_hr_verdict.dart';
 import 'live_split_verdict.dart';
 import 'split_target.dart';
 
@@ -40,6 +41,15 @@ class SplitAudioCue {
   /// [SplitAudioCueKind.splitChanged] cue.
   final bool onGap;
 
+  /// What decided [verdict] (issue #249 D2): the spoken cue then gives the
+  /// heart rate ("Heart rate 168, ease off") rather than the pace. Always
+  /// [SplitVerdictReason.pace] for a [SplitAudioCueKind.splitChanged] cue.
+  final SplitVerdictReason reason;
+
+  /// The smoothed heart rate [verdict] was judged on, when [reason] is
+  /// [SplitVerdictReason.heartRate].
+  final double? hrBpm;
+
   /// True iff this [SplitAudioCueKind.splitChanged] cue is the exact tick a
   /// custom plan's splits are exhausted and tracking rolls on at the plan's
   /// base rolling size (issue #99's roll-on behaviour) — i.e.
@@ -54,6 +64,8 @@ class SplitAudioCue {
     required this.avgSpeedMps,
     required this.rolledOntoRollingSplits,
     this.onGap = false,
+    this.reason = SplitVerdictReason.pace,
+    this.hrBpm,
   });
 
   const SplitAudioCue.splitChanged({
@@ -72,6 +84,8 @@ class SplitAudioCue {
     required CurrentSplitInfo split,
     required double? avgSpeedMps,
     bool onGap = false,
+    SplitVerdictReason reason = SplitVerdictReason.pace,
+    double? hrBpm,
   }) : this._(
          kind: SplitAudioCueKind.verdict,
          verdict: verdict,
@@ -79,11 +93,13 @@ class SplitAudioCue {
          avgSpeedMps: avgSpeedMps,
          rolledOntoRollingSplits: false,
          onGap: onGap,
+         reason: reason,
+         hrBpm: hrBpm,
        );
 
   @override
   String toString() =>
-      'SplitAudioCue($kind, verdict: $verdict, splitIndex: ${split.index}, '
+      'SplitAudioCue($kind, verdict: $verdict, reason: $reason, splitIndex: ${split.index}, '
       'rolledOntoRollingSplits: $rolledOntoRollingSplits)';
 }
 
@@ -115,6 +131,10 @@ bool _isRollOnTick(CurrentSplitInfo split) =>
 /// every tick would be constant beeping rather than a correction cue. Only a
 /// genuine transition (including the grace period elapsing, i.e. null →
 /// non-null) produces a cue, plus the once-a-minute off-target repeat below.
+///
+/// The verdict is the combined one (issue #249 D2), so a change of reason in
+/// the same direction (pace too fast, then heart rate too high) is not a new
+/// cue.
 ///
 /// Split-boundary changes always take priority over a same-tick verdict
 /// change (issue #125 plan §1 D2) — playing both would overlap two beep
@@ -170,6 +190,8 @@ SplitAudioCue? detectSplitAudioCue({
     split: current.currentSplit,
     avgSpeedMps: judgedCurrentSplitSpeedMps(current),
     onGap: judgesOnGap(current),
+    reason: current.currentSplitVerdictReason ?? SplitVerdictReason.pace,
+    hrBpm: current.currentSplitHrBpm,
   );
 }
 
