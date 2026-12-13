@@ -124,8 +124,13 @@ class FakeBleSensorService implements BleSensorService {
 
   String _pick(String? id) => id ?? connected.single;
 
-  void emitBytes(List<int> bytes, {String? id}) =>
-      _notifications[_pick(id)]!.add(bytes);
+  /// Called before every notification is sent, e.g. to move a test clock on.
+  void Function()? onEmit;
+
+  void emitBytes(List<int> bytes, {String? id}) {
+    onEmit?.call();
+    _notifications[_pick(id)]!.add(bytes);
+  }
 
   /// A Heart Rate Measurement (0x2A37) with a uint8 bpm, and skin contact
   /// reported (or "not supported" when [skinContact] is null).
