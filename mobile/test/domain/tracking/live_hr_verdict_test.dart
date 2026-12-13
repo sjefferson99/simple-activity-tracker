@@ -150,6 +150,16 @@ void main() {
       );
     });
 
+    test('a target that changes within a split starts the grace again', () {
+      final tracker = LiveHrVerdictTracker();
+      tracker.update(split: _split(1, null), elapsed: _s(0), medianBpm: 120);
+      expect(tracker.update(split: _split(1, _z2), elapsed: _s(100), medianBpm: 120), isNull);
+      expect(
+        tracker.update(split: _split(1, _z2), elapsed: _s(160), medianBpm: 120),
+        HrVerdict.onTarget,
+      );
+    });
+
     test('reset starts the grace again', () {
       final tracker = LiveHrVerdictTracker();
       tracker.update(split: _split(1, _z2), elapsed: _s(0), medianBpm: 120);

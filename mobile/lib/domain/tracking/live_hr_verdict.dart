@@ -98,9 +98,9 @@ HrVerdict? liveHrVerdict(double? bpm, HrTarget? target, {required HrVerdict? pre
 /// One per run, owned by LiveRunController (and the replay tool).
 ///
 /// A new split with the same target as the one before (a rolling "Z2 run")
-/// carries on being judged: no grace, and the hysteresis carries over.
+/// carries on being judged: no grace, and the hysteresis carries over. Any
+/// change of target, at a split boundary or not, starts the grace again.
 class LiveHrVerdictTracker {
-  int? _splitIndex;
   HrTarget? _target;
   Duration? _targetSince;
   HrVerdict? _verdict;
@@ -112,13 +112,10 @@ class LiveHrVerdictTracker {
     required Duration elapsed,
     required double? medianBpm,
   }) {
-    if (split.index != _splitIndex) {
-      _splitIndex = split.index;
-      if (_targetSince == null || split.hrTarget != _target) {
-        _target = split.hrTarget;
-        _targetSince = elapsed;
-        _verdict = null;
-      }
+    if (_targetSince == null || split.hrTarget != _target) {
+      _target = split.hrTarget;
+      _targetSince = elapsed;
+      _verdict = null;
     }
     if (elapsed - _targetSince! < hrTargetGrace) {
       _verdict = null;
@@ -129,7 +126,6 @@ class LiveHrVerdictTracker {
   }
 
   void reset() {
-    _splitIndex = null;
     _target = null;
     _targetSince = null;
     _verdict = null;

@@ -183,9 +183,12 @@ class LiveRunController extends Notifier<LiveRunState> {
     await ref.read(heartRateZoneControllerProvider.notifier).ensureLoaded();
     final zoneFloors = ref.read(heartRateZoneControllerProvider).floorsBpm;
     final requestedPlan = ref.read(splitPlanControllerProvider);
+    // Only an activity with splits uses the plan (issue #99 D8), so a ride
+    // never waits on a run plan's paces or zones.
+    final usesPlan = ref.read(activityModeControllerProvider).supportsSplits;
     final notReady = [
-      ...requestedPlan.missingPaces(corePaces),
-      ...requestedPlan.missingHrZones(zoneFloors),
+      if (usesPlan) ...requestedPlan.missingPaces(corePaces),
+      if (usesPlan) ...requestedPlan.missingHrZones(zoneFloors),
     ];
     if (notReady.isNotEmpty) {
       state = LiveRunPlanNotReady(notReady);

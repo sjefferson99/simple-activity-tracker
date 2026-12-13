@@ -21,6 +21,7 @@ import 'package:simple_activity_tracker/core/location/location_service.dart';
 import 'package:simple_activity_tracker/core/sync/live_sharing_store.dart';
 import 'package:simple_activity_tracker/core/sync/live_upload_service.dart';
 import 'package:simple_activity_tracker/core/sync/sync_service.dart';
+import 'package:simple_activity_tracker/core/tracking/activity_mode_controller.dart';
 import 'package:simple_activity_tracker/core/tracking/split_plan_controller.dart';
 import 'package:simple_activity_tracker/features/live_run/live_run_controller.dart';
 import 'package:simple_activity_tracker/features/live_run/live_run_state.dart';
@@ -310,7 +311,9 @@ void main() {
       for (final MapEntry(:key, :value) in stored.entries) {
         await storage.write(key: key, value: value);
       }
+      // Loaded in the background, as by the home screen on a real launch.
       c.read(splitPlanControllerProvider);
+      c.read(activityModeControllerProvider);
       await pumpEventQueue();
       final controller = c.read(liveRunControllerProvider.notifier)
         ..acquiringTimeout = const Duration(seconds: 30);
@@ -325,6 +328,12 @@ void main() {
       expect((state as LiveRunPlanNotReady).messages, [
         'Set your max heart rate in Settings to use zone targets',
       ]);
+    });
+
+    test('a ride never waits on the run plan', () async {
+      final c = await startWith({'split_plan': jsonEncode(plan), 'activity_mode': 'cycling'});
+      expect(c.read(liveRunControllerProvider), isA<LiveRunAcquiring>());
+      await c.read(liveRunControllerProvider.notifier).stop();
     });
 
     test('with one it starts, the zone filled in as bpm in the GPX', () async {
