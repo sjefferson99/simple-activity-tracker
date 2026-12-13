@@ -1,8 +1,8 @@
 {
   "format": "sat-split-config",
   "version": 1,
-  "uid": "cca63546-71b7-5c31-8ecf-c7008bee4072",
-  "name": "C25K week 3 run 1",
+  "uid": "9f22b7b0-0906-5d29-add9-77d40ae3c564",
+  "name": "Couch to 5K week 2",
   "plan": {
     "split_type": "time_min",
     "split_value": 1,
@@ -17,15 +17,7 @@
         null
       ],
       [
-        90,
-        null
-      ],
-      [
-        180,
-        null
-      ],
-      [
-        180,
+        120,
         null
       ],
       [
@@ -33,15 +25,35 @@
         null
       ],
       [
+        120,
+        null
+      ],
+      [
         90,
         null
       ],
       [
-        180,
+        120,
         null
       ],
       [
-        180,
+        90,
+        null
+      ],
+      [
+        120,
+        null
+      ],
+      [
+        90,
+        null
+      ],
+      [
+        120,
+        null
+      ],
+      [
+        90,
         null
       ],
       [
@@ -59,6 +71,9 @@
       "walk",
       "slow_run",
       "walk",
+      "slow_run",
+      "walk",
+      "slow_run",
       "walk"
     ],
     "targets_as": "pace",
@@ -71,31 +86,28 @@
         "pace": "walk"
       },
       {
-        "repeat": 2,
+        "repeat": 5,
         "splits": [
           [
             90,
             null
           ],
           [
-            90,
-            null
-          ],
-          [
-            180,
-            null
-          ],
-          [
-            180,
+            120,
             null
           ]
         ],
         "paces": [
           "slow_run",
-          "walk",
-          "slow_run",
           "walk"
         ]
+      },
+      {
+        "split": [
+          90,
+          null
+        ],
+        "pace": "slow_run"
       },
       {
         "split": [

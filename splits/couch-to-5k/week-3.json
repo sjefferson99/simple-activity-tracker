@@ -1,8 +1,8 @@
 {
   "format": "sat-split-config",
   "version": 1,
-  "uid": "2f22d05b-3e7d-5acf-8ce6-981374a10d62",
-  "name": "C25K week 4 run 3",
+  "uid": "cca63546-71b7-5c31-8ecf-c7008bee4072",
+  "name": "Couch to 5K week 3",
   "plan": {
     "split_type": "time_min",
     "split_value": 1,
@@ -13,6 +13,18 @@
         null
       ],
       [
+        90,
+        null
+      ],
+      [
+        90,
+        null
+      ],
+      [
+        180,
+        null
+      ],
+      [
         180,
         null
       ],
@@ -21,23 +33,11 @@
         null
       ],
       [
-        300,
-        null
-      ],
-      [
-        150,
-        null
-      ],
-      [
-        180,
-        null
-      ],
-      [
         90,
         null
       ],
       [
-        300,
+        180,
         null
       ],
       [

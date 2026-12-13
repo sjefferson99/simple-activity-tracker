@@ -16,7 +16,7 @@ _CONFIG_FILES = sorted(p for p in _SPLITS.rglob("*.json") if p.name != files.FOL
 
 
 def test_there_are_templates() -> None:
-    assert len(_CONFIG_FILES) >= 27
+    assert len(_CONFIG_FILES) >= 13
 
 
 @pytest.mark.parametrize("path", _CONFIG_FILES, ids=lambda p: str(p.relative_to(_SPLITS)))
@@ -64,3 +64,34 @@ def test_couch_to_5k_paces() -> None:
         assert plan["custom_splits"][0][0] == plan["custom_splits"][-1][0] == 300.0
         assert paces[0] == paces[-1] == "walk"
         assert "paces" not in plan
+
+
+# Total time of each run in the NHS plan, warm-up and cool-down included
+# (https://www.nhs.uk/better-health/get-active/get-running-with-couch-to-5k/couch-to-5k-running-plan).
+_NHS_TOTAL_SECONDS = {
+    "week-1": 1710,
+    "week-2": 1740,
+    "week-3": 1500,
+    "week-4": 1890,
+    "week-5-run-1": 1860,
+    "week-5-run-2": 1860,
+    "week-5-run-3": 1800,
+    "week-6-run-1": 2040,
+    "week-6-run-2": 1980,
+    "week-6-run-3": 2100,
+    "week-7": 2100,
+    "week-8": 2280,
+    "week-9": 2400,
+}
+
+
+def test_couch_to_5k_matches_the_nhs_plan() -> None:
+    """One file per distinct run plan, each as long as the NHS run, and every
+    run ends with a final run straight into the cool-down walk: no extra walk
+    before it (issue #299)."""
+    folder = _SPLITS / "couch-to-5k"
+    assert {p.stem for p in folder.glob("week-*.json")} == set(_NHS_TOTAL_SECONDS)
+    for stem, total in _NHS_TOTAL_SECONDS.items():
+        plan = files.parse_one((folder / f"{stem}.json").read_bytes()).plan
+        assert sum(s for s, _ in plan["custom_splits"]) == total, stem
+        assert plan["custom_target_paces"][-2] == "slow_run", stem
