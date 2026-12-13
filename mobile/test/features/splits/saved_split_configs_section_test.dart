@@ -693,9 +693,10 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(
-          find.textContaining("A run plan named 'Week 1' already exists."),
+          find.textContaining('another of your run plans is already called "Week 1"'),
           findsOneWidget,
         );
+        expect(find.textContaining('Rename one of them on the web'), findsOneWidget);
       });
 
       testWidgets('a modified template is marked, with its notes', (

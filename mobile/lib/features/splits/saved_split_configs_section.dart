@@ -686,6 +686,15 @@ class _SaveButtonsState extends ConsumerState<_SaveButtons> {
             '"${loaded.name}" no longer exists on the server. Use Save as… to save it again.',
           );
         }
+      } else if (e.statusCode == 409 && loaded.template && context.mounted) {
+        // Issue #298 (T9): a modified template's name must be free, and an
+        // older Copy kept the template's name. The phone can't rename, so
+        // say how to get unstuck.
+        _snack(
+          context,
+          'Could not save: another of your run plans is already called "${loaded.name}". '
+          'Rename one of them on the web, or use Save as… to save a copy.',
+        );
       } else if (context.mounted) {
         _snack(context, 'Could not save: ${e.message}');
       }
