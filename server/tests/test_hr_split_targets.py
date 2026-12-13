@@ -88,6 +88,8 @@ class TestParsing:
             "<sat:split_hr_targets>20-140</sat:split_hr_targets>",
             "<sat:split_hr_targets>-241</sat:split_hr_targets>",
             "<sat:split_hr_targets>130.5-140</sat:split_hr_targets>",
+            # Non-ASCII digits are not bpm (and mustn't raise).
+            "<sat:split_hr_targets>1²30-140</sat:split_hr_targets>",
             # Every entry empty.
             "<sat:split_plan>400;200</sat:split_plan><sat:split_hr_targets>;</sat:split_hr_targets>",
         ],
@@ -95,7 +97,7 @@ class TestParsing:
     def test_a_list_that_is_malformed_or_does_not_line_up_is_ignored(self, inner: str) -> None:
         assert _plan(inner).hr_targets == []
 
-    @pytest.mark.parametrize("zones", ["z2;z3", "z9", "zone2", "z2*", "2"])
+    @pytest.mark.parametrize("zones", ["z2;z3", "z9", "zone2", "z2*", "2", "z²"])
     def test_bad_zones_lose_only_the_zones(self, zones: str) -> None:
         plan = _plan(
             "<sat:split_hr_targets>108-125</sat:split_hr_targets>"

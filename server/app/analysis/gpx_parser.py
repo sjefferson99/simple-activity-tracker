@@ -371,7 +371,7 @@ def _parse_hr_bpm_entry(entry: str) -> tuple[int | None, int | None] | None:
         if not text:
             bounds.append(None)
             continue
-        if not text.isdigit():
+        if not (text.isascii() and text.isdigit()):
             return None
         bpm = int(text)
         if not HR_TARGET_MIN_BPM <= bpm <= HR_TARGET_MAX_BPM:
@@ -386,7 +386,7 @@ def _parse_hr_bpm_entry(entry: str) -> tuple[int | None, int | None] | None:
 def _parse_hr_zone_entry(entry: str) -> tuple[int, HrZoneBound] | None:
     """A sat:split_hr_target_zones entry, `z2`, `z4-` or `z2+`, as (zone,
     bound); None if malformed."""
-    if len(entry) not in (2, 3) or entry[0] != "z" or not entry[1].isdigit():
+    if len(entry) not in (2, 3) or entry[0] != "z" or entry[1] not in "12345":
         return None
     zone = int(entry[1])
     bound = _ZONE_BOUND_SUFFIXES.get(entry[2:])
