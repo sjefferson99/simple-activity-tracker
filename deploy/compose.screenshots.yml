@@ -1,0 +1,33 @@
+# Throwaway stack for the README screenshots, used with scripts/screenshots.py.
+# The database, GPX blobs and backups live in memory, so demo data never
+# touches a real ./data and real data can't end up in a public image. See
+# docs/SCREENSHOTS.md.
+#
+#   docker compose -f deploy/compose.screenshots.yml up -d --build --wait
+#   docker compose -f deploy/compose.screenshots.yml down
+#
+# Plain http on 127.0.0.1:8099 only, so it can run beside the dev stack.
+
+name: sat-screenshots
+
+services:
+  app:
+    build:
+      context: ../server
+    ports:
+      - "127.0.0.1:8099:8000"
+    environment:
+      # Not secrets: this stack is local-only and loses everything when it
+      # stops. scripts/screenshots.py signs in with the same values, and
+      # refuses to run against an account that isn't this demo admin.
+      SR_SECRET_KEY: screenshots-throwaway-stack-signing-key-0001
+      SR_ADMIN_EMAIL: demo-admin@screenshots.invalid
+      SR_ADMIN_PASSWORD: screenshots-demo-password
+      SR_SECURE_COOKIES: "false"
+      # No terrain tiles, so every run looks the same. The split library
+      # stays on: it fetches this repo's splits/ folder from GitHub, which
+      # is what a real server shows.
+      SR_TERRAIN_CORRECTION: "false"
+    tmpfs:
+      - /data:uid=1000,gid=1000
+      - /backups:uid=1000,gid=1000

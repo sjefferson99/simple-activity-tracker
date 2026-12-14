@@ -64,7 +64,8 @@ without pausing still counts toward the split. The rules (issues #99, #152, #154
   descent earns only a little. The server judges such a plan's runs and walks on each
   split's GAP (where the track has altitude; otherwise on actual pace), and the web
   page colours the GAP column instead. Settings has a default for new plans. The
-  phone still judges live splits on actual pace for now.
+  phone judges such a plan on live GAP too (issue #271), from its barometer; a phone
+  without one judges on actual pace.
 - **No verdict for the first 10 s** of each split, while the average
   is meaningless.
 - **Hysteresis while a split is in progress.** Once a split reads on target, it stays
@@ -98,25 +99,57 @@ the app checks the server's API level and only uses what that server supports (s
 
 ## Features
 
+Screenshots are of generic demo data, not a real account: see
+[docs/SCREENSHOTS.md](docs/SCREENSHOTS.md).
+
 ### Phone app
 
 - **Three activity types:** run, walk and cycle, each with its own GPS plausibility
   filters and display (pace for running and walking, speed for cycling).
 - **Live metrics** on one screen that scales to the device: current speed or pace (tap
   to switch), average, distance, time and moving time, max speed, elevation gain, split
-  pace or speed, distance or time remaining in the split, and the last split.
+  pace or speed, distance or time remaining in the split, and the last split. On runs
+  and walks, a **grade adjusted pace** tile shows the flat-ground pace for the current
+  slope, from the phone's barometer.
+
+  <img src="docs/images/mobile/live_run.png" width="260" alt="The run screen mid-run: current and average pace, time, distance, the split in progress and the last one, both on target, and heart rate in zone 4">
+
+- **Bluetooth sensors:** pair any standard **heart rate strap** (Polar, Garmin, Wahoo
+  and others), **cycling cadence sensor** or **wheel speed sensor**, several of each.
+  Heart rate shows live with its zone, and a wheel sensor gives ride speed and distance
+  from the wheel. Sensors reconnect on their own, and their readings go into the GPX.
+
+  <img src="docs/images/mobile/connected_devices.png" width="260" alt="Connected devices: a heart rate strap in use, reading 152 bpm, battery 80%, and no cadence or speed sensor paired yet">
+
+- **Heart rate zones:** five zones, as % of max heart rate, % of heart rate reserve or
+  bpm. Set them on the phone or the web; they're kept in step through the server.
 - **Units:** km or miles, with speed (km/h, mph) and pace (min/km, min/mi) following
   the split unit.
 - **Splits:** every kilometre, every mile, or every N minutes, or a **custom plan** of
   variable-length splits (intervals, a race plan). An expandable list on the run screen
   shows every finished split.
 - **Split targets:** a target pace or speed for every split or per custom split, with an
-  on-target / too fast / too slow verdict on screen.
+  on-target / too fast / too slow verdict on screen. A target can be exact, "no faster
+  than" or "no slower than", and can name one of your **core paces** (walk, slow run,
+  fast run, sprint) so a plan fits whoever runs it.
+- **Heart rate targets:** give any split a heart rate target, on its own or beside a
+  pace target: a zone ("stay in Z2", "no more than Z4") or a bpm range. It's judged live
+  on the strap's smoothed reading, and a heart rate out of range wins over pace, so the
+  cue tells you to ease off.
+- **Repeat blocks:** write intervals as "3 x [800 m fast, 400 m jog]" instead of
+  listing every split.
+- **Longest-run warning:** a planned run more than 10% longer than your longest run of
+  the last 30 days (on this phone or the server) gets a warning, since that's a known
+  injury risk. It never stops the run, and the web activity page notes it too.
 - **Audio cues:** beeps on a new split and on verdict changes, and spoken announcements
   of each split's target and pace corrections. Other audio (music, podcasts) pauses
   while a cue plays.
-- **Saved split configs:** load a split plan saved on the server, or save the current
-  one to it, so plans are shared between the phone and the web editor.
+- **Saved run plans:** load a run plan saved on the server, or save the current one to
+  it, so plans are shared between the phone and the web editor. Plans sit in folders,
+  and the server's **library** of ready-made plans (Couch to 5K) shows here too.
+
+  <img src="docs/images/mobile/run_plan.png" width="260" alt="The run plan screen: run plans saved on the server, ready to load, and the split size">
+
 - **Pause and resume:** paused time is excluded, and the GPX gets a new track segment.
 - **GPX logging:** crash-safe and written continuously; on Android it's also copied to
   the Downloads folder when you finish.
@@ -130,6 +163,10 @@ the app checks the server's API level and only uses what that server supports (s
   if you're offline.
 - **Activity history:** browse your activities from the server, with the server's
   analysis, splits and targets. Reopen a run recorded on this phone, even offline.
+
+  <img src="docs/images/mobile/history.png" width="260" alt="Activity history on the phone: runs, walks and rides from the server">
+  <img src="docs/images/mobile/activity.png" width="260" alt="An interval session on the phone: the server's analysis, each split against its target pace, and the jogs against a heart rate cap of zone 3">
+
 - **Version check:** Settings shows the app and server versions and warns if either is
   too old for the other.
 
@@ -138,20 +175,45 @@ the app checks the server's API level and only uses what that server supports (s
 - **Activity list:** paginated, sortable by date or distance, with **Mine** and
   **Shared with me** tabs.
 - **Search and filters:** text (title, notes, tags), distance range, activity type,
-  owner (shared tab), and a **location filter**: drop a pin on a map and match
+  owner (shared tab), sensor data (heart rate, cadence or wheel speed), and a
+  **location filter**: drop a pin on a map and match
   activities that start, finish, or do either or both within a radius.
+
+  ![The activity list, with search, distance, type, sensor and map filters](docs/images/web/activities.png)
+
 - **Activity detail:** map of the route with split markers, a pace/speed and elevation
   chart (time, km or mile axis) with hover linked to the map, the server's analysis,
   best efforts at fixed distances (400 m to marathon for runs and walks, 1 km to 100 km
   for rides) marked **PR / 2nd / 3rd best** against your earlier activities, and a
   splits table you can re-slice at any size or reset to the plan you ran with,
   including target verdicts.
+
+  ![An activity: headline stats and the route on a map, with a marker at each split](docs/images/web/activity.png)
+
+  ![The activity's chart of speed, elevation and heart rate, with the splits marked](docs/images/web/activity_charts.png)
+
+  ![An interval session's splits table: pace, grade adjusted pace, elevation and heart rate, each split judged against its target pace, and the jogs against a heart rate cap of zone 3](docs/images/web/activity_splits.png)
+
+- **Heart rate and cadence:** average and max heart rate, heart rate and cadence on the
+  chart, and time in each of your heart rate zones.
+
+  ![Time in heart rate zones for an interval session, as a bar and a table](docs/images/web/activity_hr_zones.png)
+
+- **Heart rate targets judged:** each split with a heart rate target shows the target,
+  the share of its time in range, and on target, too high or too low. Average heart
+  rate is coloured to match.
+
+  ![An easy run's splits against a zone 2 target: on target for three km, then too high as heart rate drifted up](docs/images/web/activity_hr_targets.png)
+
 - **Progress:** per activity type, and across all of them: this week, month and year
   so far against the same point of the previous one, all-time totals, and distance,
   time, climb or count per week, month or year. Per type it adds a speed (or pace)
   and distance trend and your records. Activities marked **virtual or indoor**
   (Zwift and the like; set automatically for Strava virtual rides) count in totals but
   never in records, PRs or trends.
+
+  ![Progress: weekly running distance and the pace trend over three months](docs/images/web/progress.png)
+
 - **Organise:** edit title, notes and device name, mark an activity virtual or indoor;
   add and remove tags; delete one or many activities.
 - **Get activities in:** upload a GPX from any device, import a backup .zip from another
@@ -159,7 +221,23 @@ the app checks the server's API level and only uses what that server supports (s
   their progress.
 - **Get activities out:** download any activity's original GPX, or export all, selected
   or filtered activities as a .zip that another server can import.
-- **Split configs editor:** build and save the split plans the phone can load.
+- **Run plan editor:** build and save the run plans the phone can load: rolling or
+  custom splits, repeat blocks, pace or heart rate targets on any split, the plan's own
+  named paces, and folders. Duplicate, export and import plans as files.
+
+  ![Editing an interval plan: a named jog pace, a warm-up at the core Slow run pace, and a repeat block, each split with a pace and a heart rate target](docs/images/web/split_plan_editor.png)
+
+- **Run plan library:** subscribe to git repos of ready-made run plans, the project's own
+  (the NHS Couch to 5K) included by default, and switch folders on or off. Templates
+  update from their repo; edit one where it is, and later updates keep your changes.
+
+  ![The run plan library: the default template repo with its Couch to 5K folder, and a form to add another repo](docs/images/web/split_library.png)
+
+- **Your paces and zones:** Settings holds the four core paces plans can name, your max
+  and resting heart rate, and your heart rate zones.
+
+  ![Settings: the four core paces, walk, slow run, fast run and sprint](docs/images/web/settings_paces.png)
+
 - **Sharing:** choose who can watch you **live** and who can see your **history**, share
   a single finished activity with extra people, or pause live sharing in one switch.
   Viewers see read-only pages with no edit, download or export.
@@ -168,6 +246,9 @@ the app checks the server's API level and only uses what that server supports (s
   activity ends. The owner can **convert** a session the phone never finished uploading
   into a normal activity; if the phone's upload arrives later, it replaces that activity
   and keeps any title, notes, tags and sharing.
+
+  ![Watching a friend's run live: their stats and the route so far on a map](docs/images/web/live.png)
+
 - **Account:** change your password, see and sign out browser sessions, and revoke phone
   devices.
 - **Administration:** admins create users, reset passwords, disable, promote and delete
@@ -208,6 +289,8 @@ the app checks the server's API level and only uses what that server supports (s
 - [docs/SERVER-PRODUCTION-PLAN.md](docs/SERVER-PRODUCTION-PLAN.md) and
   [docs/MOBILE-QUALITY-PLAN.md](docs/MOBILE-QUALITY-PLAN.md): the hardening reviews
   behind the server's production setup and the app's code quality.
+- [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md): how the screenshots above are taken from
+  demo data, and when to retake them.
 - [CLAUDE.md](CLAUDE.md): working notes for anyone (human or otherwise) developing the
   codebase: architecture rules, conventions, commands and setup gotchas.
 
