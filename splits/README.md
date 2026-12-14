@@ -64,10 +64,22 @@ editor and export it:
     plan's name (`C25K stride`) to keep them apart from others. Put the same
     number in `custom_splits`, so older servers still have it.
   - A file that uses a name it doesn't define is skipped when the repo syncs.
+- **Heart rate targets** (optional): `custom_hr_targets` (one entry per
+  split, `null` for none) or `rolling_hr_target` for a rolling plan. An
+  entry is a zone, `{"zone": 2, "bound": "in"}` (`bound` is `in`, `at_most`
+  or `at_least`; zones 1–5), or a range in whole bpm,
+  `{"min_bpm": 130, "max_bpm": 148}`, with either end left out for "at
+  least" or "at most" (30–240, lowest below highest). Prefer zones in a
+  template: each runner's own zones turn them into bpm when they start, just
+  as core paces do. For example
+  `"custom_hr_targets": [{"zone": 2, "bound": "in"}, null, {"max_bpm": 162}]`.
+  Servers and apps older than heart rate targets ignore them.
 - An optional `layout` groups `custom_splits` into repeat blocks
   (`{"repeat": 8, "splits": [[60, null], [90, null]], "paces": ["slow_run", "walk"]}`;
-  a single split is `{"split": [300, null], "pace": "walk"}`). It must expand
-  to exactly `custom_splits` and `custom_target_paces`. Up to 50 splits after
-  repeats.
+  a single split is `{"split": [300, null], "pace": "walk"}`). Heart rate
+  targets go beside them the same way: `"hr_targets"` on a block (one per
+  split in it), `"hr_target"` on a single split. It must expand to exactly
+  `custom_splits`, `custom_target_paces` and `custom_hr_targets`. Up to 50
+  splits after repeats.
 - Change a template by editing its file; servers pick the change up on their
   next sync (about daily). Delete the file to withdraw it.

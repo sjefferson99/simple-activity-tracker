@@ -430,9 +430,15 @@ class TestLayout:
         create = self._create(app_client, auth_headers, _layout_plan())
         assert create.status_code == 200
         layout = create.json()["plan"]["layout"]
-        # pace/paces (issue #277, API level 11) are null without pace names.
-        assert layout[1] == {"repeat": 3, "splits": [[180.0, 2.78], [120.0, 1.94]], "paces": None}
-        assert layout[0] == {"split": [600.0, None], "pace": None}
+        # pace/paces (issue #277, API level 11) are null without pace names,
+        # and hr_target/hr_targets (issue #308, level 14) without HR targets.
+        assert layout[1] == {
+            "repeat": 3,
+            "splits": [[180.0, 2.78], [120.0, 1.94]],
+            "paces": None,
+            "hr_targets": None,
+        }
+        assert layout[0] == {"split": [600.0, None], "pace": None, "hr_target": None}
         config_id = create.json()["id"]
         fetched = app_client.get(f"/api/v1/split-configs/{config_id}", headers=auth_headers)
         assert fetched.json()["plan"]["layout"] == layout

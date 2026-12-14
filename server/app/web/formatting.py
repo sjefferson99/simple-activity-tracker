@@ -25,22 +25,28 @@ def format_hr_target(target: object) -> str:
     hr_target, as the app's hrTargetLabel shows it: "Z2 (130-150)",
     "Z5 (170+)", "≤ Z4 (161)", "≥ Z2 (108)" for a zone, "130-148 bpm",
     "≤ 162 bpm", "≥ 120 bpm" for a range, with an en dash in the range.
-    "—" for anything else."""
+    A run plan's zone target (issue #308: `bound` rather than `zone_bound`,
+    and no bpm) is just "Z2", "≤ Z4". "—" for anything else."""
     if not isinstance(target, Mapping):
         return "—"
     lo, hi = target.get("min_bpm"), target.get("max_bpm")
-    lo = lo if isinstance(lo, int) else None
-    hi = hi if isinstance(hi, int) else None
+    lo = lo if isinstance(lo, int) and not isinstance(lo, bool) else None
+    hi = hi if isinstance(hi, int) and not isinstance(hi, bool) else None
+    zone = target.get("zone")
+    zone = zone if isinstance(zone, int) and not isinstance(zone, bool) else None
     if lo is not None and hi is not None:
         bpm = f"{lo}\u2013{hi}"
     elif lo is not None or hi is not None:
         bpm = str(lo if lo is not None else hi)
-    else:
+    elif zone is None:
         return "—"
-    zone = target.get("zone")
-    if isinstance(zone, int):
-        bound = target.get("zone_bound")
+    else:
+        bpm = ""
+    if zone is not None:
+        bound = target.get("zone_bound", target.get("bound"))
         name = {"at_most": "≤ ", "at_least": "≥ "}.get(str(bound), "") + f"Z{zone}"
+        if not bpm:
+            return name
         # Zone 5 is open-ended.
         open_end = "+" if bound == "in" and hi is None else ""
         return f"{name} ({bpm}{open_end})"
@@ -207,17 +213,18 @@ def _split_plan_summary(plan: dict[str, object], core_paces: Mapping[str, float 
                 used.append(name)
         if used:
             summary += " · " + ", ".join(_pace_text(n, core_paces) for n in used)
-        return summary
+        return summary + _hr_targets_text(plan.get("custom_hr_targets"))
 
     split_value = plan.get("split_value") or 1
     rolling_target_mps_raw = plan.get("rolling_target_mps")
     targets_as = plan.get("targets_as")
     base = f"Rolling, every {split_value} {unit}"
+    hr = _hr_targets_text([plan.get("rolling_hr_target")])
     rolling_pace = plan.get("rolling_target_pace")
     if isinstance(rolling_pace, str):
-        return f"{base} @ {_pace_text(rolling_pace, core_paces)}"
+        return f"{base} @ {_pace_text(rolling_pace, core_paces)}{hr}"
     if rolling_target_mps_raw is None:
-        return base
+        return base + hr
     rolling_target_mps = (
         rolling_target_mps_raw
         if isinstance(rolling_target_mps_raw, int | float)
@@ -228,7 +235,18 @@ def _split_plan_summary(plan: dict[str, object], core_paces: Mapping[str, float 
         str(targets_as) if targets_as else None,
         str(plan.get("rolling_target_mode") or "exact"),
     )
-    return f"{base} @ {target_str}"
+    return f"{base} @ {target_str}{hr}"
+
+
+def _hr_targets_text(targets: object) -> str:
+    """ " · HR Z2, ≤ 162 bpm": a run plan's heart rate targets (issue #308),
+    each different one once, in order; "" with none."""
+    labels: list[str] = []
+    for target in targets if isinstance(targets, list) else []:
+        label = format_hr_target(target)
+        if label != "—" and label not in labels:
+            labels.append(label)
+    return f" · HR {', '.join(labels)}" if labels else ""
 
 
 def format_speed_delta(

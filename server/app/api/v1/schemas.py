@@ -11,12 +11,18 @@ from pydantic import (
     model_validator,
 )
 
-from app.analysis.gpx_parser import TargetMode
+from app.analysis.gpx_parser import (
+    HR_TARGET_MAX_BPM,
+    HR_TARGET_MIN_BPM,
+    HrZoneBound,
+    TargetMode,
+)
 from app.analysis.hr_zones import (
     MAX_HR_MAX_BPM,
     MAX_HR_MIN_BPM,
     RESTING_HR_MAX_BPM,
     RESTING_HR_MIN_BPM,
+    ZONE_COUNT,
     ZoneBasis,
     zone_scheme_error,
 )
@@ -236,6 +242,52 @@ class SplitPlanOut(BaseModel):
     targets_on_gap: bool = False
 
 
+class HrTargetIn(BaseModel):
+    """A split's heart rate target in a run plan (issue #308, API level 14,
+    docs/HR-SPLIT-TARGETS-PLAN.md D1/D3): a bpm range with either end
+    optional, or a zone with a bound. A zone is stored as the zone, never as
+    one user's bpm: the app turns it into bpm from the runner's zones at
+    Start. A zone wins over any bpm sent beside it."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    min_bpm: int | None = Field(
+        default=None, ge=HR_TARGET_MIN_BPM, le=HR_TARGET_MAX_BPM, strict=True
+    )
+    max_bpm: int | None = Field(
+        default=None, ge=HR_TARGET_MIN_BPM, le=HR_TARGET_MAX_BPM, strict=True
+    )
+    zone: int | None = Field(default=None, ge=1, le=ZONE_COUNT, strict=True)
+    # Only for a zone ("in" when left out); null for a bpm range.
+    bound: HrZoneBound | None = None
+
+    @model_validator(mode="after")
+    def _validate_shape(self) -> "HrTargetIn":
+        if self.zone is not None:
+            self.min_bpm = self.max_bpm = None
+            self.bound = self.bound or "in"
+            return self
+        self.bound = None
+        if self.min_bpm is None and self.max_bpm is None:
+            raise ValueError("A heart rate target needs a zone, or a lowest or highest bpm")
+        if self.min_bpm is not None and self.max_bpm is not None and self.min_bpm >= self.max_bpm:
+            raise ValueError("A heart rate target's lowest bpm must be below its highest")
+        return self
+
+    def stored(self) -> dict[str, object]:
+        """The run plan format: {"zone", "bound"} or {"min_bpm", "max_bpm"},
+        a missing end left out, as the app writes it."""
+        if self.zone is not None:
+            return {"zone": self.zone, "bound": self.bound}
+        return {
+            k: v for k, v in (("min_bpm", self.min_bpm), ("max_bpm", self.max_bpm)) if v is not None
+        }
+
+
+def _stored_hr(target: HrTargetIn | None) -> dict[str, object] | None:
+    return target.stored() if target is not None else None
+
+
 class SplitLayoutSplit(BaseModel):
     """One single split in a saved config's editor layout (issue #233)."""
 
@@ -246,6 +298,8 @@ class SplitLayoutSplit(BaseModel):
     # number. A sibling key, not a third tuple element, so older apps reading
     # the [size, target] pair are unaffected.
     pace: str | None = None
+    # Issue #308 (API level 14): the split's heart rate target, the same way.
+    hr_target: HrTargetIn | None = None
 
 
 class SplitLayoutRepeat(BaseModel):
@@ -261,6 +315,11 @@ class SplitLayoutRepeat(BaseModel):
     # Issue #277 (API level 11): one pace name (or null) per split in the
     # block; null/omitted means plain numbers throughout.
     paces: list[str | None] | None = Field(default=None, max_length=SPLIT_CONFIG_MAX_CUSTOM_SPLITS)
+    # Issue #308 (API level 14): one heart rate target (or null) per split in
+    # the block; null/omitted means none.
+    hr_targets: list[HrTargetIn | None] | None = Field(
+        default=None, max_length=SPLIT_CONFIG_MAX_CUSTOM_SPLITS
+    )
 
 
 class RunPaceIn(BaseModel):
@@ -322,6 +381,15 @@ class SplitPlanIn(BaseModel):
     paces: list[RunPaceIn] | None = Field(default=None, max_length=RUN_PACES_MAX)
     rolling_target_pace: str | None = None
     custom_target_paces: list[str | None] | None = Field(
+        default=None, max_length=SPLIT_CONFIG_MAX_CUSTOM_SPLITS
+    )
+    # Issue #308 (API level 14, docs/HR-SPLIT-TARGETS-PLAN.md): heart rate
+    # targets, the rolling plan's or one per custom split (null = none), in
+    # the same parallel-list pattern as custom_target_paces. Zones are kept
+    # as zones; older apps ignore these fields, and refuse to save a plan
+    # with heart rate targets to a server below this level.
+    rolling_hr_target: HrTargetIn | None = None
+    custom_hr_targets: list[HrTargetIn | None] | None = Field(
         default=None, max_length=SPLIT_CONFIG_MAX_CUSTOM_SPLITS
     )
 
@@ -436,6 +504,37 @@ class SplitPlanIn(BaseModel):
         return self
 
     @model_validator(mode="after")
+    def _validate_hr_targets(self) -> "SplitPlanIn":
+        """The same rules as pace names: the rolling target only on a rolling
+        plan, one entry per custom split (all-null dropped), and a layout's
+        targets must expand to exactly custom_hr_targets."""
+        if self.rolling_hr_target is not None and self.custom_splits:
+            raise ValueError("rolling_hr_target must not be set when custom_splits is non-empty")
+        targets = self.custom_hr_targets
+        if targets is not None:
+            if len(targets) != len(self.custom_splits):
+                raise ValueError("custom_hr_targets must have one entry per custom split")
+            if all(t is None for t in targets):
+                self.custom_hr_targets = None
+
+        layout_targets: list[HrTargetIn | None] = []
+        for entry in self.layout or []:
+            if isinstance(entry, SplitLayoutRepeat):
+                block = entry.hr_targets
+                if block is not None and len(block) != len(entry.splits):
+                    raise ValueError("A repeat block's hr_targets must have one entry per split")
+                block = block or [None] * len(entry.splits)
+                entry.hr_targets = block if any(t is not None for t in block) else None
+                layout_targets.extend(block * entry.repeat)
+            else:
+                layout_targets.append(entry.hr_target)
+        if self.layout and any(isinstance(e, SplitLayoutRepeat) for e in self.layout):
+            expected = self.custom_hr_targets or [None] * len(self.custom_splits)
+            if len(layout_targets) == len(expected) and layout_targets != list(expected):
+                raise ValueError("layout hr targets must match custom_hr_targets")
+        return self
+
+    @model_validator(mode="after")
     def _validate_layout(self) -> "SplitPlanIn":
         if self.layout is None:
             return self
@@ -497,6 +596,11 @@ def split_plan_in_to_json(plan: SplitPlanIn) -> dict[str, object]:
             [size, stored_target(name, target)]
             for (size, target), name in zip(plan.custom_splits, names, strict=True)
         ]
+    # Issue #308: heart rate targets, only when set.
+    if plan.rolling_hr_target is not None and not plan.custom_splits:
+        stored["rolling_hr_target"] = plan.rolling_hr_target.stored()
+    if plan.custom_hr_targets is not None:
+        stored["custom_hr_targets"] = [_stored_hr(t) for t in plan.custom_hr_targets]
     if plan.layout is not None:
         layout: list[dict[str, object]] = []
         for e in plan.layout:
@@ -511,10 +615,14 @@ def split_plan_in_to_json(plan: SplitPlanIn) -> dict[str, object]:
                 }
                 if e.paces is not None:
                     item["paces"] = list(e.paces)
+                if e.hr_targets is not None:
+                    item["hr_targets"] = [_stored_hr(t) for t in e.hr_targets]
             else:
                 item = {"split": [e.split[0], stored_target(e.pace, e.split[1])]}
                 if e.pace is not None:
                     item["pace"] = e.pace
+                if e.hr_target is not None:
+                    item["hr_target"] = e.hr_target.stored()
             layout.append(item)
         stored["layout"] = layout
     return stored

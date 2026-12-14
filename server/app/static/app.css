@@ -54,6 +54,9 @@ a:hover { color: var(--accent-hover); }
   margin: 0 auto;
   padding: 1.5rem;
 }
+/* Pages with long rows of controls (the run plan editor) use more of a wide
+   screen; they still wrap on a narrow one. */
+.content.content-wide { max-width: 1150px; }
 
 .card {
   background: var(--bg-elevated);
@@ -133,6 +136,13 @@ select.target-pace { width: auto; flex: 0 0 auto; margin-bottom: 0; }
 .pace-row input[type="text"] { width: 8rem; flex: 0 0 auto; margin-bottom: 0; }
 .pace-row input[name="pace_name"] { width: 14rem; }
 .target-unit { min-width: 3.5rem; }
+/* Issue #308: the heart rate target after the pace target, its bpm boxes
+   (for a typed range) narrow enough to stay on the row. */
+select.target-hr { width: auto; flex: 0 0 auto; margin-bottom: 0; }
+/* "HR", its select and any bpm boxes wrap as one piece, never leaving the
+   label behind at the end of a line. */
+.hr-target { display: inline-flex; gap: 0.5rem; align-items: center; flex: 0 0 auto; }
+input.hr-bpm { width: 5rem; flex: 0 0 auto; margin-bottom: 0; }
 /* The run plan editor's folder picker and new-folder name: wide enough for
    a folder name, not the whole card. */
 #split-config-form #folder_choice, #split-config-form #folder_new { width: auto; min-width: 16rem; max-width: 100%; }

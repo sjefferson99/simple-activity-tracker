@@ -17,12 +17,14 @@ from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.analysis.gpx_parser import parse_target_mode
+from app.analysis.gpx_parser import HR_TARGET_MAX_BPM, HR_TARGET_MIN_BPM, parse_target_mode
 from app.api.v1.split_configs import build_export, export_response, schedule_due_syncs
 from app.auth.rate_limit import account_action_rate_limiter
 from app.deps import db_session
+from app.heart_rate_settings import heart_rate_zones, zone_range_text
 from app.longest_run import LONGEST_RUN_WINDOW_DAYS, LongestRunComparison, longest_activity
 from app.models.split_config import SplitConfig
+from app.models.user import User
 from app.paces import CORE_PACES, core_paces_of, is_core_pace, run_paces_of
 from app.repositories.split_configs import SqlAlchemySplitConfigRepository
 from app.split_library import files as split_files
@@ -58,6 +60,11 @@ class _CustomRow:
     # Issue #277: the pace the target names (a core key or one of the run
     # plan's paces), or "" for the typed number in `target`.
     pace: str = ""
+    # Issue #308: the heart rate target, as the editor's select value (see
+    # _hr_code) and, for "bpm", the typed lowest/highest bpm.
+    hr: str = ""
+    hr_min: str = ""
+    hr_max: str = ""
     # Set by _number_entries for rendering: "#3" for a single split, "a",
     # "b", … inside a repeat block, and the row's flat position in the form.
     label: str = ""
@@ -143,6 +150,94 @@ def _row_letter(j: int) -> str:
     return chr(ord("a") + j) if j < 26 else str(j + 1)
 
 
+# The heart rate target select (issue #308): "" for none, "bpm" for a typed
+# range, or a zone with its bound: "z2" (in zone 2), "z4-" (at most), "z2+"
+# (at least), the GPX's sat:split_hr_target_zones spelling.
+_HR_BOUND_SUFFIXES = {"in": "", "at_most": "-", "at_least": "+"}
+_HR_CODE = re.compile(r"z([1-5])([-+]?)")
+
+
+def _hr_code(target: object) -> tuple[str, str, str]:
+    """A stored heart rate target as the editor's (select value, lowest,
+    highest). Anything malformed reads as no target."""
+    if not isinstance(target, Mapping):
+        return "", "", ""
+    zone, bound = target.get("zone"), target.get("bound")
+    if isinstance(zone, int) and not isinstance(zone, bool) and 1 <= zone <= 5:
+        return f"z{zone}{_HR_BOUND_SUFFIXES.get(str(bound), '')}", "", ""
+    lo, hi = target.get("min_bpm"), target.get("max_bpm")
+    lo_text = str(lo) if isinstance(lo, int) and not isinstance(lo, bool) else ""
+    hi_text = str(hi) if isinstance(hi, int) and not isinstance(hi, bool) else ""
+    return ("bpm", lo_text, hi_text) if lo_text or hi_text else ("", "", "")
+
+
+def _hr_target_json(code: str, lo: str, hi: str, field: str) -> dict[str, object] | None:
+    """The run plan's heart rate target for an editor row, or None. A typed
+    range is checked here with the app's wording (hrTargetRangeError);
+    SplitPlanIn checks everything again."""
+    code = code.strip()
+    if not code:
+        return None
+    match = _HR_CODE.fullmatch(code)
+    if match is not None:
+        bound = {"": "in", "-": "at_most", "+": "at_least"}[match.group(2)]
+        return {"zone": int(match.group(1)), "bound": bound}
+    if code != "bpm":
+        raise SplitConfigFormError(field, "Choose a heart rate target")
+    ends: list[int | None] = []
+    for text in (lo, hi):
+        if not text.strip():
+            ends.append(None)
+            continue
+        # ASCII digits only: int() would also take "1_30", "+130" or other
+        # scripts' digits (as in #301's GPX parsing).
+        digits = text.strip()
+        if not (digits.isascii() and digits.isdigit()):
+            raise SplitConfigFormError(field, "Heart rate must be a whole number of bpm")
+        bpm = int(digits)
+        if not HR_TARGET_MIN_BPM <= bpm <= HR_TARGET_MAX_BPM:
+            raise SplitConfigFormError(
+                field, f"Heart rate must be from {HR_TARGET_MIN_BPM} to {HR_TARGET_MAX_BPM} bpm"
+            )
+        ends.append(bpm)
+    min_bpm, max_bpm = ends
+    if min_bpm is None and max_bpm is None:
+        raise SplitConfigFormError(field, "Give a lowest or highest heart rate")
+    if min_bpm is not None and max_bpm is not None and min_bpm >= max_bpm:
+        raise SplitConfigFormError(field, "The lowest heart rate must be below the highest")
+    return {"min_bpm": min_bpm, "max_bpm": max_bpm}
+
+
+def _hr_options(session: Session, user: object) -> list[tuple[str, list[tuple[str, str]]]]:
+    """The heart rate target select's options, grouped (issue #308): each
+    zone shows the user's bpm, or "(no max HR)" when there are no zones.
+    "At most Z5" and "at least Z1" exclude nothing, so aren't offered (as
+    on the phone)."""
+    zones = heart_rate_zones(session, user).zones if isinstance(user, User) else None
+
+    def label(prefix: str, number: int, bpm: str | None) -> str:
+        if zones is None:
+            return f"{prefix}Z{number} (no max HR)"
+        return f"{prefix}Z{number} ({bpm})"
+
+    def text(number: int, which: str) -> str | None:
+        if zones is None:
+            return None
+        zone = zones[number - 1]
+        if which == "in":
+            return zone_range_text(zone).removesuffix(" bpm")
+        if which == "max":
+            return str(zone.max_bpm)
+        return str(zone.min_bpm)
+
+    return [
+        ("", [("", "No HR target"), ("bpm", "bpm range")]),
+        ("In zone", [(f"z{n}", label("", n, text(n, "in"))) for n in range(1, 6)]),
+        ("At most", [(f"z{n}-", label("≤ ", n, text(n, "max"))) for n in range(1, 5)]),
+        ("At least", [(f"z{n}+", label("≥ ", n, text(n, "min"))) for n in range(2, 6)]),
+    ]
+
+
 def _entries_from_form(
     sizes: list[str],
     targets: list[str],
@@ -151,6 +246,7 @@ def _entries_from_form(
     entry_rows: list[str] | None,
     modes: list[str] | None = None,
     paces: list[str] | None = None,
+    hrs: tuple[list[str] | None, list[str] | None, list[str] | None] = (None, None, None),
 ) -> list[_Entry]:
     """Rebuilds the editor's entries from the posted form. The rows arrive
     as one flat list (DOM order); entry_kind/entry_repeat/entry_rows say how
@@ -160,12 +256,20 @@ def _entries_from_form(
     pace (before issue #277) is a typed number."""
     row_modes = modes or []
     row_paces = paces or []
+    row_hrs, row_hr_mins, row_hr_maxes = (h or [] for h in hrs)
+
+    def at(values: list[str], i: int) -> str:
+        return values[i] if i < len(values) else ""
+
     rows = [
         _CustomRow(
             size=s,
             target=t,
             mode=parse_target_mode(row_modes[i] if i < len(row_modes) else None),
-            pace=row_paces[i] if i < len(row_paces) else "",
+            pace=at(row_paces, i),
+            hr=at(row_hrs, i),
+            hr_min=at(row_hr_mins, i),
+            hr_max=at(row_hr_maxes, i),
         )
         for i, (s, t) in enumerate(zip(sizes, targets, strict=False))
     ]
@@ -203,22 +307,25 @@ def _entries_from_plan(plan: dict[str, object]) -> list[_Entry]:
     modes = raw_modes if isinstance(raw_modes, list) else []
     raw_paces = plan.get("custom_target_paces")
     paces = raw_paces if isinstance(raw_paces, list) else []
+    raw_hrs = plan.get("custom_hr_targets")
+    hrs = raw_hrs if isinstance(raw_hrs, list) else []
 
     def row(pair: object, position: int) -> _CustomRow:
         size, target = pair[0], pair[1]  # type: ignore[index]
         pace = paces[position] if position < len(paces) else None
-        if isinstance(pace, str):
-            # A named pace (issue #277): the number box stays empty.
-            return _CustomRow(
-                size=_display_size(plan, float(size)),
-                target="",
-                mode=parse_target_mode(modes[position] if position < len(modes) else None),
-                pace=pace,
-            )
+        hr, hr_min, hr_max = _hr_code(hrs[position] if position < len(hrs) else None)
+        named = isinstance(pace, str)
         return _CustomRow(
             size=_display_size(plan, float(size)),
-            target=_display_target(plan, float(target) if target is not None else None),
+            # A named pace (issue #277): the number box stays empty.
+            target=""
+            if named
+            else _display_target(plan, float(target) if target is not None else None),
             mode=parse_target_mode(modes[position] if position < len(modes) else None),
+            pace=pace if isinstance(pace, str) else "",
+            hr=hr,
+            hr_min=hr_min,
+            hr_max=hr_max,
         )
 
     layout = plan.get("layout")
@@ -538,6 +645,9 @@ def _attach_preview(
     own_names = [r.name.strip() for r in pace_rows if r.name.strip()]
     options += [(n, option_label(n, values.get(n))) for n in own_names if not is_core_pace(n)]
     context["pace_options"] = options
+    context["hr_options"] = _hr_options(session, context["user"])
+    for key in ("rolling_hr", "rolling_hr_min", "rolling_hr_max"):
+        context.setdefault(key, "")
     context["expanded_total"] = _number_entries(entries)
     context["has_repeats"] = any(e.is_repeat for e in entries)
     context["max_splits"] = _MAX_SPLITS
@@ -674,6 +784,13 @@ def _form_context_from_config(config: SplitConfig, *, original: bool = False) ->
         "custom_entries": entries,
         "pace_rows": _pace_rows_from_plan(plan),
         "rolling_pace": rolling_pace,
+        **dict(
+            zip(
+                ("rolling_hr", "rolling_hr_min", "rolling_hr_max"),
+                _hr_code(None if is_custom else plan.get("rolling_hr_target")),
+                strict=True,
+            )
+        ),
         "error": None,
         "name_conflict": None,
         "folder": config.folder or "",
@@ -902,6 +1019,12 @@ def add_custom_row(
     pace_name: Annotated[list[str] | None, Form()] = None,
     pace_value: Annotated[list[str] | None, Form()] = None,
     pace_prev: Annotated[list[str] | None, Form()] = None,
+    split_hr: Annotated[list[str] | None, Form()] = None,
+    split_hr_min: Annotated[list[str] | None, Form()] = None,
+    split_hr_max: Annotated[list[str] | None, Form()] = None,
+    rolling_hr: Annotated[str, Form()] = "",
+    rolling_hr_min: Annotated[str, Form()] = "",
+    rolling_hr_max: Annotated[str, Form()] = "",
     remove_pace: Annotated[int | None, Form()] = None,
     remove_row: Annotated[int | None, Form()] = None,
     remove_entry: Annotated[int | None, Form()] = None,
@@ -940,6 +1063,7 @@ def add_custom_row(
         entry_rows,
         split_mode,
         split_pace,
+        (split_hr, split_hr_min, split_hr_max),
     )
     pace_rows = _pace_rows_from_form(pace_name, pace_value, pace_prev)
     rolling_pace = _follow_renames(entries, rolling_pace, pace_rows)
@@ -1025,6 +1149,9 @@ def add_custom_row(
         "custom_entries": entries,
         "pace_rows": pace_rows,
         "rolling_pace": rolling_pace,
+        "rolling_hr": rolling_hr,
+        "rolling_hr_min": rolling_hr_min,
+        "rolling_hr_max": rolling_hr_max,
         "error": pace_error,
         "name_conflict": None,
         "folder": chosen_folder,
@@ -1107,6 +1234,7 @@ def _build_plan_json(
     rolling_mode: str = "exact",
     pace_rows: list[_PaceRow] | None = None,
     rolling_pace: str = "",
+    rolling_hr: tuple[str, str, str] = ("", "", ""),
 ) -> dict[str, object]:
     try:
         split_value = int(split_value_raw)
@@ -1164,26 +1292,32 @@ def _build_plan_json(
         custom_splits: list[list[float | None]] = []
         custom_modes: list[str] = []
         custom_paces: list[str | None] = []
+        custom_hrs: list[dict[str, object] | None] = []
         layout: list[dict[str, object]] = []
         index = 0
         for e, entry in enumerate(entries):
             parsed = []
             parsed_modes = []
             parsed_paces: list[str | None] = []
+            parsed_hrs: list[dict[str, object] | None] = []
             for r in entry.rows:
                 if r.size.strip():
                     parsed.append(parse_row(r, index))
                     parsed_modes.append(parse_target_mode(r.mode))
                     parsed_paces.append(r.pace or None)
+                    parsed_hrs.append(
+                        _hr_target_json(r.hr, r.hr_min, r.hr_max, f"split_hr_{index}")
+                    )
                 index += 1
             if not parsed:
                 continue
             if not entry.is_repeat:
-                for pair, pace in zip(parsed, parsed_paces, strict=True):
-                    layout.append({"split": pair, "pace": pace})
+                for pair, pace, hr in zip(parsed, parsed_paces, parsed_hrs, strict=True):
+                    layout.append({"split": pair, "pace": pace, "hr_target": hr})
                     custom_splits.append(pair)
                 custom_modes.extend(parsed_modes)
                 custom_paces.extend(parsed_paces)
+                custom_hrs.extend(parsed_hrs)
                 continue
             count = _parse_repeat(entry.repeat)
             if count is None:
@@ -1194,10 +1328,13 @@ def _build_plan_json(
             # allocates a huge list.
             if len(custom_splits) + count * len(parsed) > _MAX_SPLITS:
                 raise too_many
-            layout.append({"repeat": count, "splits": parsed, "paces": parsed_paces})
+            layout.append(
+                {"repeat": count, "splits": parsed, "paces": parsed_paces, "hr_targets": parsed_hrs}
+            )
             custom_splits.extend(parsed * count)
             custom_modes.extend(parsed_modes * count)
             custom_paces.extend(parsed_paces * count)
+            custom_hrs.extend(parsed_hrs * count)
         if not custom_splits:
             raise SplitConfigFormError("custom_rows", "Add at least one custom split")
         if len(custom_splits) > _MAX_SPLITS:
@@ -1210,6 +1347,7 @@ def _build_plan_json(
             "targets_as": targets_as,
             "custom_target_modes": custom_modes,
             "custom_target_paces": custom_paces,
+            "custom_hr_targets": custom_hrs,
             "paces": paces_json,
         }
         if any("repeat" in item for item in layout):
@@ -1234,6 +1372,7 @@ def _build_plan_json(
         "targets_as": targets_as,
         "rolling_target_mode": parse_target_mode(rolling_mode),
         "rolling_target_pace": rolling_pace or None,
+        "rolling_hr_target": _hr_target_json(*rolling_hr, "rolling_hr"),
         "paces": paces_json,
     }
 
@@ -1266,6 +1405,12 @@ def create_or_update_split_config(
     pace_name: Annotated[list[str] | None, Form()] = None,
     pace_value: Annotated[list[str] | None, Form()] = None,
     pace_prev: Annotated[list[str] | None, Form()] = None,
+    split_hr: Annotated[list[str] | None, Form()] = None,
+    split_hr_min: Annotated[list[str] | None, Form()] = None,
+    split_hr_max: Annotated[list[str] | None, Form()] = None,
+    rolling_hr: Annotated[str, Form()] = "",
+    rolling_hr_min: Annotated[str, Form()] = "",
+    rolling_hr_max: Annotated[str, Form()] = "",
     overwrite: Annotated[bool, Form()] = False,
 ) -> Response:
     chosen_folder, new_folder_mode = _folder_from_form(folder_choice, folder_new, folder)
@@ -1278,6 +1423,7 @@ def create_or_update_split_config(
         entry_rows,
         split_mode,
         split_pace,
+        (split_hr, split_hr_min, split_hr_max),
     )
     # A pace renamed without a re-render still follows through to its splits.
     rolling_pace = _follow_renames(entries, rolling_pace, pace_rows)
@@ -1303,6 +1449,9 @@ def create_or_update_split_config(
             "custom_entries": entries,
             "pace_rows": pace_rows,
             "rolling_pace": rolling_pace,
+            "rolling_hr": rolling_hr,
+            "rolling_hr_min": rolling_hr_min,
+            "rolling_hr_max": rolling_hr_max,
             "error": error,
             "name_conflict": name_conflict,
             "folder": chosen_folder,
@@ -1344,6 +1493,7 @@ def create_or_update_split_config(
             rolling_mode=rolling_mode,
             pace_rows=pace_rows,
             rolling_pace=rolling_pace if plan_kind != "custom" else "",
+            rolling_hr=(rolling_hr, rolling_hr_min, rolling_hr_max),
         )
         plan_input["targets_on_gap"] = targets_on_gap
     except SplitConfigFormError as exc:
