@@ -211,8 +211,9 @@ def _hr_target_json(code: str, lo: str, hi: str, field: str) -> dict[str, object
 def _hr_options(session: Session, user: object) -> list[tuple[str, list[tuple[str, str]]]]:
     """The heart rate target select's options, grouped (issue #308): each
     zone shows the user's bpm, or "(no max HR)" when there are no zones.
-    "At most Z5" and "at least Z1" exclude nothing, so aren't offered (as
-    on the phone)."""
+    "No more than Z5" and "at least Z1" exclude nothing, so aren't offered.
+    The bound wording matches the phone's editor (issue #314); summaries
+    keep the short "≤ Z4" form, as the phone's do."""
     zones = heart_rate_zones(session, user).zones if isinstance(user, User) else None
 
     def label(prefix: str, number: int, bpm: str | None) -> str:
@@ -233,8 +234,11 @@ def _hr_options(session: Session, user: object) -> list[tuple[str, list[tuple[st
     return [
         ("", [("", "No HR target"), ("bpm", "bpm range")]),
         ("In zone", [(f"z{n}", label("", n, text(n, "in"))) for n in range(1, 6)]),
-        ("At most", [(f"z{n}-", label("≤ ", n, text(n, "max"))) for n in range(1, 5)]),
-        ("At least", [(f"z{n}+", label("≥ ", n, text(n, "min"))) for n in range(2, 6)]),
+        (
+            "No more than",
+            [(f"z{n}-", label("No more than ", n, text(n, "max"))) for n in range(1, 5)],
+        ),
+        ("At least", [(f"z{n}+", label("At least ", n, text(n, "min"))) for n in range(2, 6)]),
     ]
 
 
