@@ -615,7 +615,8 @@ class _SaveButtonsState extends ConsumerState<_SaveButtons> {
           plan.hasRepeatBlocks ||
               plan.hasBoundTargets ||
               plan.targetsOnGap ||
-              plan.usesPaces
+              plan.usesPaces ||
+              plan.hasHrTargets
           ? await _serverApiLevel(api, baseUrl, token)
           : folder != null
           ? ApiLevels.splitLibrary

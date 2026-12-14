@@ -672,6 +672,68 @@
         "title": "HeartRateZonesSetting",
         "type": "object"
       },
+      "HrTargetIn": {
+        "description": "A split's heart rate target in a run plan (issue #308, API level 14,\ndocs/HR-SPLIT-TARGETS-PLAN.md D1/D3): a bpm range with either end\noptional, or a zone with a bound. A zone is stored as the zone, never as\none user's bpm: the app turns it into bpm from the runner's zones at\nStart. A zone wins over any bpm sent beside it.",
+        "properties": {
+          "bound": {
+            "anyOf": [
+              {
+                "enum": [
+                  "in",
+                  "at_most",
+                  "at_least"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bound"
+          },
+          "max_bpm": {
+            "anyOf": [
+              {
+                "maximum": 240.0,
+                "minimum": 30.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Bpm"
+          },
+          "min_bpm": {
+            "anyOf": [
+              {
+                "maximum": 240.0,
+                "minimum": 30.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Bpm"
+          },
+          "zone": {
+            "anyOf": [
+              {
+                "maximum": 5.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zone"
+          }
+        },
+        "title": "HrTargetIn",
+        "type": "object"
+      },
       "ImportResult": {
         "properties": {
           "failed": {
@@ -1520,6 +1582,28 @@
       "SplitLayoutRepeat": {
         "description": "`repeat x [splits...]` in a saved config's editor layout (issue #233),\ne.g. 5 x [3:00 @ 10 km/h, 2:00 @ 7 km/h].",
         "properties": {
+          "hr_targets": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HrTargetIn"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "maxItems": 50,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hr Targets"
+          },
           "paces": {
             "anyOf": [
               {
@@ -1585,6 +1669,16 @@
       "SplitLayoutSplit": {
         "description": "One single split in a saved config's editor layout (issue #233).",
         "properties": {
+          "hr_target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HrTargetIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "pace": {
             "anyOf": [
               {
@@ -1627,6 +1721,28 @@
       "SplitPlanIn": {
         "description": "A client-supplied split plan (issue #126) \u2014 the same five fields as\nSplitPlanOut/app.analysis.gpx_parser.SplitPlanData, but as an untrusted\nwrite-side model with real validation, used to create/update a\nSplitConfig. Unlike SplitPlanOut (built server-side from a parsed GPX,\nnever re-validated) this is the boundary that stops a malformed plan \u2014\nnegative sizes, an over-long custom list, both/neither of rolling vs\ncustom \u2014 from ever reaching the database. Mirrors mobile's\nSplitPlan.fromJson validation exactly (see\ndocs/SPLIT-CONFIGS-PLAN.md \u00a72.2).",
         "properties": {
+          "custom_hr_targets": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HrTargetIn"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "maxItems": 50,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Hr Targets"
+          },
           "custom_splits": {
             "items": {
               "maxItems": 2,
@@ -1730,6 +1846,16 @@
               }
             ],
             "title": "Paces"
+          },
+          "rolling_hr_target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HrTargetIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "rolling_target_mode": {
             "default": "exact",
@@ -2712,7 +2838,7 @@
   },
   "info": {
     "title": "Simple Activity Tracker Server",
-    "version": "13"
+    "version": "14"
   },
   "openapi": "3.1.0",
   "paths": {

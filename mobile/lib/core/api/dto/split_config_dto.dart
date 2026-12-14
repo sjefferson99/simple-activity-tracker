@@ -1,3 +1,4 @@
+import '../../../domain/tracking/hr_target.dart';
 import '../../../domain/tracking/run_paces.dart';
 import '../../../domain/tracking/split_plan.dart';
 import '../../../domain/tracking/split_preference.dart';
@@ -119,6 +120,12 @@ class SplitConfigDto {
         pacesJson is List && pacesJson.length == customSplitsJson.length
         ? [for (final p in pacesJson) p is String && p.isNotEmpty ? p : null]
         : null;
+    // Heart rate targets (issue #308; API level 14+), the same way. A
+    // malformed entry is no target (HrTarget.fromJson).
+    final hrJson = json['custom_hr_targets'];
+    final hrTargets = hrJson is List && hrJson.length == customSplitsJson.length
+        ? [for (final t in hrJson) HrTarget.fromJson(t)]
+        : null;
     final customSplits = [
       for (var i = 0; i < customSplitsJson.length; i++)
         PlannedSplit(
@@ -126,6 +133,7 @@ class SplitConfigDto {
           targetSpeedMps: (customSplitsJson[i][1] as num?)?.toDouble(),
           targetMode: modes?[i] ?? SplitTargetMode.exact,
           paceName: paceNames?[i],
+          hrTarget: hrTargets?[i],
         ),
     ];
     return SplitPlan(
@@ -145,10 +153,12 @@ class SplitConfigDto {
         _ => const [],
       },
       rollingTargetPace: customSplits.isEmpty ? readString(json, 'rolling_target_pace') : null,
+      rollingHrTarget: customSplits.isEmpty ? HrTarget.fromJson(json['rolling_hr_target']) : null,
     );
   }
 
-  /// [layout] with each split's target mode and pace name filled in from
+  /// [layout] with each split's target mode, pace name and heart rate
+  /// target filled in from
   /// [customSplits] (the layout is read for its sizes and grouping): a
   /// single split takes its own position's, a repeat block's splits their
   /// first repetition's. [SplitPlan.validLayout] then drops the grouping if
@@ -165,6 +175,7 @@ class SplitConfigDto {
         targetSpeedMps: split.targetSpeedMps,
         targetMode: source.targetMode,
         paceName: source.paceName,
+        hrTarget: source.hrTarget,
       );
     }
 
@@ -278,11 +289,14 @@ class SplitConfigSaveRequestDto {
   bool get sendsPaces =>
       plan.usesPaces && serverApiLevel >= ApiLevels.namedPaces;
 
+  /// Whether this save keeps [plan]'s heart rate targets (issue #308).
+  bool get sendsHrTargets =>
+      plan.hasHrTargets && serverApiLevel >= ApiLevels.hrRunPlans;
+
   /// Whether this save would lose [plan]'s heart rate targets (issue #249
   /// D11), so it's refused: unlike a pace name there's no number to fall
-  /// back on. No server stores them yet (docs/HR-SPLIT-TARGETS-PLAN.md
-  /// phase 3 adds the level).
-  bool get losesHrTargets => plan.hasHrTargets;
+  /// back on. Only a server at [ApiLevels.hrRunPlans]+ stores them.
+  bool get losesHrTargets => plan.hasHrTargets && !sendsHrTargets;
 
   /// What to tell the user when [losesHrTargets].
   static const hrTargetsUnsupportedMessage =
@@ -296,6 +310,7 @@ class SplitConfigSaveRequestDto {
       includeTargetModes: sendsTargetModes,
       includeTargetsOnGap: sendsTargetsOnGap,
       includePaces: sendsPaces,
+      includeHrTargets: sendsHrTargets,
     ),
     if (overwrite) 'overwrite': true,
     if (sendsFolder) 'folder': folder!.trim(),
@@ -316,14 +331,18 @@ class SplitConfigSaveRequestDto {
 /// [ApiLevels.splitTargetsOnGap]+), and only when set. Named paces (issue
 /// #277) only with [includePaces] (a server at [ApiLevels.namedPaces]+); the
 /// numbers beside them are always sent, so the plan still runs without them.
+/// Heart rate targets (issue #308) only with [includeHrTargets] (a server at
+/// [ApiLevels.hrRunPlans]+), and only when the plan has some.
 Map<String, dynamic> splitPlanWireJson(
   SplitPlan plan, {
   bool includeLayout = false,
   bool includeTargetModes = false,
   bool includeTargetsOnGap = false,
   bool includePaces = false,
+  bool includeHrTargets = false,
 }) {
   final splitPaces = includePaces && plan.isCustom && plan.customSplits.any((s) => s.paceName != null);
+  final splitHr = includeHrTargets && plan.isCustom && plan.customSplits.any((s) => s.hrTarget != null);
   return {
   'split_type': plan.base.gpxSplitType,
   'split_value': plan.base.value,
@@ -349,6 +368,10 @@ Map<String, dynamic> splitPlanWireJson(
     'custom_target_paces': [for (final s in plan.customSplits) s.paceName],
   if (includePaces && !plan.isCustom && plan.rollingTargetPace != null)
     'rolling_target_pace': plan.rollingTargetPace,
+  if (splitHr)
+    'custom_hr_targets': [for (final s in plan.customSplits) s.hrTarget?.toJson()],
+  if (includeHrTargets && !plan.isCustom && plan.rollingHrTarget != null)
+    'rolling_hr_target': plan.rollingHrTarget!.toJson(),
   if (includeLayout && plan.hasRepeatBlocks)
     'layout': [
       for (final entry in plan.customLayout)
@@ -356,6 +379,7 @@ Map<String, dynamic> splitPlanWireJson(
           SingleSplitEntry(:final split) => {
             'split': [split.size, split.targetSpeedMps],
             if (splitPaces) 'pace': split.paceName,
+            if (splitHr) 'hr_target': split.hrTarget?.toJson(),
           },
           RepeatBlock(:final count, :final splits) => {
             'repeat': count,
@@ -363,6 +387,7 @@ Map<String, dynamic> splitPlanWireJson(
               for (final s in splits) [s.size, s.targetSpeedMps],
             ],
             if (splitPaces) 'paces': [for (final s in splits) s.paceName],
+            if (splitHr) 'hr_targets': [for (final s in splits) s.hrTarget?.toJson()],
           },
         },
     ],

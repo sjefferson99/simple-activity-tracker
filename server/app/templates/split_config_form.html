@@ -1,5 +1,8 @@
 {% extends "base.html" %}
 {% block title %}{{ "Edit run plan template" if is_template else ("Edit run plan" if config_id else "New run plan") }} — Simple Activity Tracker{% endblock %}
+{# Wide enough for a split row (size, mode, pace, target, HR, Remove) to fit
+   on one line where the screen allows. #}
+{% block content_class %} content-wide{% endblock %}
 {% block content %}
 <h1>{{ "Edit run plan template" if is_template else ("Edit run plan" if config_id else "New run plan") }}
   {% if template_modified %}<span class="badge badge-modified" data-testid="template-modified">Template, modified</span>

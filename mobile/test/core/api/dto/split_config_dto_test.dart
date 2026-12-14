@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_activity_tracker/core/api/dto/split_config_dto.dart';
 import 'package:simple_activity_tracker/core/version/api_compat.dart';
+import 'package:simple_activity_tracker/domain/tracking/hr_target.dart';
 import 'package:simple_activity_tracker/domain/tracking/run_paces.dart';
 import 'package:simple_activity_tracker/domain/tracking/split_plan.dart';
 import 'package:simple_activity_tracker/domain/tracking/split_preference.dart';
@@ -503,6 +504,167 @@ void main() {
       ]) {
         final dto = SplitConfigDto.fromJson(configJson(extra));
         expect(dto.plan.usesPaces, isFalse, reason: '$extra');
+        expect(dto.plan.customSplits, hasLength(5));
+      }
+    });
+  });
+
+  group('heart rate targets (issue #308)', () {
+    const base = SplitPreference(kind: SplitKind.timeMin, value: 1);
+    const z2 = HrTarget.zone(2);
+    const cap = HrTarget.range(maxBpm: 162);
+    const work = PlannedSplit(size: 60, targetSpeedMps: 3, hrTarget: z2);
+    const rest = PlannedSplit(size: 90);
+    final plan = const SplitPlan(base: base).copyWith(
+      customEntries: const [
+        RepeatBlock(count: 2, splits: [work, rest]),
+        SingleSplitEntry(PlannedSplit(size: 600, hrTarget: cap)),
+      ],
+    );
+
+    Map<String, dynamic> configJson(Map<String, dynamic> extra) => {
+      'id': 'c1',
+      'name': 'Z2 reps',
+      'plan': {
+        'split_type': 'time_min',
+        'split_value': 1,
+        'custom_splits': [
+          [60.0, 3.0],
+          [90.0, null],
+          [60.0, 3.0],
+          [90.0, null],
+          [600.0, null],
+        ],
+        'targets_as': 'pace',
+        ...extra,
+      },
+      'created_at': '2026-01-01T00:00:00Z',
+      'updated_at': '2026-01-01T00:00:00Z',
+    };
+
+    test('a level-14 server gets them, layout included', () {
+      final request = SplitConfigSaveRequestDto(
+        name: 'Z2 reps',
+        plan: plan,
+        serverApiLevel: ApiLevels.hrRunPlans,
+      );
+      expect(request.sendsHrTargets, isTrue);
+      expect(request.losesHrTargets, isFalse);
+      final json = request.toJson()['plan'] as Map<String, dynamic>;
+      const zone = {'zone': 2, 'bound': 'in'};
+      const ceiling = {'max_bpm': 162};
+      expect(json['custom_hr_targets'], [zone, null, zone, null, ceiling]);
+      final layout = json['layout'] as List;
+      expect(layout[0]['hr_targets'], [zone, null]);
+      expect(layout[1]['hr_target'], ceiling);
+    });
+
+    test('older servers refuse the save rather than lose them (D11)', () {
+      final request = SplitConfigSaveRequestDto(
+        name: 'Z2 reps',
+        plan: plan,
+        serverApiLevel: ApiLevels.hrRunPlans - 1,
+      );
+      expect(request.sendsHrTargets, isFalse);
+      expect(request.losesHrTargets, isTrue);
+      final json = request.toJson()['plan'] as Map<String, dynamic>;
+      expect(json.containsKey('custom_hr_targets'), isFalse);
+      expect((json['layout'] as List)[1].containsKey('hr_target'), isFalse);
+    });
+
+    test('a plan without them sends nothing new', () {
+      final request = SplitConfigSaveRequestDto(
+        name: 'Plain',
+        plan: const SplitPlan(base: base, rollingTargetSpeedMps: 3),
+        serverApiLevel: kAppApiLevel,
+      );
+      expect(request.losesHrTargets, isFalse);
+      final json = request.toJson()['plan'] as Map<String, dynamic>;
+      expect(json.containsKey('custom_hr_targets'), isFalse);
+      expect(json.containsKey('rolling_hr_target'), isFalse);
+    });
+
+    test('a rolling target is sent alone, and only for a rolling plan', () {
+      const rolling = SplitPlan(
+        base: base,
+        rollingHrTarget: HrTarget.zone(4, bound: HrZoneBound.atMost),
+      );
+      final json = SplitConfigSaveRequestDto(
+        name: 'R',
+        plan: rolling,
+        serverApiLevel: kAppApiLevel,
+      ).toJson()['plan'] as Map<String, dynamic>;
+      expect(json['rolling_hr_target'], {'zone': 4, 'bound': 'at_most'});
+      expect(json.containsKey('custom_hr_targets'), isFalse);
+    });
+
+    test('live session metadata never carries them', () {
+      final json = splitPlanWireJson(plan, includeLayout: true);
+      expect(json.containsKey('custom_hr_targets'), isFalse);
+      expect((json['layout'] as List)[1].containsKey('hr_target'), isFalse);
+    });
+
+    test('reads them back, repeat blocks included', () {
+      // The server's response carries every key, the unused ones null.
+      const zone = {'min_bpm': null, 'max_bpm': null, 'zone': 2, 'bound': 'in'};
+      const ceiling = {'min_bpm': null, 'max_bpm': 162, 'zone': null, 'bound': null};
+      final dto = SplitConfigDto.fromJson(
+        configJson({
+          'custom_hr_targets': [zone, null, zone, null, ceiling],
+          'layout': [
+            {
+              'repeat': 2,
+              'splits': [
+                [60.0, 3.0],
+                [90.0, null],
+              ],
+              'hr_targets': [zone, null],
+            },
+            {
+              'split': [600.0, null],
+              'hr_target': ceiling,
+            },
+          ],
+        }),
+      );
+      expect([for (final s in dto.plan.customSplits) s.hrTarget], [z2, null, z2, null, cap]);
+      expect(dto.plan.hasRepeatBlocks, isTrue);
+      final block = dto.plan.customLayout.first as RepeatBlock;
+      expect(block.splits.first.hrTarget, z2);
+    });
+
+    test('reads a rolling target', () {
+      final dto = SplitConfigDto.fromJson(
+        configJson({
+          'custom_splits': <dynamic>[],
+          'rolling_hr_target': {'zone': 2, 'bound': 'at_least'},
+        }),
+      );
+      expect(dto.plan.rollingHrTarget, const HrTarget.zone(2, bound: HrZoneBound.atLeast));
+    });
+
+    test('missing, malformed or misaligned targets are ignored, never a throw', () {
+      for (final extra in <Map<String, dynamic>>[
+        {},
+        {'custom_hr_targets': 'z2'},
+        {
+          'custom_hr_targets': [
+            {'zone': 2, 'bound': 'in'},
+          ],
+        },
+        {
+          'custom_hr_targets': [
+            {'zone': 9, 'bound': 'in'},
+            {'zone': 2, 'bound': 'sideways'},
+            {'min_bpm': 150, 'max_bpm': 140},
+            {'min_bpm': 130.5},
+            'z2',
+          ],
+        },
+        {'rolling_hr_target': 'z2'},
+      ]) {
+        final dto = SplitConfigDto.fromJson(configJson(extra));
+        expect(dto.plan.hasHrTargets, isFalse, reason: '$extra');
         expect(dto.plan.customSplits, hasLength(5));
       }
     });

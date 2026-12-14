@@ -8,7 +8,7 @@ library;
 /// The server API level this app was built against. Always equal to the
 /// server's `API_LEVEL` in the same commit (`server/app/api_compat.py`) —
 /// test/core/version/api_compat_test.dart fails if they drift.
-const kAppApiLevel = 13;
+const kAppApiLevel = 14;
 
 /// The oldest server API level this app still supports. Raise it only when
 /// deliberately dropping support for older servers — every server release so
@@ -91,6 +91,13 @@ abstract final class ApiLevels {
   /// `hr_seconds_judged` and `hr_seconds_in_range`. The GPX carries the
   /// targets regardless, as `sat:split_hr_targets`.
   static const hrSplitTargets = 13;
+
+  /// Heart rate targets in run plans (issue #308): saved configs take
+  /// `rolling_hr_target`, `custom_hr_targets` and layout
+  /// `hr_target`/`hr_targets`, each a bpm range or a zone and bound. Below
+  /// this level the app refuses to save a plan with heart rate targets
+  /// (docs/HR-SPLIT-TARGETS-PLAN.md D11), since they'd be lost.
+  static const hrRunPlans = 14;
 }
 
 enum ServerCompatibility {

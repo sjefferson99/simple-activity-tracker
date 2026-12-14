@@ -44,6 +44,37 @@
 <span class="muted target-unit">{{ unit }}</span>
 {% endif %}
 {% endmacro %}
+{# A heart rate target (issue #308): none, a zone with its bound (each
+   showing the user's bpm, or "(no max HR)"), or a typed bpm range, whose
+   lowest/highest boxes appear once it's chosen. Hidden empty boxes keep the
+   posted lists lined up with the rows. #}
+{% macro hr_target(name, code, lo, hi, label, id=None) %}
+<span class="hr-target">
+<span class="muted">HR</span>
+<select name="{{ name }}" {% if id %}id="{{ id }}"{% endif %} aria-label="{{ label }}" class="target-hr"
+        hx-post="/split-configs/custom-rows" hx-target="#split-config-form-area"
+        hx-include="#split-config-form" hx-trigger="change">
+  {% for group, options in hr_options %}
+  {% if group %}<optgroup label="{{ group }}">{% endif %}
+  {% for option_value, option_label in options %}
+  <option value="{{ option_value }}" {% if option_value == code %}selected{% endif %}>{{ option_label }}</option>
+  {% endfor %}
+  {% if group %}</optgroup>{% endif %}
+  {% endfor %}
+</select>
+{% if code == "bpm" %}
+<input type="number" name="{{ name }}_min" value="{{ lo }}" min="30" max="240" step="1" class="hr-bpm"
+       placeholder="lowest" aria-label="{{ label }} lowest bpm">
+<span class="muted">–</span>
+<input type="number" name="{{ name }}_max" value="{{ hi }}" min="30" max="240" step="1" class="hr-bpm"
+       placeholder="highest" aria-label="{{ label }} highest bpm">
+<span class="muted">bpm</span>
+{% else %}
+<input type="hidden" name="{{ name }}_min" value="">
+<input type="hidden" name="{{ name }}_max" value="">
+{% endif %}
+</span>
+{% endmacro %}
 {% set target_unit = ("min/" ~ ("mi" if split_type == "distance_mi" else "km")) if targets_as == "pace" else "km/h" %}
 {% if error %}<div class="error-banner">{{ error }}</div>{% endif %}
 <form id="split-config-form"
@@ -183,6 +214,7 @@
       {{ target_mode_select("rolling_mode", rolling_mode or "exact", "Rolling target mode", "rolling_mode") }}
       {{ pace_select("rolling_pace", rolling_pace, "Rolling target pace", "rolling_pace") }}
       {{ target_input("rolling_target", rolling_target, rolling_pace, '5:00' if targets_as == 'pace' else '12.0', "Rolling target", target_unit, "rolling_target") }}
+      {{ hr_target("rolling_hr", rolling_hr, rolling_hr_min, rolling_hr_max, "Rolling heart rate target", "rolling_hr") }}
     </div>
   </div>
   {% else %}
@@ -230,6 +262,7 @@
         {{ target_mode_select("split_mode", row.mode, "Repeat %d split %s target mode" % (entry_index + 1, row.label)) }}
         {{ pace_select("split_pace", row.pace, "Repeat %d split %s target pace" % (entry_index + 1, row.label)) }}
         {{ target_input("split_target", row.target, row.pace, '5:00' if targets_as == 'pace' else '12.0', "Repeat %d split %s target" % (entry_index + 1, row.label), target_unit) }}
+        {{ hr_target("split_hr", row.hr, row.hr_min, row.hr_max, "Repeat %d split %s heart rate target" % (entry_index + 1, row.label)) }}
         {% if entry.rows | length > 1 %}
         <button type="submit" name="remove_row" value="{{ row.index }}" formnovalidate
                 formaction="/split-configs/custom-rows" formmethod="post" class="secondary">
@@ -254,6 +287,7 @@
       {{ target_mode_select("split_mode", row.mode, "Split %s target mode" % row.label) }}
       {{ pace_select("split_pace", row.pace, "Split %s target pace" % row.label) }}
       {{ target_input("split_target", row.target, row.pace, '5:00' if targets_as == 'pace' else '12.0', "Split %s target" % row.label, target_unit) }}
+      {{ hr_target("split_hr", row.hr, row.hr_min, row.hr_max, "Split %s heart rate target" % row.label) }}
       <button type="submit" name="remove_row" value="{{ row.index }}" formnovalidate
               formaction="/split-configs/custom-rows" formmethod="post" class="secondary">
         Remove

@@ -13,6 +13,7 @@ import 'package:simple_activity_tracker/core/auth/auth_state.dart';
 import 'package:simple_activity_tracker/core/auth/auth_state_controller.dart';
 import 'package:simple_activity_tracker/core/tracking/split_plan_controller.dart';
 import 'package:simple_activity_tracker/core/version/api_compat.dart';
+import 'package:simple_activity_tracker/domain/tracking/hr_target.dart';
 import 'package:simple_activity_tracker/domain/tracking/split_plan.dart';
 import 'package:simple_activity_tracker/domain/tracking/split_preference.dart';
 import 'package:simple_activity_tracker/domain/tracking/split_target.dart';
@@ -373,6 +374,52 @@ void main() {
           fake.saveSplitConfigCalls.single.toJson()['plan']
               as Map<String, dynamic>;
       expect(plan, isNot(contains('rolling_target_mode')));
+    });
+  });
+
+  group('heart rate targets (issue #308)', () {
+    const z2Run = SplitPlan(
+      base: SplitPreference.defaultPreference,
+      rollingHrTarget: HrTarget.zone(2),
+    );
+
+    Future<FakeApiClient> pumpThenSave(WidgetTester tester, {int? serverApiLevel}) async {
+      final fake = FakeApiClient();
+      if (serverApiLevel != null) {
+        fake.getServerInfoHandler = ({required baseUrl, required token}) async =>
+            ServerInfoDto(version: '1.9.0', apiLevel: serverApiLevel, minAppApiLevel: 0);
+      }
+      await _pumpSignedIn(tester, fake);
+      final container = ProviderScope.containerOf(tester.element(find.byType(SplitsScreen)));
+      await container.read(splitPlanControllerProvider.notifier).select(z2Run);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save as…'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.widgetWithText(TextField, 'Name'),
+        ),
+        'Z2 run',
+      );
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      return fake;
+    }
+
+    testWidgets('a current server saves them', (tester) async {
+      final fake = await pumpThenSave(tester);
+
+      final plan = fake.saveSplitConfigCalls.single.toJson()['plan'] as Map<String, dynamic>;
+      expect(plan['rolling_hr_target'], {'zone': 2, 'bound': 'in'});
+      expect(find.text('Saved "Z2 run"'), findsOneWidget);
+    });
+
+    testWidgets('an older server refuses the save rather than lose them (D11)', (tester) async {
+      final fake = await pumpThenSave(tester, serverApiLevel: ApiLevels.hrRunPlans - 1);
+
+      expect(fake.saveSplitConfigCalls, isEmpty);
+      expect(find.text(SplitConfigSaveRequestDto.hrTargetsUnsupportedMessage), findsOneWidget);
     });
   });
 

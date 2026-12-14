@@ -180,6 +180,21 @@ Choices made while building phase 1, within the decisions above:
   activity history adds a line under each targeted split. Pace names aren't in the GPX yet,
   so neither shows them.
 
+## Phase 3 notes (issue #308, branch `server-308-hr-plan-targets`)
+
+- API level 14.
+- A zone sent with bpm beside it keeps only the zone, and a zone without a `bound` is `in`. Bpm
+  are whole numbers only (`130.0` and `"130"` are refused).
+- Responses carry every key of a target (`min_bpm`, `max_bpm`, `zone`, `bound`), the unused ones
+  null; storage, exports and library files keep only the ones in use.
+- The web editor has one select per split (and on the rolling target): no target, a bpm range
+  (lowest/highest boxes appear), or a zone in, at most or at least, each showing the user's bpm
+  or "(no max HR)". Run plan summaries end with each different target once ("· HR Z2, ≤ 162
+  bpm"), zones without bpm.
+- The app saves HR targets to a level 14 server and still refuses below it (D11). It reads them
+  from the server the way it reads pace names: a missing, malformed or misaligned list is
+  ignored, and a malformed entry is no target.
+
 ## Not decided yet
 
 - Showing the HR target on the HR tile as well as the Split tile.
