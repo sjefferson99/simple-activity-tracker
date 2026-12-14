@@ -552,7 +552,7 @@ def start_training_plan(
     try:
         service.start_attempt(session, plan)
     except TrainingPlanError as exc:
-        return _plan_page(request, session, user, plan, error=exc.message, status_code=409)
+        return _plan_page(request, session, user, plan, error=exc.message, status_code=exc.status)
     return _plan_page(request, session, user, plan)
 
 
@@ -582,7 +582,7 @@ def abandon_training_plan(
     try:
         service.abandon_attempt(session, attempt)
     except TrainingPlanError as exc:
-        return _plan_page(request, session, user, plan, error=exc.message, status_code=409)
+        return _plan_page(request, session, user, plan, error=exc.message, status_code=exc.status)
     return _plan_page(request, session, user, plan)
 
 
@@ -607,7 +607,13 @@ def mark_run_done(
         service.add_completion(session, attempt, step_id=step_id, activity_id=None, repeat=repeat)
     except TrainingPlanError as exc:
         return _plan_page(
-            request, session, user, plan, attempt_id=attempt.id, error=exc.message, status_code=409
+            request,
+            session,
+            user,
+            plan,
+            attempt_id=attempt.id,
+            error=exc.message,
+            status_code=exc.status,
         )
     return _plan_page(request, session, user, plan, attempt_id=attempt.id)
 
@@ -781,13 +787,30 @@ def assign_activity(
     if found is None:
         return Response(status_code=404)
     attempt, plan = found
+    if not activity_id:
+        # Marking a run done without an activity is the Done button's job.
+        return _plan_page(
+            request,
+            session,
+            user,
+            plan,
+            attempt_id=attempt.id,
+            error="Choose an activity.",
+            status_code=422,
+        )
     try:
         service.add_completion(
-            session, attempt, step_id=step_id, activity_id=activity_id or None, repeat=repeat
+            session, attempt, step_id=step_id, activity_id=activity_id, repeat=repeat
         )
     except TrainingPlanError as exc:
         return _plan_page(
-            request, session, user, plan, attempt_id=attempt.id, error=exc.message, status_code=409
+            request,
+            session,
+            user,
+            plan,
+            attempt_id=attempt.id,
+            error=exc.message,
+            status_code=exc.status,
         )
     return _plan_page(request, session, user, plan, attempt_id=attempt.id)
 
@@ -963,7 +986,7 @@ def count_activity(
         )
     except TrainingPlanError as exc:
         return _activity_section(
-            request, session, user, activity, error=exc.message, status_code=409
+            request, session, user, activity, error=exc.message, status_code=exc.status
         )
     return _activity_section(request, session, user, activity)
 

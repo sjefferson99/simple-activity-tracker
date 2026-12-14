@@ -215,7 +215,7 @@ class TestPlanPage:
             app_client.post(
                 f"/training-plans/attempts/{attempt_id}/steps/{step_id}/runs/3/done", headers=HTMX
             ).status_code
-            == 409
+            == 422
         )
         restart = app_client.post(f"/training-plans/{plan['id']}/start", headers=HTMX)
         assert restart.status_code == 409
@@ -239,6 +239,11 @@ class TestPlanPage:
         assert "didn&#39;t match the plan (40% short)" in check.text
         assert "Wk 1, run 1 of 2?" in check.text
         assert "warning-banner" in check.text
+        # Assign with no activity is refused, not taken as marked done.
+        empty = app_client.post(f"{run1}/assign", headers=HTMX, data={"activity_id": ""})
+        assert empty.status_code == 422
+        assert "Choose an activity." in empty.text
+        assert ">0 of 2 runs<" in empty.text
         assigned = app_client.post(
             f"{run1}/assign", headers=HTMX, data={"activity_id": activity_id}
         )
