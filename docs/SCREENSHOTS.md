@@ -54,6 +54,8 @@ Sam's live run in the `live` image is started for that image and ended straight 
    scripts/mobile-screenshots.sh live_run              # only this one
    ```
 
+   On Windows, run the script from Git Bash. It finds adb and Flutter in their usual places (`%LOCALAPPDATA%\Android\Sdk`, `C:\git\flutter`); otherwise set `ADB` and `FLUTTER` to their paths.
+
    The phone images are `run_plan`, `history`, `activity`, `live_run` and `connected_devices` (the list is in `screenshots_test.dart`). Each run installs a debug build on the emulator. The app runs in a sandbox, so it doesn't read or change anything saved on the emulator.
 
 4. Look at each image, then stop the stack. The demo data is lost when it stops.

@@ -191,9 +191,13 @@ void main() {
       // Off, so the run never appears on the demo server as a live one.
       'live_upload_enabled': 'false',
     });
-    out = Directory(
-      '${await PathProviderPlatform.instance.getExternalStoragePath()}/screenshots',
-    )..createSync(recursive: true);
+    final shared = await PathProviderPlatform.instance.getExternalStoragePath();
+    if (shared == null) {
+      throw TestFailure(
+        'No shared storage folder for the images on this device.',
+      );
+    }
+    out = Directory('$shared/screenshots')..createSync(recursive: true);
     PathProviderPlatform.instance = _SandboxPathProvider(
       Directory.systemTemp.createTempSync('sat_screenshots').path,
     );

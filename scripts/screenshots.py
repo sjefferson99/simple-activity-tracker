@@ -637,11 +637,18 @@ def connect():
 
     alex = Api(ATHLETE[0], PASSWORD)
     expected = {demo.title for demo in demos()}
-    found = {a["title"] for a in alex.call("GET", "/activities?limit=200")["activities"]}
-    if not found or not found <= expected:
+    activities = alex.call("GET", "/activities?limit=200")["activities"]
+    if not {a["title"] for a in activities} <= expected:
         sys.exit(
             "The demo account holds activities this script didn't make. Start a fresh "
             "throwaway stack: see docs/SCREENSHOTS.md."
+        )
+    # A seed that stopped partway leaves activities or Sam missing.
+    shared = admin.call("GET", "/admin/users")
+    if len(activities) != len(demos()) or FRIEND[0] not in {u["email"] for u in shared}:
+        sys.exit(
+            "The demo data is incomplete: an earlier seed stopped partway. Restart the "
+            "throwaway stack (down, then up) and run this again."
         )
     return alex
 
