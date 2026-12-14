@@ -904,3 +904,13 @@ class TestRepeatBlocks:
         assert response.status_code == 200
         assert 'name="entry_kind" value="repeat"' not in response.text
         assert response.text.count('name="split_size"') == 4
+
+
+def test_stylesheet_turns_off_scroll_anchoring(app_client):
+    # Issue #315: every editor change swaps the whole form, and htmx inserts
+    # the new copy above the old one. With scroll anchoring on, Chrome
+    # followed the old copy down and left the page at its bottom.
+    css = app_client.get("/static/app.css").text
+    body_rule = re.search(r"(?m)^body \{([^}]*)\}", css)
+    assert body_rule is not None
+    assert "overflow-anchor: none;" in body_rule.group(1)

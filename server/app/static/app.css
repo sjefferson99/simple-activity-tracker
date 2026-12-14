@@ -14,7 +14,11 @@
 
 * { box-sizing: border-box; }
 
+/* No scroll anchoring (issue #315). htmx's innerHTML swap inserts the new
+   content above the old before removing it; Chrome kept the old content in
+   view, then the removal clamped the page to its bottom. */
 body {
+  overflow-anchor: none;
   margin: 0;
   background: var(--bg);
   color: var(--text);
