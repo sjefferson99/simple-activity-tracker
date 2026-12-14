@@ -1,0 +1,356 @@
+"""Training plan web pages (issue #311, docs/TRAINING-PLANS-PLAN.md §3.3): the
+list, the editor, a training plan's page and the activity page's "Count
+toward a training plan"."""
+
+import re
+
+from tests.conftest import HTMX, upload_sample_activity, web_login
+from tests.test_training_plans_api import _create, _run_plan, _start, _tick
+
+_ADMIN = ("admin@example.com", "admin-password-123")
+
+
+def _login(client) -> None:
+    web_login(client, *_ADMIN)
+
+
+def _form(**fields):
+    data = {"plan_id": "", "name": "C25K", "description": ""}
+    data.update(fields)
+    return data
+
+
+class TestAccess:
+    def test_signed_out_redirects(self, app_client):
+        for path in ("/training-plans", "/training-plans/new"):
+            response = app_client.get(path, follow_redirects=False)
+            assert response.status_code == 303
+            assert response.headers["location"] == "/login"
+
+    def test_mutations_need_the_htmx_header(self, app_client, auth_headers):
+        _login(app_client)
+        assert app_client.post("/training-plans", data=_form()).status_code == 403
+        assert app_client.delete("/training-plans/x").status_code == 403
+        assert app_client.post("/training-plans/x/start").status_code == 403
+        assert app_client.delete("/training-plans/completions/x").status_code == 403
+        assert app_client.post("/activities/x/training-plans", data={}).status_code == 403
+
+    def test_nav_has_training_plans(self, app_client, auth_headers):
+        _login(app_client)
+        assert 'href="/training-plans"' in app_client.get("/training-plans").text
+
+    def test_another_users_plan_is_not_found(self, app_client, auth_headers):
+        from tests.conftest import OTHER_USER_PASSWORD, create_user
+
+        w1 = _run_plan(app_client, auth_headers, "3k")
+        plan = _create(app_client, auth_headers, [{"split_config_id": w1, "repeats": 1}])
+        create_user("other@example.com", "Other")
+        web_login(app_client, "other@example.com", OTHER_USER_PASSWORD)
+        assert app_client.get(f"/training-plans/{plan['id']}").status_code == 404
+        response = app_client.delete(f"/training-plans/{plan['id']}", headers=HTMX)
+        assert response.status_code == 404
+
+
+class TestEditor:
+    def test_create(self, app_client, auth_headers):
+        w1 = _run_plan(app_client, auth_headers, "3k")
+        _login(app_client)
+        page = app_client.get("/training-plans/new")
+        assert page.status_code == 200
+        assert f'value="{w1}"' in page.text
+        assert '<optgroup label="My run plans">' in page.text
+        response = app_client.post(
+            "/training-plans",
+            headers=HTMX,
+            data=_form(
+                description="Nine weeks",
+                step_id=["", ""],
+                step_config=[w1, w1],
+                step_repeats=["3", "2"],
+                step_label=["Week 1", ""],
+            ),
+        )
+        assert response.status_code == 200, response.text
+        location = response.headers["HX-Redirect"]
+        assert re.fullmatch(r"/training-plans/[0-9a-f-]{36}", location)
+        page = app_client.get(location).text
+        assert "Nine weeks" in page
+        assert "Week 1" in page
+        assert "Step 2" in page
+        assert "Not started" in page
+
+    def test_errors_rerender_with_what_was_typed(self, app_client, auth_headers):
+        w1 = _run_plan(app_client, auth_headers, "3k")
+        _login(app_client)
+        bad_repeats = app_client.post(
+            "/training-plans",
+            headers=HTMX,
+            data=_form(step_id=[""], step_config=[w1], step_repeats=["x"], step_label=["Wk"]),
+        )
+        assert bad_repeats.status_code == 400
+        assert "Step 1: repeat it between 1 and 50 times." in bad_repeats.text
+        assert 'value="Wk"' in bad_repeats.text
+        no_run_plan = app_client.post(
+            "/training-plans",
+            headers=HTMX,
+            data=_form(step_id=[""], step_config=[""], step_repeats=["1"], step_label=[""]),
+        )
+        assert no_run_plan.status_code == 400
+        assert "Step 1: choose a run plan." in no_run_plan.text
+        no_name = app_client.post("/training-plans", headers=HTMX, data=_form(name=" "))
+        assert no_name.status_code == 400
+
+    def test_name_conflict(self, app_client, auth_headers):
+        _create(app_client, auth_headers, [])
+        _login(app_client)
+        response = app_client.post("/training-plans", headers=HTMX, data=_form())
+        assert response.status_code == 409
+        assert "already exists" in response.text
+
+    def test_add_remove_and_move_steps(self, app_client, auth_headers):
+        w1 = _run_plan(app_client, auth_headers, "3k")
+        _login(app_client)
+        base = {
+            "step_id": ["", ""],
+            "step_config": [w1, ""],
+            "step_repeats": ["3", "1"],
+            "step_label": ["A", "B"],
+        }
+
+        def labels(op: str) -> list[str]:
+            response = app_client.post(
+                "/training-plans/editor/steps", headers=HTMX, data={"op": op, **base}
+            )
+            assert response.status_code == 200
+            return re.findall(r'name="step_label" value="([^"]*)"', response.text)
+
+        assert labels("add") == ["A", "B", ""]
+        assert labels("remove-0") == ["B"]
+        assert labels("up-1") == ["B", "A"]
+        assert labels("down-0") == ["B", "A"]
+        assert labels("down-1") == ["A", "B"]  # already last
+
+    def test_edit_saves_the_step_list(self, app_client, auth_headers):
+        w1 = _run_plan(app_client, auth_headers, "3k")
+        w2 = _run_plan(app_client, auth_headers, "5k")
+        plan = _create(
+            app_client,
+            auth_headers,
+            [{"split_config_id": w1, "repeats": 1}, {"split_config_id": w2, "repeats": 1}],
+        )
+        _start(app_client, auth_headers, plan["id"])
+        _login(app_client)
+        page = app_client.get(f"/training-plans/{plan['id']}/edit").text
+        assert 'data-testid="active-note"' in page
+        first, second = (s["id"] for s in plan["steps"])
+        response = app_client.post(
+            "/training-plans",
+            headers=HTMX,
+            data=_form(
+                plan_id=plan["id"],
+                name="C25K",
+                step_id=[second],
+                step_config=[w2],
+                step_repeats=["2"],
+                step_label=["Only"],
+            ),
+        )
+        assert response.status_code == 200, response.text
+        got = app_client.get(f"/api/v1/training-plans/{plan['id']}", headers=auth_headers).json()
+        assert [(s["id"], s["repeats"], s["label"]) for s in got["steps"]] == [(second, 2, "Only")]
+        assert first not in {s["id"] for s in got["steps"]}
+
+    def test_missing_run_plan_asks_for_one(self, app_client, auth_headers):
+        w1 = _run_plan(app_client, auth_headers, "3k")
+        plan = _create(app_client, auth_headers, [{"split_config_id": w1, "repeats": 1}])
+        app_client.delete(f"/api/v1/split-configs/{w1}", headers=auth_headers)
+        _login(app_client)
+        assert (
+            "Run plan missing: choose one"
+            in app_client.get(f"/training-plans/{plan['id']}/edit").text
+        )
+        assert (
+            'data-testid="run-plan-missing"' in app_client.get(f"/training-plans/{plan['id']}").text
+        )
+
+
+class TestPlanPage:
+    def _plan(self, app_client, auth_headers, size: str = "5k"):
+        run_plan = _run_plan(app_client, auth_headers, size)
+        plan = _create(
+            app_client, auth_headers, [{"split_config_id": run_plan, "repeats": 2, "label": "Wk 1"}]
+        )
+        _login(app_client)
+        return plan, plan["steps"][0]["id"]
+
+    def test_start_mark_a_run_done_and_uncheck(self, app_client, auth_headers):
+        plan, step_id = self._plan(app_client, auth_headers)
+        started = app_client.post(f"/training-plans/{plan['id']}/start", headers=HTMX)
+        assert started.status_code == 200
+        assert "In progress" in started.text
+        assert 'data-testid="next"' in started.text
+        # One row per run, each with its own buttons.
+        assert started.text.count('data-testid="run"') == 2
+        assert 'data-testid="extra-runs-help"' in started.text
+        attempt_id = re.search(r"/training-plans/attempts/([0-9a-f-]{36})/", started.text)[1]
+        run2 = f"/training-plans/attempts/{attempt_id}/steps/{step_id}/runs/2"
+        done = app_client.post(f"{run2}/done", headers=HTMX)
+        assert "Marked done" in done.text
+        assert ">1 of 2 runs<" in done.text
+        assert ">1 of 2 done<" in done.text
+        assert 'aria-label="Wk 1, run 2 done"' in done.text
+        assert 'aria-label="Wk 1, run 1 not done"' in done.text
+        # A marked-done run is unchecked (red button, the app's own dialog).
+        assert 'data-confirm-label="Uncheck"' in done.text
+        assert '<button class="danger small"' in done.text
+        # Done again: an extra run, kept with it.
+        again = app_client.post(f"{run2}/done", headers=HTMX)
+        assert 'data-testid="extra-run"' in again.text
+        assert ">1 of 2 runs<" in again.text
+        completion_id = re.search(r"/training-plans/completions/([0-9a-f-]{36})", done.text)[1]
+        unchecked = app_client.delete(f"/training-plans/completions/{completion_id}", headers=HTMX)
+        assert 'data-testid="extra-run"' not in unchecked.text
+        assert ">1 of 2 runs<" in unchecked.text
+        assert (
+            app_client.post(
+                f"/training-plans/attempts/{attempt_id}/steps/{step_id}/runs/3/done", headers=HTMX
+            ).status_code
+            == 409
+        )
+        restart = app_client.post(f"/training-plans/{plan['id']}/start", headers=HTMX)
+        assert restart.status_code == 409
+        assert "already been started" in restart.text
+
+    def test_assign_shows_the_tolerance_first(self, app_client, auth_headers, sample_gpx_bytes):
+        plan, step_id = self._plan(app_client, auth_headers)
+        attempt_id = _start(app_client, auth_headers, plan["id"]).json()["id"]
+        activity_id = upload_sample_activity(app_client, auth_headers, sample_gpx_bytes).json()[
+            "id"
+        ]
+        run1 = f"/training-plans/attempts/{attempt_id}/steps/{step_id}/runs/1"
+        panel = app_client.get(f"{run1}/assign")
+        # A list in the page with distance and time, not a select.
+        assert f'type="radio" name="activity_id" value="{activity_id}"' in panel.text
+        assert "<select" not in panel.text
+        assert "3.02 km" in panel.text
+        assert "14:59" in panel.text
+        check = app_client.post(f"{run1}/check", headers=HTMX, data={"activity_id": activity_id})
+        assert check.status_code == 200
+        assert "didn&#39;t match the plan (40% short)" in check.text
+        assert "Wk 1, run 1 of 2?" in check.text
+        assert "warning-banner" in check.text
+        assigned = app_client.post(
+            f"{run1}/assign", headers=HTMX, data={"activity_id": activity_id}
+        )
+        assert assigned.status_code == 200
+        assert 'data-testid="tick-warning"' in assigned.text
+        assert f'href="/activities/{activity_id}"' in assigned.text
+        # An activity's tick is unlinked, not unchecked.
+        assert 'data-confirm-label="Unlink"' in assigned.text
+        # Once counted, it isn't offered again for this attempt.
+        panel = app_client.get(f"{run1}/assign")
+        assert f'value="{activity_id}"' not in panel.text
+        listing = app_client.get("/training-plans").text
+        assert 'data-testid="warnings"' in listing
+        assert "1 of 2" in listing
+        assert "Wk 1, run 2 of 2" in listing
+
+    def test_abandon_and_previous_attempts(self, app_client, auth_headers):
+        plan, step_id = self._plan(app_client, auth_headers)
+        attempt_id = _start(app_client, auth_headers, plan["id"]).json()["id"]
+        _tick(app_client, auth_headers, attempt_id, step_id)
+        abandoned = app_client.post(f"/training-plans/attempts/{attempt_id}/abandon", headers=HTMX)
+        assert "Not started" in abandoned.text
+        assert 'data-testid="previous-attempts"' in abandoned.text
+        previous = app_client.get(f"/training-plans/{plan['id']}?attempt={attempt_id}")
+        assert 'data-testid="previous-attempt"' in previous.text
+        assert "Abandoned" in previous.text
+        assert "Marked done" in previous.text
+        # An abandoned attempt offers no new ticks.
+        assert "/done" not in previous.text
+
+    def test_delete(self, app_client, auth_headers):
+        plan, _step_id = self._plan(app_client, auth_headers)
+        _start(app_client, auth_headers, plan["id"])
+        page = app_client.get(f"/training-plans/{plan['id']}").text
+        assert "and its 1 attempt?" in page
+        response = app_client.delete(f"/training-plans/{plan['id']}", headers=HTMX)
+        assert response.headers["HX-Redirect"] == "/training-plans"
+        assert app_client.get(f"/training-plans/{plan['id']}").status_code == 404
+
+
+class TestActivityPage:
+    def test_count_toward_a_training_plan(self, app_client, auth_headers, sample_gpx_bytes):
+        run_plan = _run_plan(app_client, auth_headers, "3k")
+        plan = _create(
+            app_client, auth_headers, [{"split_config_id": run_plan, "repeats": 3, "label": "Wk 1"}]
+        )
+        attempt_id = _start(app_client, auth_headers, plan["id"]).json()["id"]
+        step_id = plan["steps"][0]["id"]
+        activity_id = upload_sample_activity(app_client, auth_headers, sample_gpx_bytes).json()[
+            "id"
+        ]
+        _login(app_client)
+        page = app_client.get(f"/activities/{activity_id}").text
+        target = f"{attempt_id}:{step_id}"
+        assert f'value="{target}" selected' in page
+        assert "Wk 1 (0 of 3 done)" in page
+        check = app_client.post(
+            f"/activities/{activity_id}/training-plans/check", headers=HTMX, data={"target": target}
+        )
+        assert "matched the plan" in check.text
+        assert "Wk 1, run 1 of 3?" in check.text
+        assert "info-banner" in check.text
+        counted = app_client.post(
+            f"/activities/{activity_id}/training-plans",
+            headers=HTMX,
+            data={"attempt_id": attempt_id, "step_id": step_id, "repeat": "1"},
+        )
+        assert counted.status_code == 200
+        assert "Wk 1, run 1 of 3" in counted.text
+        assert 'data-confirm-label="Unlink"' in counted.text
+        assert 'data-testid="activity-tick"' in counted.text
+        assert "C25K" in counted.text
+        # Already counted in that attempt, so the picker has nothing left.
+        assert 'name="target"' not in counted.text
+        completion_id = re.search(
+            rf"/activities/{activity_id}/training-plans/([0-9a-f-]{{36}})", counted.text
+        )[1]
+        unchecked = app_client.delete(
+            f"/activities/{activity_id}/training-plans/{completion_id}", headers=HTMX
+        )
+        assert 'data-testid="activity-tick"' not in unchecked.text
+        assert 'name="target"' in unchecked.text
+
+    def test_no_training_plan_in_progress(self, app_client, auth_headers, sample_gpx_bytes):
+        activity_id = upload_sample_activity(app_client, auth_headers, sample_gpx_bytes).json()[
+            "id"
+        ]
+        _login(app_client)
+        assert "No training plan in progress." in app_client.get(f"/activities/{activity_id}").text
+
+
+def test_confirmations_use_the_apps_own_dialog(app_client, auth_headers):
+    _login(app_client)
+    page = app_client.get("/training-plans").text
+    assert '<dialog id="confirm-dialog"' in page
+    assert "htmx:confirm" in page
+
+
+def test_editor_inputs_are_styled_like_the_rest(app_client, auth_headers):
+    _login(app_client)
+    page = app_client.get("/training-plans/new").text
+    assert '<input type="text" id="tp-name"' in page
+    assert '<input type="text" name="step_label"' in page
+    assert '<input type="number" name="step_repeats"' in page
+
+
+def test_run_plans_page_says_which_training_plans_use_one(app_client, auth_headers):
+    run_plan = _run_plan(app_client, auth_headers, "3k")
+    _create(app_client, auth_headers, [{"split_config_id": run_plan, "repeats": 1}])
+    _login(app_client)
+    page = app_client.get("/split-configs").text
+    assert "Used by training plan: C25K" in page
+    assert "C25K will show &quot;run plan missing&quot; for it." in page
+    deleted = app_client.delete(f"/split-configs/{run_plan}", headers=HTMX)
+    assert deleted.status_code == 200

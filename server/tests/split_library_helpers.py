@@ -127,3 +127,57 @@ def default_repo_files() -> dict[str, bytes]:
         "splits/intervals/fartlek.json": config_file("Fartlek", INTERVAL),
         "README.md": b"not a split",
     }
+
+
+def make_template(name: str, email: str = "admin@example.com") -> str:
+    """A template run plan in an enabled folder of a non-default repo the
+    user subscribes to, written straight to the database (no fetch). Returns
+    its id."""
+    from datetime import UTC, datetime
+
+    from sqlalchemy import select
+
+    from app.db import get_session_factory
+    from app.models import SplitConfig, SplitSource, SplitSourceFolder, User
+
+    now = datetime.now(UTC)
+    with get_session_factory()() as session:
+        user = session.execute(select(User).where(User.email == email)).scalar_one()
+        source = session.execute(
+            select(SplitSource).where(SplitSource.user_id == user.id)
+        ).scalar_one_or_none()
+        if source is None:
+            source = SplitSource(
+                user_id=user.id,
+                name="Test repo",
+                url="https://github.com/example/splits",
+                host_kind="github",
+                ref="main",
+                path="",
+                token=None,
+                enabled=True,
+                is_default=False,
+                warnings=[],
+                created_at=now,
+                last_attempt_at=now,
+            )
+            session.add(source)
+            session.flush()
+            session.add(
+                SplitSourceFolder(
+                    source_id=source.id, folder="plans", display_name="Plans", enabled=True
+                )
+            )
+        config = SplitConfig(
+            user_id=user.id,
+            source_id=source.id,
+            name=name,
+            folder="plans",
+            source_path=f"plans/{name}.json",
+            plan=plan_time((60, None), (90, None)),
+            created_at=now,
+            updated_at=now,
+        )
+        session.add(config)
+        session.commit()
+        return config.id

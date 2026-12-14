@@ -1,0 +1,41 @@
+{# The editor's step list. Every button posts the whole form to
+   /training-plans/editor/steps with its `op`, which re-renders this list with
+   every typed value kept. Nothing is saved until Save. #}
+<table class="tp-steps-editor">
+  <thead><tr><th>#</th><th>Label <span class="muted">(optional)</span></th><th>Run plan</th><th>Times</th><th></th></tr></thead>
+  <tbody>
+    {% for row in rows %}
+    <tr data-testid="step-row">
+      <td>{{ loop.index }}<input type="hidden" name="step_id" value="{{ row.step_id }}"></td>
+      <td><input type="text" name="step_label" value="{{ row.label }}" maxlength="100" aria-label="Step {{ loop.index }} label" placeholder="Week {{ loop.index }}"></td>
+      <td>
+        <select name="step_config" aria-label="Step {{ loop.index }} run plan">
+          {% if not row.config_id %}<option value="" selected>{{ "Run plan missing: choose one" if row.step_id else "Choose a run plan" }}</option>{% endif %}
+          {% for group in groups %}
+          <optgroup label="{{ group.title }}">
+            {% for option in group.options %}
+            <option value="{{ option.id }}" {% if option.id == row.config_id %}selected{% endif %}>{{ option.name }}</option>
+            {% endfor %}
+          </optgroup>
+          {% endfor %}
+        </select>
+      </td>
+      <td><input type="number" name="step_repeats" value="{{ row.repeats }}" min="1" max="{{ repeats_max }}" aria-label="Step {{ loop.index }} times"></td>
+      <td class="text-right">
+        {% set i = loop.index0 %}
+        <button type="button" class="secondary" name="op" value="up-{{ i }}" aria-label="Move step {{ loop.index }} up"
+                hx-post="/training-plans/editor/steps" hx-include="#training-plan-form" hx-target="#training-plan-steps"
+                {% if loop.first %}disabled{% endif %}>↑</button>
+        <button type="button" class="secondary" name="op" value="down-{{ i }}" aria-label="Move step {{ loop.index }} down"
+                hx-post="/training-plans/editor/steps" hx-include="#training-plan-form" hx-target="#training-plan-steps"
+                {% if loop.last %}disabled{% endif %}>↓</button>
+        <button type="button" class="secondary" name="op" value="remove-{{ i }}"
+                hx-post="/training-plans/editor/steps" hx-include="#training-plan-form" hx-target="#training-plan-steps">Remove</button>
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% if not rows %}<p class="muted">No steps yet.</p>{% endif %}
+<button type="button" class="secondary" name="op" value="add"
+        hx-post="/training-plans/editor/steps" hx-include="#training-plan-form" hx-target="#training-plan-steps">Add step</button>

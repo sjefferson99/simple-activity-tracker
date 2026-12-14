@@ -48,3 +48,12 @@ requires that the server didn't silently ignore any field.
   (`mobile/test/domain/tracking/heart_rate_zones_test.dart`) both check it.
   Regenerate after a deliberate model change, on both sides at once, with
   `uv run python -m tests.fixtures.generate_hr_zones_contract` from `server/`.
+- `training-plan-tolerance/vectors.json`: whether an activity matched a
+  training plan step's run plan (issue #311, docs/TRAINING-PLANS-PLAN.md §2.3)
+  for a spread of run plans and activity totals: verdict, planned, actual,
+  unit and ratio. Planned sizes are added left to right as plain floats (not
+  a compensated sum). The server (`server/tests/test_training_plan_tolerance.py`)
+  and the app (part 2, #312) both check it. Regenerate after a deliberate rule
+  change, on both sides at once, with
+  `uv run python -m tests.fixtures.generate_training_plan_tolerance_contract`
+  from `server/`.

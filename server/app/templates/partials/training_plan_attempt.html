@@ -1,0 +1,137 @@
+{# A training plan's steps, one row per run, and the shown attempt's ticks
+   (issue #311). Re-rendered whole by every action on the page: start,
+   abandon, mark done, assign, uncheck/unlink. #}
+{% macro when(dt) %}<time class="local-time" data-format="date" datetime="{{ dt.isoformat() }}">{{ dt.date() }}</time>{% endmacro %}
+{% macro tick_line(tick, extra=False) %}
+<div class="tp-tick{% if not tick.counted %} muted{% endif %}" data-testid="tick">
+  <span>{% if tick.activity %}<a href="/activities/{{ tick.activity.id }}">{{ tick.activity.title or tick.activity.activity_type.capitalize() }}</a>{% else %}Marked done{% endif %}
+  · {{ when(tick.completion.completed_at) }}
+  {%- if tick.message %} <span class="{{ 'tp-warning' if tick.warning else 'muted' }}"{% if tick.warning %} data-testid="tick-warning"{% endif %}>· {{ tick.message }}</span>{% endif %}
+  {%- if extra %} <span class="badge" data-testid="extra-run">Extra run</span>{% endif %}</span>
+  <button class="danger small"
+          hx-delete="/training-plans/completions/{{ tick.completion.id }}"
+          hx-target="#training-plan-attempt"
+          {% if tick.activity %}
+          hx-confirm="Unlink {{ tick.activity.title or 'this activity' }} from this run? The activity itself is kept."
+          data-confirm-label="Unlink"
+          {% else %}
+          hx-confirm="Uncheck this run?"
+          data-confirm-label="Uncheck"
+          {% endif %}>{{ "Unlink" if tick.activity else "Uncheck" }}</button>
+</div>
+{% endmacro %}
+{% if error %}<div class="error-banner" role="alert">{{ error }}</div>{% endif %}
+{% set editable = attempt is not none and attempt.status != "abandoned" %}
+{% set in_progress = attempt is not none and attempt.status == "active" %}
+<div class="card">
+  {% if attempt %}
+  {% if viewing_previous %}
+  <div class="info-banner" data-testid="previous-attempt">
+    <p>A previous attempt: started {{ when(attempt.started_at) }}{% if attempt.ended_at %},
+    {{ "completed" if attempt.status == "completed" else "abandoned" }} {{ when(attempt.ended_at) }}{% endif %}.</p>
+    <div class="toolbar"><a class="secondary button" href="/training-plans/{{ plan.id }}">Back to {{ "the current attempt" if active else "the training plan" }}</a></div>
+  </div>
+  {% endif %}
+  <div class="toolbar">
+    <h2 style="margin: 0;">{% if attempt.status == "completed" %}Completed{% elif attempt.status == "abandoned" %}Abandoned{% else %}In progress{% endif %}</h2>
+    <span class="muted">Started {{ when(attempt.started_at) }}</span>
+    <progress value="{{ progress.done }}" max="{{ progress.total or 1 }}" aria-label="Progress"></progress>
+    <span data-testid="progress">{{ progress.done }} of {{ progress.total }} runs</span>
+    {% if progress.warnings %}<span class="tp-warning" data-testid="warnings">{{ progress.warnings }} didn't match the plan</span>{% endif %}
+    {% if attempt.status == "active" %}
+    <button class="danger"
+            hx-post="/training-plans/attempts/{{ attempt.id }}/abandon"
+            hx-target="#training-plan-attempt"
+            hx-confirm="Abandon this attempt? Its ticks are kept as history, and you can start the training plan again."
+            data-confirm-label="Abandon">Abandon</button>
+    {% endif %}
+  </div>
+  {% else %}
+  <div class="toolbar">
+    <h2 style="margin: 0;">Not started</h2>
+    {% if steps %}
+    <button hx-post="/training-plans/{{ plan.id }}/start" hx-target="#training-plan-attempt">Start</button>
+    {% else %}
+    <span class="muted">Add a step to start this training plan.</span>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+
+{% if editable %}
+<p class="muted tp-help" data-testid="extra-runs-help">Tick off any run, in any order. Ran one more
+than once, to catch up or to get closer to the full distance? Mark it done or assign another
+activity again: the extra run is kept with it, and the run still counts once.</p>
+{% endif %}
+
+{% for view in steps %}
+<div class="card tp-step{% if view.is_next and in_progress %} tp-next{% endif %}" data-testid="step">
+  <div class="tp-step-header">
+    <div>
+      <h3>{{ view.title }}
+        {% if view.is_next and in_progress %}<span class="badge" data-testid="next">Next</span>{% endif %}
+        {% if view.done %}<span class="badge type-cycling">Done</span>{% endif %}</h3>
+      <div>
+        {% if view.run_plan_id %}<a href="/split-configs/{{ view.run_plan_id }}/edit">{{ view.run_plan_name }}</a>{% else %}<span class="tp-warning" data-testid="run-plan-missing">Run plan missing</span>{% endif %}
+        {% if view.run_plan_status == "hidden" %}<span class="badge" data-testid="run-plan-hidden">Hidden</span>{% endif %}
+        {% if view.run_plan_summary_plan %}<span class="muted">· {{ view.run_plan_summary_plan | split_plan_summary(core_paces) }}</span>{% endif %}
+      </div>
+    </div>
+    {% if attempt %}<span class="muted" data-testid="step-progress">{{ view.done_count }} of {{ view.step.repeats }} done</span>{% endif %}
+  </div>
+  <table class="tp-runs">
+    <tbody>
+      {% for run in view.runs %}
+      <tr data-testid="run"{% if run.is_next and in_progress %} class="tp-next-run"{% endif %}>
+        <td class="tp-run-check"><input type="checkbox" disabled {% if run.done %}checked{% endif %}
+            aria-label="{{ view.title }}, run {{ run.number }}{{ ' done' if run.done else ' not done' }}"></td>
+        <td class="tp-run-name">Run {{ run.number }}{% if run.is_next and in_progress %} <span class="badge">Next</span>{% endif %}</td>
+        <td class="tp-run-ticks">
+          {% for tick in run.ticks %}{{ tick_line(tick, extra=not loop.first) }}{% endfor %}
+        </td>
+        {% if editable %}
+        <td class="text-right tp-run-actions">
+          <button class="secondary small"
+                  hx-post="/training-plans/attempts/{{ attempt.id }}/steps/{{ view.step.id }}/runs/{{ run.number }}/done"
+                  hx-target="#training-plan-attempt"
+                  title="A run you didn't track in this app">Mark done</button>
+          <button class="secondary small"
+                  hx-get="/training-plans/attempts/{{ attempt.id }}/steps/{{ view.step.id }}/runs/{{ run.number }}/assign"
+                  hx-target="#tp-assign-{{ view.step.id }}-{{ run.number }}">Assign activity</button>
+        </td>
+        {% endif %}
+      </tr>
+      {% if editable %}
+      <tr class="tp-assign-row"><td colspan="4"><div id="tp-assign-{{ view.step.id }}-{{ run.number }}"></div></td></tr>
+      {% endif %}
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if view.beyond %}
+  <div class="tp-beyond">
+    <p class="muted">Runs past this step's {{ view.step.repeats }} (kept from before it was shortened):</p>
+    {% for tick in view.beyond %}{{ tick_line(tick) }}{% endfor %}
+  </div>
+  {% endif %}
+</div>
+{% endfor %}
+{% if not steps %}<div class="card"><p class="muted">No steps yet. <a href="/training-plans/{{ plan.id }}/edit">Add some</a>.</p></div>{% endif %}
+
+{% if removed_ticks %}
+<div class="card">
+  <h3>Ticks on removed steps</h3>
+  {% for tick in removed_ticks %}{{ tick_line(tick) }}{% endfor %}
+</div>
+{% endif %}
+
+{% if previous %}
+<div class="card" data-testid="previous-attempts">
+  <h2>Previous attempts</h2>
+  <ul>
+    {% for item in previous %}
+    <li><a href="/training-plans/{{ plan.id }}?attempt={{ item.attempt.id }}">Started {{ when(item.attempt.started_at) }}</a>:
+      {{ item.attempt.status }}{% if item.attempt.ended_at %} {{ when(item.attempt.ended_at) }}{% endif %}, {{ item.done }} of {{ item.total }} runs</li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}

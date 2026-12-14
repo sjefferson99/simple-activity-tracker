@@ -1,0 +1,1003 @@
+{
+  "_about": "Did an activity match a training plan step's run plan (issue #311, docs/TRAINING-PLANS-PLAN.md section 2.3): in tolerance when actual >= planned * (1 - tolerance). planned/actual are seconds for time_min, metres otherwise; ratio = actual / planned. App and server must give these. See contract/README.md.",
+  "tolerance": 0.05,
+  "verdicts": [
+    "in_tolerance",
+    "too_short",
+    "no_check"
+  ],
+  "cases": [
+    {
+      "name": "time: exactly as planned",
+      "plan": {
+        "split_type": "time_min",
+        "split_value": 1,
+        "rolling_target_mps": null,
+        "custom_splits": [
+          [
+            300,
+            null
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            300,
+            null
+          ]
+        ]
+      },
+      "timer_seconds": 1800.0,
+      "distance_meters": 4000.0,
+      "verdict": "in_tolerance",
+      "planned": 1800.0,
+      "actual": 1800.0,
+      "unit": "seconds",
+      "ratio": 1.0
+    },
+    {
+      "name": "time: exactly 5% short",
+      "plan": {
+        "split_type": "time_min",
+        "split_value": 1,
+        "rolling_target_mps": null,
+        "custom_splits": [
+          [
+            300,
+            null
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            300,
+            null
+          ]
+        ]
+      },
+      "timer_seconds": 1710.0,
+      "distance_meters": 4000.0,
+      "verdict": "in_tolerance",
+      "planned": 1800.0,
+      "actual": 1710.0,
+      "unit": "seconds",
+      "ratio": 0.95
+    },
+    {
+      "name": "time: just over 5% short",
+      "plan": {
+        "split_type": "time_min",
+        "split_value": 1,
+        "rolling_target_mps": null,
+        "custom_splits": [
+          [
+            300,
+            null
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            300,
+            null
+          ]
+        ]
+      },
+      "timer_seconds": 1709.9,
+      "distance_meters": 4000.0,
+      "verdict": "too_short",
+      "planned": 1800.0,
+      "actual": 1709.9,
+      "unit": "seconds",
+      "ratio": 0.9499444444444445
+    },
+    {
+      "name": "time: 12% short",
+      "plan": {
+        "split_type": "time_min",
+        "split_value": 1,
+        "rolling_target_mps": null,
+        "custom_splits": [
+          [
+            300,
+            null
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            300,
+            null
+          ]
+        ]
+      },
+      "timer_seconds": 1584.0,
+      "distance_meters": 4000.0,
+      "verdict": "too_short",
+      "planned": 1800.0,
+      "actual": 1584.0,
+      "unit": "seconds",
+      "ratio": 0.88
+    },
+    {
+      "name": "time: longer is always fine",
+      "plan": {
+        "split_type": "time_min",
+        "split_value": 1,
+        "rolling_target_mps": null,
+        "custom_splits": [
+          [
+            300,
+            null
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            300,
+            null
+          ]
+        ]
+      },
+      "timer_seconds": 2400.0,
+      "distance_meters": 4000.0,
+      "verdict": "in_tolerance",
+      "planned": 1800.0,
+      "actual": 2400.0,
+      "unit": "seconds",
+      "ratio": 1.3333333333333333
+    },
+    {
+      "name": "time: distance is ignored",
+      "plan": {
+        "split_type": "time_min",
+        "split_value": 1,
+        "rolling_target_mps": null,
+        "custom_splits": [
+          [
+            300,
+            null
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            300,
+            null
+          ]
+        ]
+      },
+      "timer_seconds": 1800.0,
+      "distance_meters": 0.0,
+      "verdict": "in_tolerance",
+      "planned": 1800.0,
+      "actual": 1800.0,
+      "unit": "seconds",
+      "ratio": 1.0
+    },
+    {
+      "name": "time: no timer",
+      "plan": {
+        "split_type": "time_min",
+        "split_value": 1,
+        "rolling_target_mps": null,
+        "custom_splits": [
+          [
+            300,
+            null
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            300,
+            null
+          ]
+        ]
+      },
+      "timer_seconds": null,
+      "distance_meters": 4000.0,
+      "verdict": "no_check",
+      "planned": 1800.0,
+      "actual": null,
+      "unit": "seconds",
+      "ratio": null
+    },
+    {
+      "name": "time: zero",
+      "plan": {
+        "split_type": "time_min",
+        "split_value": 1,
+        "rolling_target_mps": null,
+        "custom_splits": [
+          [
+            300,
+            null
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            60,
+            2.6
+          ],
+          [
+            90,
+            1.5
+          ],
+          [
+            300,
+            null
+          ]
+        ]
+      },
+      "timer_seconds": 0.0,
+      "distance_meters": 0.0,
+      "verdict": "too_short",
+      "planned": 1800.0,
+      "actual": 0.0,
+      "unit": "seconds",
+      "ratio": 0.0
+    },
+    {
+      "name": "time: sizes add left to right, so 0.57 is just short",
+      "plan": {
+        "split_type": "time_min",
+        "split_value": 1,
+        "rolling_target_mps": null,
+        "custom_splits": [
+          [
+            0.1,
+            null
+          ],
+          [
+            0.2,
+            null
+          ],
+          [
+            0.3,
+            null
+          ]
+        ]
+      },
+      "timer_seconds": 0.57,
+      "distance_meters": null,
+      "verdict": "too_short",
+      "planned": 0.6000000000000001,
+      "actual": 0.57,
+      "unit": "seconds",
+      "ratio": 0.9499999999999997
+    },
+    {
+      "name": "km: exactly as planned",
+      "plan": {
+        "split_type": "distance_km",
+        "split_value": 1,
+        "rolling_target_mps": null,
+        "custom_splits": [
+          [
+            1000,
+            3.0
+          ],
+          [
+            1000,
+            3.1
+          ],
+          [
+            1000,
+            null
+          ]
+        ]
+      },
+      "timer_seconds": 1500.0,
+      "distance_meters": 3000.0,
+      "verdict": "in_tolerance",
+      "planned": 3000.0,
+      "actual": 3000.0,
+      "unit": "meters",
+      "ratio": 1.0
+    },
+    {
+      "name": "km: exactly 5% short",
+      "plan": {
+        "split_type": "distance_km",
+        "split_value": 1,
+        "rolling_target_mps": null,
+        "custom_splits": [
+          [
+            1000,
+            3.0
+          ],
+          [
+            1000,
+            3.1
+          ],
+          [
+            1000,
+            null
+          ]
+        ]
+      },
+      "timer_seconds": 1500.0,
+      "distance_meters": 2850.0,
+      "verdict": "in_tolerance",
+      "planned": 3000.0,
+      "actual": 2850.0,
+      "unit": "meters",
+      "ratio": 0.95
+    },
+    {
+      "name": "km: just over 5% short",
+      "plan": {
+        "split_type": "distance_km",
+        "split_value": 1,
+        "rolling_target_mps": null,
+        "custom_splits": [
+          [
+            1000,
+            3.0
+          ],
+          [
+            1000,
+            3.1
+          ],
+          [
+            1000,
+            null
+          ]
+        ]
+      },
+      "timer_seconds": 1500.0,
+      "distance_meters": 2849.9,
+      "verdict": "too_short",
+      "planned": 3000.0,
+      "actual": 2849.9,
+      "unit": "meters",
+      "ratio": 0.9499666666666667
+    },
+    {
+      "name": "km: longer",
+      "plan": {
+        "split_type": "distance_km",
+        "split_value": 1,
+        "rolling_target_mps": null,
+        "custom_splits": [
+          [
+            1000,
+            3.0
+          ],
+          [
+            1000,
+            3.1
+          ],
+          [
+            1000,
+            null
+          ]
+        ]
+      },
+      "timer_seconds": 1500.0,
+      "distance_meters": 3500.0,
+      "verdict": "in_tolerance",
+      "planned": 3000.0,
+      "actual": 3500.0,
+      "unit": "meters",
+      "ratio": 1.1666666666666667
+    },
+    {
+      "name": "km: timer is ignored",
+      "plan": {
+        "split_type": "distance_km",
+        "split_value": 1,
+        "rolling_target_mps": null,
+        "custom_splits": [
+          [
+            1000,
+            3.0
+          ],
+          [
+            1000,
+            3.1
+          ],
+          [
+            1000,
+            null
+          ]
+        ]
+      },
+      "timer_seconds": 0.0,
+      "distance_meters": 3000.0,
+      "verdict": "in_tolerance",
+      "planned": 3000.0,
+      "actual": 3000.0,
+      "unit": "meters",
+      "ratio": 1.0
+    },
+    {
+      "name": "km: no distance",
+      "plan": {
+        "split_type": "distance_km",
+        "split_value": 1,
+        "rolling_target_mps": null,
+        "custom_splits": [
+          [
+            1000,
+            3.0
+          ],
+          [
+            1000,
+            3.1
+          ],
+          [
+            1000,
+            null
+          ]
+        ]
+      },
+      "timer_seconds": 1500.0,
+      "distance_meters": null,
+      "verdict": "no_check",
+      "planned": 3000.0,
+      "actual": null,
+      "unit": "meters",
+      "ratio": null
+    },
+    {
+      "name": "mi: sizes are metres",
+      "plan": {
+        "split_type": "distance_mi",
+        "split_value": 1,
+        "rolling_target_mps": null,
+        "custom_splits": [
+          [
+            1609.344,
+            null
+          ],
+          [
+            1609.344,
+            null
+          ]
+        ]
+      },
+      "timer_seconds": 1500.0,
+      "distance_meters": 3218.688,
+      "verdict": "in_tolerance",
+      "planned": 3218.688,
+      "actual": 3218.688,
+      "unit": "meters",
+      "ratio": 1.0
+    },
+    {
+      "name": "mi: short",
+      "plan": {
+        "split_type": "distance_mi",
+        "split_value": 1,
+        "rolling_target_mps": null,
+        "custom_splits": [
+          [
+            1609.344,
+            null
+          ],
+          [
+            1609.344,
+            null
+          ]
+        ]
+      },
+      "timer_seconds": 1500.0,
+      "distance_meters": 3000.0,
+      "verdict": "too_short",
+      "planned": 3218.688,
+      "actual": 3000.0,
+      "unit": "meters",
+      "ratio": 0.9320567883560009
+    },
+    {
+      "name": "rolling plan: no check",
+      "plan": {
+        "split_type": "distance_km",
+        "split_value": 1,
+        "rolling_target_mps": 3.2,
+        "custom_splits": []
+      },
+      "timer_seconds": 1500.0,
+      "distance_meters": 100.0,
+      "verdict": "no_check",
+      "planned": null,
+      "actual": null,
+      "unit": null,
+      "ratio": null
+    },
+    {
+      "name": "no run plan: no check",
+      "plan": null,
+      "timer_seconds": 1500.0,
+      "distance_meters": 100.0,
+      "verdict": "no_check",
+      "planned": null,
+      "actual": null,
+      "unit": null,
+      "ratio": null
+    }
+  ]
+}

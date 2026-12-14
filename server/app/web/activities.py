@@ -75,6 +75,7 @@ from app.web.deps import WebUser, require_htmx_header
 from app.web.list_query import ActivityListQuery
 from app.web.sharing import activity_share_context
 from app.web.templating import templates
+from app.web.training_plans import activity_section_context
 
 router = APIRouter(tags=["web"], include_in_schema=False)
 
@@ -569,6 +570,7 @@ def activity_detail(
             "longest_run": _longest_run_comparison(session, activity, analysis),
             **activity_zone_context(session, user, analysis),
             **activity_share_context(session, user, activity.id),
+            **activity_section_context(session, user, activity),
         },
     )
 

@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Training plans — Simple Activity Tracker{% endblock %}
+{% block content %}
+<div class="toolbar" style="margin-bottom: 1.25rem;">
+  <h1>Training plans</h1>
+  <a class="button" href="/training-plans/new">New training plan</a>
+</div>
+{% if not active and not others %}
+<div class="card">
+  <p class="muted">No training plans yet. A training plan is a list of run plans, each run a
+  number of times, that you work through in order: Couch to 5K's week 1 three times, then
+  week 2 three times, and so on.</p>
+</div>
+{% endif %}
+{% if active %}
+<div class="card" data-testid="active-training-plans">
+  <h2>In progress</h2>
+  <table>
+    <thead><tr><th>Training plan</th><th>Progress</th><th>Next</th><th></th></tr></thead>
+    <tbody>
+      {% for item in active %}
+      <tr>
+        <td><a href="/training-plans/{{ item.plan.id }}">{{ item.plan.name }}</a>
+          <div class="muted">Started <time class="local-time" data-format="date" datetime="{{ item.attempt.started_at.isoformat() }}">{{ item.attempt.started_at.date() }}</time></div></td>
+        <td><progress value="{{ item.done }}" max="{{ item.total or 1 }}"></progress>
+          {{ item.done }} of {{ item.total }}
+          {% if item.warnings %}<div class="tp-warning" data-testid="warnings">{{ item.warnings }} didn't match the plan</div>{% endif %}</td>
+        <td>{{ item.next_title or "All done" }}</td>
+        <td class="text-right"><a class="button" href="/training-plans/{{ item.plan.id }}">Open</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% if others %}
+<div class="card">
+  <h2>{{ "Other training plans" if active else "Training plans" }}</h2>
+  <table>
+    <thead><tr><th>Training plan</th><th>Steps</th><th></th></tr></thead>
+    <tbody>
+      {% for item in others %}
+      <tr>
+        <td><a href="/training-plans/{{ item.plan.id }}">{{ item.plan.name }}</a>
+          {% if item.plan.description %}<div class="muted">{{ item.plan.description }}</div>{% endif %}</td>
+        <td>{{ item.steps }} step{{ "" if item.steps == 1 else "s" }}, {{ item.total }} run{{ "" if item.total == 1 else "s" }}</td>
+        <td class="text-right">
+          <a class="secondary button" href="/training-plans/{{ item.plan.id }}">Open</a>
+          <a class="secondary button" href="/training-plans/{{ item.plan.id }}/edit">Edit</a>
+          <button class="danger"
+                  hx-delete="/training-plans/{{ item.plan.id }}"
+                  hx-confirm="Delete training plan &quot;{{ item.plan.name }}&quot; and its history? This can't be undone."
+                  data-confirm-label="Delete">
+            Delete
+          </button>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endblock %}

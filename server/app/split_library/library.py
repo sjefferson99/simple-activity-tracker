@@ -25,6 +25,7 @@ from app.split_library.fetch import (
     read_archive,
     truncate_text,
 )
+from app.training_plans.refs import release_run_plan, release_run_plans
 from app.validation import SPLIT_CONFIG_NAME_MAX_LENGTH
 
 log = logging.getLogger(__name__)
@@ -223,6 +224,7 @@ def delete_source(session: Session, source: SplitSource) -> None:
     for config in list(modified):
         detach_template(session, config, NOTE_SOURCE_REMOVED)
     session.flush()
+    release_run_plans(session, SplitConfig.source_id == source.id)
     session.execute(delete(SplitConfig).where(SplitConfig.source_id == source.id))
     session.execute(delete(SplitSourceFolder).where(SplitSourceFolder.source_id == source.id))
     session.flush()
@@ -233,6 +235,7 @@ def delete_source(session: Session, source: SplitSource) -> None:
 def delete_user_library(session: Session, user_id: str) -> None:
     """Everything split-related a user owns; for user deletion."""
     source_ids = select(SplitSource.id).where(SplitSource.user_id == user_id)
+    release_run_plans(session, SplitConfig.user_id == user_id)
     session.execute(delete(SplitConfig).where(SplitConfig.user_id == user_id))
     session.execute(delete(SplitSourceFolder).where(SplitSourceFolder.source_id.in_(source_ids)))
     session.execute(delete(SplitSource).where(SplitSource.user_id == user_id))
@@ -682,6 +685,8 @@ def _sync_locked(session: Session, source: SplitSource) -> SyncResult:
             detach_template(session, row, NOTE_TEMPLATE_DELETED)
             session.flush()
         else:
+            # A training plan step using it shows "run plan missing" (T3).
+            release_run_plan(session, row.id)
             session.delete(row)
         result.removed += 1
     session.flush()

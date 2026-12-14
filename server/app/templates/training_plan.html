@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}{{ plan.name }} — Simple Activity Tracker{% endblock %}
+{% block content_class %} content-wide{% endblock %}
+{% block content %}
+<div class="toolbar" style="margin-bottom: 0.5rem;">
+  <h1>{{ plan.name }}</h1>
+  <a class="secondary button" href="/training-plans/{{ plan.id }}/edit">Edit</a>
+  <button class="danger"
+          hx-delete="/training-plans/{{ plan.id }}"
+          hx-confirm="Delete training plan &quot;{{ plan.name }}&quot;{% if attempt_count %} and its {{ attempt_count }} attempt{{ '' if attempt_count == 1 else 's' }}{% endif %}? This can't be undone."
+          data-confirm-label="Delete">
+    Delete
+  </button>
+  <a class="secondary button" href="/training-plans">All training plans</a>
+</div>
+{% if plan.description %}<p class="muted">{{ plan.description }}</p>{% endif %}
+<div id="training-plan-attempt">
+  {% include "partials/training_plan_attempt.html" %}
+</div>
+{% endblock %}

@@ -1241,3 +1241,167 @@ class LongestActivityResponse(BaseModel):
     distance_meters: float | None
     activity_id: str | None
     started_at: datetime | None
+
+
+# --- Training plans (issue #311, API level 15, docs/TRAINING-PLANS-PLAN.md §3.2) ---
+
+
+class TrainingPlanStepIn(BaseModel):
+    """One step of a training plan as the client sends the whole list: `id`
+    of an existing step (keeps its ticks), or none for a new one. A step
+    left out of the list is removed (its ticks stay in history)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    id: str | None = Field(default=None, max_length=36)
+    # The run plan (saved split config, own or template). Null only for an
+    # existing step whose run plan was deleted ("run plan missing").
+    split_config_id: str | None = Field(default=None, max_length=36)
+    repeats: int = Field(ge=1, le=50)
+    label: str | None = Field(default=None, max_length=100)
+
+
+class TrainingPlanCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    name: str = Field(min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+    steps: list[TrainingPlanStepIn] = Field(default_factory=list, max_length=200)
+
+
+class TrainingPlanPatchRequest(BaseModel):
+    """Only the fields present change. `steps` is the whole list, in order."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+    steps: list[TrainingPlanStepIn] | None = Field(default=None, max_length=200)
+
+
+class TrainingPlanStepOut(BaseModel):
+    id: str
+    uid: str
+    position: int
+    label: str | None
+    repeats: int
+    split_config_id: str | None
+    # "ok"; "hidden" (a template whose folder or repo is turned off: still
+    # runnable, shown so it can be swapped); "missing" (deleted). Clients
+    # treat an unknown value as "missing".
+    split_config_status: str
+    # The run plan's content, for the phone's offline cache (§4.3). Null
+    # when missing.
+    split_config: SplitConfigOut | None
+
+
+class TrainingPlanToleranceDetail(BaseModel):
+    """The numbers behind a verdict: planned and actual size in `unit`
+    ("seconds" or "meters"), and actual/planned."""
+
+    planned: float | None
+    actual: float | None
+    unit: str | None
+    ratio: float | None
+
+
+class TrainingPlanCompletionOut(BaseModel):
+    id: str
+    uid: str
+    step_id: str
+    # Which run of the step, 1 to its repeats.
+    repeat: int
+    # Null: marked done with no activity (or its activity was deleted).
+    activity_id: str | None
+    completed_at: datetime
+    # "in_tolerance", "too_short" or "no_check"; null when marked done.
+    tolerance: str | None
+    tolerance_detail: TrainingPlanToleranceDetail | None
+    # False for an extra run (a run that already had a tick), a run past a
+    # lowered repeat count, or a removed step: kept as history, not counted.
+    counted: bool
+
+
+class TrainingPlanAttemptOut(BaseModel):
+    id: str
+    uid: str
+    training_plan_id: str
+    # "active", "completed" or "abandoned".
+    status: str
+    started_at: datetime
+    ended_at: datetime | None
+    # The first step with a run not done yet, and that run; null when
+    # every step is done.
+    next_step_id: str | None
+    next_repeat: int | None
+    # Counted ticks, and the sum of the steps' repeats ("7 of 27").
+    done: int
+    total: int
+    completions: list[TrainingPlanCompletionOut]
+
+
+class TrainingPlanOut(BaseModel):
+    id: str
+    uid: str
+    name: str
+    description: str | None
+    created_at: datetime
+    updated_at: datetime
+    steps: list[TrainingPlanStepOut]
+    active_attempt: TrainingPlanAttemptOut | None
+    # The active attempt's next step, or the first step when none is active.
+    next_step_id: str | None
+
+
+class TrainingPlanListResponse(BaseModel):
+    training_plans: list[TrainingPlanOut]
+
+
+class TrainingPlanAttemptListResponse(BaseModel):
+    """Newest first."""
+
+    attempts: list[TrainingPlanAttemptOut]
+
+
+class TrainingPlanAttemptStartRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    # Client-generated, optional: the same uid again returns that attempt.
+    uid: str | None = Field(default=None, max_length=36)
+
+
+class TrainingPlanAttemptPatchRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    status: Literal["abandoned"]
+
+
+class TrainingPlanCompletionPutRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    step_id: str = Field(max_length=36)
+    # Which run of the step, 1 to its repeats. Absent: the step's first run
+    # not done yet (its last run, as an extra run, when all are done).
+    repeat: int | None = Field(default=None, ge=1, le=50)
+    # Null or absent: marked done with no activity.
+    activity_id: str | None = Field(default=None, max_length=36)
+    # Defaults to the activity's end, or now when marked done.
+    completed_at: datetime | None = None
+
+
+class TrainingPlanToleranceCheckRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    step_id: str = Field(max_length=36)
+    activity_id: str = Field(max_length=36)
+
+
+class TrainingPlanToleranceCheckOut(BaseModel):
+    """Whether the activity matches the step's run plan (T7): a
+    recommendation only, it can always be counted."""
+
+    # "in_tolerance", "too_short" or "no_check".
+    verdict: str
+    detail: TrainingPlanToleranceDetail
+    # What to tell the user, e.g. "didn't match the plan (12% short)".
+    message: str

@@ -302,6 +302,13 @@
 </div>
 
 <div class="card">
+  <h2>Training plans</h2>
+  <div id="activity-training-plans">
+    {% include "partials/activity_training_plans.html" %}
+  </div>
+</div>
+
+<div class="card">
   <h2>Details</h2>
   <form hx-patch="/activities/{{ activity.id }}">
     <label for="title">Title</label>

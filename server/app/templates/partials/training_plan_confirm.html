@@ -1,0 +1,24 @@
+{# The message before counting an activity toward a run (T9): it can always
+   be counted, even when it didn't match the plan. #}
+{% if error %}
+<div class="error-banner" role="alert">{{ error }}</div>
+{% else %}
+<div class="{{ 'warning-banner' if confirm.warning else 'info-banner' }}" data-testid="tp-confirm">
+  <p>{% if confirm.verdict == "no_check" %}There's nothing to check this activity against: the run plan has no set size.
+  {%- else %}{{ confirm.activity.title or "This activity" }} {{ confirm.message }}.{% endif %}
+  Count it toward {{ confirm.plan.name }} · {{ confirm.run_title }}?</p>
+  <div class="toolbar">
+    {% if from_activity %}
+    <button class="small"
+            hx-post="/activities/{{ confirm.activity.id }}/training-plans"
+            hx-vals='{"attempt_id": "{{ confirm.attempt.id }}", "step_id": "{{ confirm.step.id }}", "repeat": "{{ confirm.repeat }}"}'
+            hx-target="#activity-training-plans">Count</button>
+    {% else %}
+    <button class="small"
+            hx-post="/training-plans/attempts/{{ confirm.attempt.id }}/steps/{{ confirm.step.id }}/runs/{{ confirm.repeat }}/assign"
+            hx-vals='{"activity_id": "{{ confirm.activity.id }}"}'
+            hx-target="#training-plan-attempt">Count</button>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
