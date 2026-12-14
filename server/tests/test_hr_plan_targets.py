@@ -358,8 +358,11 @@ class TestWebEditor:
         page = client.get("/split-configs/new").text
         # The default zones on 180 bpm: Z2 starts at 60% (108), Z3 at 70%.
         assert "Z2 (108\u2013125)" in page
-        assert "≤ Z4 (161)" in page
-        assert "≥ Z2 (108)" in page
+        # The bound wording is the phone's (issue #314).
+        assert '<option value="z4-" >No more than Z4 (161)</option>' in page
+        assert '<option value="z2+" >At least Z2 (108)</option>' in page
+        assert '<optgroup label="No more than">' in page
+        assert "≤ Z" not in page and "≥ Z" not in page
         assert "Z5 (162+)" in page
         assert "no max HR" not in page
         # Neither excludes anything, so neither is offered.
