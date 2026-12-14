@@ -29,6 +29,8 @@ from app.paces import CORE_PACES, core_paces_of, is_core_pace, run_paces_of
 from app.repositories.split_configs import SqlAlchemySplitConfigRepository
 from app.split_library import files as split_files
 from app.split_library import library
+from app.training_plans.refs import release_run_plan
+from app.training_plans.service import plans_using_run_plans
 from app.validation import (
     SPLIT_CONFIG_MAX_CUSTOM_SPLITS,
     SPLIT_CONFIG_NAME_MAX_LENGTH,
@@ -855,7 +857,14 @@ def _list_context(session: Session, user: object, user_id: str) -> dict[str, obj
                 )
     for group in groups:
         group.configs.sort(key=lambda v: _natural_key(v.config.effective_name))
-    return {"user": user, "groups": groups, "core_paces": core_paces_of(user)}
+    return {
+        "user": user,
+        "groups": groups,
+        "core_paces": core_paces_of(user),
+        # Issue #311 (§2.5): deleting a run plan leaves those training plan
+        # steps with "run plan missing", so say which use it.
+        "used_by": plans_using_run_plans(session, user_id),
+    }
 
 
 def _folder_options(session: Session, user_id: str) -> list[str]:
@@ -1633,6 +1642,8 @@ def delete_split_config(
     if config is not None and config.read_only:
         return Response(status_code=403)
     if config is not None:
+        # Training plan steps using it show "run plan missing" (issue #311).
+        release_run_plan(session, config.id)
         repo.delete(config)
         # get_session_factory() disables autoflush (app/db.py) — without an
         # explicit flush, the immediately-following list_for_user query

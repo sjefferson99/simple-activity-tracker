@@ -1,0 +1,26 @@
+{# Pick an activity for one run: a scrolling list in the page, not a select
+   (macOS draws a long select as a system menu that's awkward to scroll).
+   Check shows the tolerance message (T9) before anything is saved. #}
+{% set slot = step.id ~ "-" ~ repeat %}
+<form class="tp-assign"
+      hx-post="/training-plans/attempts/{{ attempt.id }}/steps/{{ step.id }}/runs/{{ repeat }}/check"
+      hx-target="#tp-confirm-{{ slot }}">
+  {% if choices %}
+  <fieldset class="tp-activity-picker">
+    <legend>Which activity was run {{ repeat }}?</legend>
+    {% for choice in choices %}
+    <label class="tp-activity-choice">
+      <input type="radio" name="activity_id" value="{{ choice.activity.id }}" {% if loop.first %}checked{% endif %}>
+      <span><time class="local-time" data-format="date" datetime="{{ choice.activity.started_at.isoformat() }}">{{ choice.activity.started_at.date() }}</time></span>
+      <span>{{ choice.activity.title or choice.activity.activity_type.capitalize() }}</span>
+      <span class="muted">{{ choice.distance_meters | distance_km }}</span>
+      <span class="muted">{{ choice.seconds | duration }}</span>
+    </label>
+    {% endfor %}
+  </fieldset>
+  <button type="submit" class="secondary small">Check</button>
+  {% else %}
+  <span class="muted">No activities to assign.</span>
+  {% endif %}
+</form>
+<div id="tp-confirm-{{ slot }}"></div>

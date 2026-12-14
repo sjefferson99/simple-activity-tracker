@@ -8,7 +8,7 @@ library;
 /// The server API level this app was built against. Always equal to the
 /// server's `API_LEVEL` in the same commit (`server/app/api_compat.py`) —
 /// test/core/version/api_compat_test.dart fails if they drift.
-const kAppApiLevel = 14;
+const kAppApiLevel = 15;
 
 /// The oldest server API level this app still supports. Raise it only when
 /// deliberately dropping support for older servers — every server release so
@@ -98,6 +98,12 @@ abstract final class ApiLevels {
   /// this level the app refuses to save a plan with heart rate targets
   /// (docs/HR-SPLIT-TARGETS-PLAN.md D11), since they'd be lost.
   static const hrRunPlans = 14;
+
+  /// Training plans (issue #311): `/training-plans` (list with steps, their
+  /// run plans and the active attempt; create, patch, delete; attempts) and
+  /// `/training-plan-attempts` (abandon, completions PUT/DELETE by a client
+  /// uid, tolerance check). The app hides training plans below this level.
+  static const trainingPlans = 15;
 }
 
 enum ServerCompatibility {

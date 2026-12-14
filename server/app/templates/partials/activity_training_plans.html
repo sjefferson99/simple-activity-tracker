@@ -1,0 +1,38 @@
+{# "Count toward a training plan" on an activity's page (issue #311): where it
+   already counts, and a step of an active training plan to count it toward. #}
+{% if tp_error %}<div class="error-banner" role="alert">{{ tp_error }}</div>{% endif %}
+{% if tp_ticks %}
+<ul class="tp-activity-ticks">
+  {% for item in tp_ticks %}
+  <li data-testid="activity-tick" class="tp-tick">
+    <span>Counts toward <a href="/training-plans/{{ item.tick.plan.id }}?attempt={{ item.tick.attempt.id }}">{{ item.tick.plan.name }}</a> · {{ item.run_title }}
+    {%- if item.message %} <span class="{{ 'tp-warning' if item.tick.completion.tolerance == 'too_short' else 'muted' }}">· {{ item.message }}</span>{% endif %}</span>
+    <button class="danger small"
+            hx-delete="/activities/{{ activity.id }}/training-plans/{{ item.tick.completion.id }}"
+            hx-target="#activity-training-plans"
+            hx-confirm="Unlink this activity from {{ item.tick.plan.name }} · {{ item.run_title }}?"
+            data-confirm-label="Unlink">Unlink</button>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% if tp_groups %}
+<form class="form-row"
+      hx-post="/activities/{{ activity.id }}/training-plans/check"
+      hx-target="#tp-activity-confirm">
+  <select name="target" aria-label="Training plan step">
+    {% for group in tp_groups %}
+    <optgroup label="{{ group.title }}">
+      {% for option in group.options %}
+      <option value="{{ option.value }}" {% if option.selected %}selected{% endif %}>{{ option.label }}</option>
+      {% endfor %}
+    </optgroup>
+    {% endfor %}
+  </select>
+  <button type="submit" class="secondary">Count toward a training plan</button>
+  <span class="muted">It goes on the step's next run; pick a particular run on the training plan's page.</span>
+</form>
+<div id="tp-activity-confirm"></div>
+{% elif not tp_ticks %}
+<p class="muted">No training plan in progress. <a href="/training-plans">Training plans</a></p>
+{% endif %}

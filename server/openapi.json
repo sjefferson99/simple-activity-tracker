@@ -2611,6 +2611,665 @@
         "title": "TrackPointOut",
         "type": "object"
       },
+      "TrainingPlanAttemptListResponse": {
+        "description": "Newest first.",
+        "properties": {
+          "attempts": {
+            "items": {
+              "$ref": "#/components/schemas/TrainingPlanAttemptOut"
+            },
+            "title": "Attempts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "attempts"
+        ],
+        "title": "TrainingPlanAttemptListResponse",
+        "type": "object"
+      },
+      "TrainingPlanAttemptOut": {
+        "properties": {
+          "completions": {
+            "items": {
+              "$ref": "#/components/schemas/TrainingPlanCompletionOut"
+            },
+            "title": "Completions",
+            "type": "array"
+          },
+          "done": {
+            "title": "Done",
+            "type": "integer"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "next_repeat": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Repeat"
+          },
+          "next_step_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Step Id"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "training_plan_id": {
+            "title": "Training Plan Id",
+            "type": "string"
+          },
+          "uid": {
+            "title": "Uid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "uid",
+          "training_plan_id",
+          "status",
+          "started_at",
+          "ended_at",
+          "next_step_id",
+          "next_repeat",
+          "done",
+          "total",
+          "completions"
+        ],
+        "title": "TrainingPlanAttemptOut",
+        "type": "object"
+      },
+      "TrainingPlanAttemptPatchRequest": {
+        "properties": {
+          "status": {
+            "const": "abandoned",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "TrainingPlanAttemptPatchRequest",
+        "type": "object"
+      },
+      "TrainingPlanAttemptStartRequest": {
+        "properties": {
+          "uid": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uid"
+          }
+        },
+        "title": "TrainingPlanAttemptStartRequest",
+        "type": "object"
+      },
+      "TrainingPlanCompletionOut": {
+        "properties": {
+          "activity_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activity Id"
+          },
+          "completed_at": {
+            "format": "date-time",
+            "title": "Completed At",
+            "type": "string"
+          },
+          "counted": {
+            "title": "Counted",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "repeat": {
+            "title": "Repeat",
+            "type": "integer"
+          },
+          "step_id": {
+            "title": "Step Id",
+            "type": "string"
+          },
+          "tolerance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tolerance"
+          },
+          "tolerance_detail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrainingPlanToleranceDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "uid": {
+            "title": "Uid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "uid",
+          "step_id",
+          "repeat",
+          "activity_id",
+          "completed_at",
+          "tolerance",
+          "tolerance_detail",
+          "counted"
+        ],
+        "title": "TrainingPlanCompletionOut",
+        "type": "object"
+      },
+      "TrainingPlanCompletionPutRequest": {
+        "properties": {
+          "activity_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activity Id"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "repeat": {
+            "anyOf": [
+              {
+                "maximum": 50.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repeat"
+          },
+          "step_id": {
+            "maxLength": 36,
+            "title": "Step Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step_id"
+        ],
+        "title": "TrainingPlanCompletionPutRequest",
+        "type": "object"
+      },
+      "TrainingPlanCreateRequest": {
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/TrainingPlanStepIn"
+            },
+            "maxItems": 200,
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "TrainingPlanCreateRequest",
+        "type": "object"
+      },
+      "TrainingPlanListResponse": {
+        "properties": {
+          "training_plans": {
+            "items": {
+              "$ref": "#/components/schemas/TrainingPlanOut"
+            },
+            "title": "Training Plans",
+            "type": "array"
+          }
+        },
+        "required": [
+          "training_plans"
+        ],
+        "title": "TrainingPlanListResponse",
+        "type": "object"
+      },
+      "TrainingPlanOut": {
+        "properties": {
+          "active_attempt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrainingPlanAttemptOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "next_step_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Step Id"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/TrainingPlanStepOut"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "uid": {
+            "title": "Uid",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "uid",
+          "name",
+          "description",
+          "created_at",
+          "updated_at",
+          "steps",
+          "active_attempt",
+          "next_step_id"
+        ],
+        "title": "TrainingPlanOut",
+        "type": "object"
+      },
+      "TrainingPlanPatchRequest": {
+        "description": "Only the fields present change. `steps` is the whole list, in order.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "steps": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TrainingPlanStepIn"
+                },
+                "maxItems": 200,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Steps"
+          }
+        },
+        "title": "TrainingPlanPatchRequest",
+        "type": "object"
+      },
+      "TrainingPlanStepIn": {
+        "description": "One step of a training plan as the client sends the whole list: `id`\nof an existing step (keeps its ticks), or none for a new one. A step\nleft out of the list is removed (its ticks stay in history).",
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "repeats": {
+            "maximum": 50.0,
+            "minimum": 1.0,
+            "title": "Repeats",
+            "type": "integer"
+          },
+          "split_config_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Split Config Id"
+          }
+        },
+        "required": [
+          "repeats"
+        ],
+        "title": "TrainingPlanStepIn",
+        "type": "object"
+      },
+      "TrainingPlanStepOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "repeats": {
+            "title": "Repeats",
+            "type": "integer"
+          },
+          "split_config": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SplitConfigOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "split_config_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Split Config Id"
+          },
+          "split_config_status": {
+            "title": "Split Config Status",
+            "type": "string"
+          },
+          "uid": {
+            "title": "Uid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "uid",
+          "position",
+          "label",
+          "repeats",
+          "split_config_id",
+          "split_config_status",
+          "split_config"
+        ],
+        "title": "TrainingPlanStepOut",
+        "type": "object"
+      },
+      "TrainingPlanToleranceCheckOut": {
+        "description": "Whether the activity matches the step's run plan (T7): a\nrecommendation only, it can always be counted.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/TrainingPlanToleranceDetail"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "verdict": {
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "verdict",
+          "detail",
+          "message"
+        ],
+        "title": "TrainingPlanToleranceCheckOut",
+        "type": "object"
+      },
+      "TrainingPlanToleranceCheckRequest": {
+        "properties": {
+          "activity_id": {
+            "maxLength": 36,
+            "title": "Activity Id",
+            "type": "string"
+          },
+          "step_id": {
+            "maxLength": 36,
+            "title": "Step Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step_id",
+          "activity_id"
+        ],
+        "title": "TrainingPlanToleranceCheckRequest",
+        "type": "object"
+      },
+      "TrainingPlanToleranceDetail": {
+        "description": "The numbers behind a verdict: planned and actual size in `unit`\n(\"seconds\" or \"meters\"), and actual/planned.",
+        "properties": {
+          "actual": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual"
+          },
+          "planned": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned"
+          },
+          "ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ratio"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          }
+        },
+        "required": [
+          "planned",
+          "actual",
+          "unit",
+          "ratio"
+        ],
+        "title": "TrainingPlanToleranceDetail",
+        "type": "object"
+      },
       "UserDirectoryEntry": {
         "description": "Another user, as anyone signed in may see them: never their email.",
         "properties": {
@@ -2838,7 +3497,7 @@
   },
   "info": {
     "title": "Simple Activity Tracker Server",
-    "version": "14"
+    "version": "15"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -4922,6 +5581,572 @@
         "summary": "Sync Split Source",
         "tags": [
           "split-sources"
+        ]
+      }
+    },
+    "/api/v1/training-plan-attempts/{attempt_id}": {
+      "get": {
+        "operationId": "get_attempt_api_v1_training_plan_attempts__attempt_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "attempt_id",
+            "required": true,
+            "schema": {
+              "title": "Attempt Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrainingPlanAttemptOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Attempt",
+        "tags": [
+          "training-plans"
+        ]
+      },
+      "patch": {
+        "description": "Abandons an active attempt (its ticks are kept as history).",
+        "operationId": "patch_attempt_api_v1_training_plan_attempts__attempt_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "attempt_id",
+            "required": true,
+            "schema": {
+              "title": "Attempt Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrainingPlanAttemptPatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrainingPlanAttemptOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Attempt",
+        "tags": [
+          "training-plans"
+        ]
+      }
+    },
+    "/api/v1/training-plan-attempts/{attempt_id}/completions/{uid}": {
+      "delete": {
+        "description": "Unchecks a tick. One already gone is fine (a replayed request). A\ncompleted attempt reopens unless another attempt is active by now.",
+        "operationId": "delete_completion_api_v1_training_plan_attempts__attempt_id__completions__uid__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "attempt_id",
+            "required": true,
+            "schema": {
+              "title": "Attempt Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "uid",
+            "required": true,
+            "schema": {
+              "title": "Uid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrainingPlanAttemptOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Completion",
+        "tags": [
+          "training-plans"
+        ]
+      },
+      "put": {
+        "description": "Ticks a run of a step: from an activity, or marked done (`activity_id`\nnull). A run already done takes extra runs, kept but counted once.\nIdempotent by `uid`: the same uid again changes nothing (200). The\nserver works out the tolerance verdict; an out-of-tolerance activity\nstill counts. Returns the attempt, whose status may now be completed.",
+        "operationId": "put_completion_api_v1_training_plan_attempts__attempt_id__completions__uid__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "attempt_id",
+            "required": true,
+            "schema": {
+              "title": "Attempt Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "uid",
+            "required": true,
+            "schema": {
+              "title": "Uid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrainingPlanCompletionPutRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrainingPlanAttemptOut"
+                }
+              }
+            },
+            "description": "Already recorded"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrainingPlanAttemptOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Completion",
+        "tags": [
+          "training-plans"
+        ]
+      }
+    },
+    "/api/v1/training-plan-attempts/{attempt_id}/tolerance-check": {
+      "post": {
+        "description": "Whether an activity matches a step's run plan, without saving: for\nthe confirmation before assigning one (T9).",
+        "operationId": "tolerance_check_api_v1_training_plan_attempts__attempt_id__tolerance_check_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "attempt_id",
+            "required": true,
+            "schema": {
+              "title": "Attempt Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrainingPlanToleranceCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrainingPlanToleranceCheckOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Tolerance Check",
+        "tags": [
+          "training-plans"
+        ]
+      }
+    },
+    "/api/v1/training-plans": {
+      "get": {
+        "description": "Every training plan with its steps (and their run plans), its active\nattempt with its ticks, and its next step. No pagination: a small,\nhand-built list.",
+        "operationId": "list_training_plans_api_v1_training_plans_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrainingPlanListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Training Plans",
+        "tags": [
+          "training-plans"
+        ]
+      },
+      "post": {
+        "operationId": "create_training_plan_api_v1_training_plans_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrainingPlanCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrainingPlanOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Training Plan",
+        "tags": [
+          "training-plans"
+        ]
+      }
+    },
+    "/api/v1/training-plans/{plan_id}": {
+      "delete": {
+        "description": "With its steps, attempts and ticks.",
+        "operationId": "delete_training_plan_api_v1_training_plans__plan_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plan_id",
+            "required": true,
+            "schema": {
+              "title": "Plan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Training Plan",
+        "tags": [
+          "training-plans"
+        ]
+      },
+      "get": {
+        "operationId": "get_training_plan_api_v1_training_plans__plan_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plan_id",
+            "required": true,
+            "schema": {
+              "title": "Plan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrainingPlanOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Training Plan",
+        "tags": [
+          "training-plans"
+        ]
+      },
+      "patch": {
+        "description": "Allowed with an attempt in progress (\u00a72.2): ticks stay with their\nstep, a removed step keeps its ticks as history, and the next step and\nthe attempt's status are worked out again.",
+        "operationId": "patch_training_plan_api_v1_training_plans__plan_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plan_id",
+            "required": true,
+            "schema": {
+              "title": "Plan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrainingPlanPatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrainingPlanOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Training Plan",
+        "tags": [
+          "training-plans"
+        ]
+      }
+    },
+    "/api/v1/training-plans/{plan_id}/attempts": {
+      "get": {
+        "operationId": "list_attempts_api_v1_training_plans__plan_id__attempts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plan_id",
+            "required": true,
+            "schema": {
+              "title": "Plan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrainingPlanAttemptListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Attempts",
+        "tags": [
+          "training-plans"
+        ]
+      },
+      "post": {
+        "description": "Starts the plan. With a `uid` it already has, returns that attempt\n(200) instead. 409 `attempt_active` when another attempt is active.",
+        "operationId": "start_attempt_api_v1_training_plans__plan_id__attempts_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plan_id",
+            "required": true,
+            "schema": {
+              "title": "Plan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/TrainingPlanAttemptStartRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrainingPlanAttemptOut"
+                }
+              }
+            },
+            "description": "Already started"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrainingPlanAttemptOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Attempt",
+        "tags": [
+          "training-plans"
         ]
       }
     },

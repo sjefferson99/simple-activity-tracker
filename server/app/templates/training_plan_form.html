@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}{{ "Edit training plan" if plan_id else "New training plan" }} — Simple Activity Tracker{% endblock %}
+{% block content_class %} content-wide{% endblock %}
+{% block content %}
+<h1>{{ "Edit training plan" if plan_id else "New training plan" }}</h1>
+{% if has_active %}
+<div class="info-banner" data-testid="active-note">
+  <p>This training plan is in progress. Ticks stay with their step: a step you remove keeps
+  its ticks as history, and changing a step's repeats or order changes what's next.</p>
+</div>
+{% endif %}
+<div class="card">
+  <div id="training-plan-form-area">
+    {% include "partials/training_plan_form_fields.html" %}
+  </div>
+</div>
+{% endblock %}

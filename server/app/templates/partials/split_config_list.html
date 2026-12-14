@@ -30,6 +30,7 @@
           {%- if config.original_updated %}<div class="muted" data-testid="original-updated">The original has been updated since you changed it.</div>{% endif %}
           {%- endif %}
           {%- if config.template_note %}<div class="muted" data-testid="template-note">{{ config.template_note }}</div>{% endif -%}
+          {%- if used_by.get(config.id) %}<div class="muted" data-testid="used-by">Used by training plan{{ "s" if used_by[config.id] | length > 1 else "" }}: {{ used_by[config.id] | join(", ") }}</div>{% endif -%}
         </td>
         <td>{{ config.effective_plan | split_plan_summary(core_paces) }}</td>
         <td class="text-right">
@@ -55,7 +56,7 @@
           <button class="danger"
                   hx-delete="/split-configs/{{ config.id }}"
                   hx-target="#split-config-list"
-                  hx-confirm="Delete run plan &quot;{{ config.name }}&quot;? This can't be undone.">
+                  hx-confirm="Delete run plan &quot;{{ config.name }}&quot;?{% if used_by.get(config.id) %} {{ used_by[config.id] | join(', ') }} will show &quot;run plan missing&quot; for it.{% endif %} This can't be undone.">
             Delete
           </button>
           {% endif %}

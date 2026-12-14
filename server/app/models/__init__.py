@@ -8,6 +8,12 @@ from app.models.share import ActivityShare, UserShare
 from app.models.split_config import SplitConfig
 from app.models.split_source import SplitSource, SplitSourceFolder
 from app.models.tag import Tag, activity_tags
+from app.models.training_plan import (
+    TrainingPlan,
+    TrainingPlanAttempt,
+    TrainingPlanCompletion,
+    TrainingPlanStep,
+)
 from app.models.user import User
 from app.models.web_session import WebSession
 
@@ -25,6 +31,10 @@ __all__ = [
     "SplitSource",
     "SplitSourceFolder",
     "Tag",
+    "TrainingPlan",
+    "TrainingPlanAttempt",
+    "TrainingPlanCompletion",
+    "TrainingPlanStep",
     "User",
     "UserShare",
     "WebSession",

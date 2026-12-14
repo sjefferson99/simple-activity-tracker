@@ -47,6 +47,7 @@ from app.models.split_config import SplitConfig
 from app.paces import core_paces_of, resolve_plan
 from app.repositories.split_configs import SqlAlchemySplitConfigRepository
 from app.split_library import files, library
+from app.training_plans.refs import release_run_plan
 
 router = APIRouter(prefix="/api/v1/split-configs", tags=["split-configs"])
 
@@ -362,6 +363,8 @@ def delete_split_config(
         raise api_error(404, "not_found", "Run plan not found")
     if config.read_only:
         raise _read_only_error()
+    # Training plan steps using it show "run plan missing" (issue #311, T3).
+    release_run_plan(session, config.id)
     repo.delete(config)
 
 
