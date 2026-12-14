@@ -328,6 +328,9 @@ class TestWebEditor:
             ("150", "140", "The lowest heart rate must be below the highest"),
             ("20", "", "Heart rate must be from 30 to 240 bpm"),
             ("1.5", "", "Heart rate must be a whole number of bpm"),
+            ("1_30", "", "Heart rate must be a whole number of bpm"),
+            ("+130", "", "Heart rate must be a whole number of bpm"),
+            ("\u0661\u0663\u0660", "", "Heart rate must be a whole number of bpm"),
         ],
     )
     def test_bad_range_is_reported(self, app_client, auth_headers, lo, hi, message):

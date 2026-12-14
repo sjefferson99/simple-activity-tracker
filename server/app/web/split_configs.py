@@ -189,10 +189,12 @@ def _hr_target_json(code: str, lo: str, hi: str, field: str) -> dict[str, object
         if not text.strip():
             ends.append(None)
             continue
-        try:
-            bpm = int(text.strip())
-        except ValueError:
-            raise SplitConfigFormError(field, "Heart rate must be a whole number of bpm") from None
+        # ASCII digits only: int() would also take "1_30", "+130" or other
+        # scripts' digits (as in #301's GPX parsing).
+        digits = text.strip()
+        if not (digits.isascii() and digits.isdigit()):
+            raise SplitConfigFormError(field, "Heart rate must be a whole number of bpm")
+        bpm = int(digits)
         if not HR_TARGET_MIN_BPM <= bpm <= HR_TARGET_MAX_BPM:
             raise SplitConfigFormError(
                 field, f"Heart rate must be from {HR_TARGET_MIN_BPM} to {HR_TARGET_MAX_BPM} bpm"
