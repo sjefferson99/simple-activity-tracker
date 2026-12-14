@@ -1,0 +1,319 @@
+// The README's phone screenshots (docs/SCREENSHOTS.md). Not part of
+// `flutter test`: scripts/mobile-screenshots.sh runs it on an emulator with
+// `flutter drive`, against the throwaway screenshot server that
+// scripts/screenshots.py seeds.
+//
+// The app runs for real, but in a sandbox: an in-memory key store and a
+// temporary folder stand in for its saved settings and files, so nothing
+// the emulator's installed app has saved is read or changed. GPS, the heart
+// rate strap and the other sensors are fakes, fed a synthetic run on a
+// controlled clock. The history screens show the demo server's activities.
+
+import 'dart:async';
+import 'dart:io';
+import 'dart:math' as math;
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/test/test_flutter_secure_storage_platform.dart';
+import 'package:flutter_secure_storage_platform_interface/flutter_secure_storage_platform_interface.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+import 'package:simple_activity_tracker/app/app.dart';
+import 'package:simple_activity_tracker/core/api/http_api_client.dart';
+import 'package:simple_activity_tracker/core/auth/auth_service.dart';
+import 'package:simple_activity_tracker/core/ble/paired_sensor_store.dart';
+import 'package:simple_activity_tracker/core/cadence/cadence_sensor_controller.dart';
+import 'package:simple_activity_tracker/core/heart_rate/heart_rate_controller.dart';
+import 'package:simple_activity_tracker/core/location/location_permission_state.dart';
+import 'package:simple_activity_tracker/core/location/location_sample.dart';
+import 'package:simple_activity_tracker/core/location/location_service.dart';
+import 'package:simple_activity_tracker/core/speed/speed_sensor_controller.dart';
+import 'package:simple_activity_tracker/core/tracking/split_plan_controller.dart';
+import 'package:simple_activity_tracker/domain/tracking/split_plan.dart';
+import 'package:simple_activity_tracker/domain/tracking/split_preference.dart';
+import 'package:simple_activity_tracker/features/live_run/live_run_controller.dart';
+import 'package:simple_activity_tracker/features/devices/sensor_status_button.dart';
+
+import '../test/fakes/fake_barometer_service.dart';
+import '../test/fakes/fake_ble_sensor_service.dart';
+import '../test/fakes/fake_motion_service.dart';
+
+/// The throwaway stack, reached through `adb reverse tcp:8099 tcp:8099`.
+const _server = String.fromEnvironment(
+  'SAT_SCREENSHOT_SERVER',
+  defaultValue: 'http://127.0.0.1:8099',
+);
+
+/// Comma-separated image names to take; empty takes them all.
+const _only = String.fromEnvironment('SAT_SCREENSHOTS');
+
+/// The demo athlete scripts/screenshots.py seeds. A real server has no such
+/// account, so signing in fails there and no image is taken.
+const _email = 'alex.morgan@screenshots.invalid';
+const _password = 'screenshots-demo-password';
+
+/// The images, in the order they're taken.
+const shots = [
+  'run_plan',
+  'history',
+  'activity',
+  'live_run',
+  'connected_devices',
+];
+
+bool _wanted(String name) => _only.isEmpty || _only.split(',').contains(name);
+
+class _SandboxPathProvider extends PathProviderPlatform {
+  _SandboxPathProvider(this.path);
+
+  final String path;
+
+  @override
+  Future<String?> getApplicationDocumentsPath() async => path;
+
+  @override
+  Future<String?> getApplicationSupportPath() async => path;
+
+  @override
+  Future<String?> getTemporaryPath() async => path;
+}
+
+/// The one clock the run, the strap and the fake GPS all read.
+class _Clock {
+  _Clock(this._now);
+
+  DateTime _now;
+
+  DateTime now() => _now;
+
+  void tick() => _now = _now.add(const Duration(seconds: 1));
+}
+
+class _ScriptedGps implements LocationService {
+  final _fixes = StreamController<LocationSample>.broadcast();
+
+  @override
+  Future<LocationPermissionState> checkPermission() async =>
+      LocationPermissionState.granted;
+
+  @override
+  Future<LocationPermissionState> requestPermission() async =>
+      LocationPermissionState.granted;
+
+  @override
+  Stream<LocationSample> get stream => _fixes.stream;
+
+  void emit(LocationSample sample) => _fixes.add(sample);
+}
+
+/// A gently wobbly loop round Hyde Park, the same shape scripts/screenshots.py
+/// uses for its demo runs, as (latitude, longitude, elevation, metres along)
+/// points. Spaced by distance, so a steady pace along it reads as steady.
+final List<(double, double, double, double)> _loop = () {
+  const lat0 = 51.5091, lon0 = -0.1652, east = 560.0, north = 190.0;
+  const metresPerDegree = 111320.0;
+  final out = <(double, double, double, double)>[];
+  double? lastX, lastY;
+  var along = 0.0;
+  for (var i = 0; i <= 720; i++) {
+    final theta = 2 * math.pi * i / 720;
+    final wobble =
+        1 + 0.07 * math.sin(3 * theta) + 0.04 * math.cos(5 * theta + 1);
+    final x = east * wobble * math.cos(theta);
+    final y = north * wobble * math.sin(theta);
+    if (lastX != null) {
+      along += math.sqrt(math.pow(x - lastX, 2) + math.pow(y - lastY!, 2));
+    }
+    lastX = x;
+    lastY = y;
+    out.add((
+      lat0 + y / metresPerDegree,
+      lon0 + x / (metresPerDegree * math.cos(lat0 * math.pi / 180)),
+      24 + 4 * (math.sin(theta) + 0.35 * math.sin(3 * theta + 0.6)),
+      along,
+    ));
+  }
+  return out;
+}();
+
+/// (latitude, longitude, elevation) [along] metres round the loop.
+(double, double, double) _loopPoint(double along) {
+  final lap = _loop.last.$4;
+  final at = along % lap;
+  var i = 1;
+  while (_loop[i].$4 < at) {
+    i++;
+  }
+  final (lat0, lon0, ele0, d0) = _loop[i - 1];
+  final (lat1, lon1, ele1, d1) = _loop[i];
+  final f = d1 > d0 ? (at - d0) / (d1 - d0) : 0.0;
+  return (
+    lat0 + (lat1 - lat0) * f,
+    lon0 + (lon1 - lon0) * f,
+    ele0 + (ele1 - ele0) * f,
+  );
+}
+
+Future<void> _pumpUntilFound(WidgetTester tester, Finder finder) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 30));
+  while (finder.evaluate().isEmpty) {
+    if (DateTime.now().isAfter(deadline)) {
+      throw TestFailure('Timed out waiting for $finder');
+    }
+    await tester.pump(const Duration(milliseconds: 200));
+  }
+}
+
+void main() {
+  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  // The app's own folder in shared storage (no permission needed), where
+  // scripts/mobile-screenshots.sh pulls the images from with adb. Handing
+  // them to the driver instead drops a headless emulator's adb connection.
+  late Directory out;
+
+  Future<void> take(WidgetTester tester, String name) async {
+    if (!_wanted(name)) return;
+    // Let page transitions, fonts and images finish.
+    for (var i = 0; i < 15; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    final png = await binding.takeScreenshot(name);
+    // Kept out of the driver's end-of-test report: see [out].
+    binding.reportData = null;
+    File('${out.path}/$name.png').writeAsBytesSync(png);
+  }
+
+  testWidgets('README screenshots', (tester) async {
+    FlutterSecureStoragePlatform.instance = TestFlutterSecureStoragePlatform({
+      'server_url': _server,
+      'max_hr_set_bpm': '188',
+      // Off, so the run never appears on the demo server as a live one.
+      'live_upload_enabled': 'false',
+    });
+    out = Directory(
+      '${await PathProviderPlatform.instance.getExternalStoragePath()}/screenshots',
+    )..createSync(recursive: true);
+    PathProviderPlatform.instance = _SandboxPathProvider(
+      Directory.systemTemp.createTempSync('sat_screenshots').path,
+    );
+    final auth = AuthService(apiClient: HttpApiClient());
+    await auth.signIn(
+      email: _email,
+      password: _password,
+      deviceName: 'Pixel 8',
+    );
+
+    final gps = _ScriptedGps();
+    final strap = FakeBleSensorService();
+    final clock = _Clock(DateTime.now().toUtc());
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          locationServiceProvider.overrideWithValue(gps),
+          barometerServiceProvider.overrideWithValue(FakeBarometerService()),
+          motionServiceProvider.overrideWithValue(FakeMotionService()),
+          heartRateServiceProvider.overrideWithValue(strap),
+          pairedStrapStoreProvider.overrideWithValue(
+            FakePairedSensorStore([
+              const PairedSensor(id: 'AA:BB', name: 'HRM Pro'),
+            ]),
+          ),
+          cadenceSensorServiceProvider.overrideWithValue(
+            FakeBleSensorService(),
+          ),
+          pairedCadenceSensorStoreProvider.overrideWithValue(
+            FakePairedSensorStore(),
+          ),
+          speedSensorServiceProvider.overrideWithValue(FakeBleSensorService()),
+          pairedSpeedSensorStoreProvider.overrideWithValue(
+            FakePairedSensorStore(),
+          ),
+        ],
+        child: const SimpleActivityTrackerApp(),
+      ),
+    );
+    await binding.convertFlutterSurfaceToImage();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(SimpleActivityTrackerApp)),
+    );
+    container.read(liveRunControllerProvider.notifier).wallClock = clock.now;
+    container.read(heartRateControllerProvider.notifier).now = clock.now;
+
+    // The demo server's Steady 5K plan: every km at 5:30/km.
+    await container
+        .read(splitPlanControllerProvider.notifier)
+        .select(
+          const SplitPlan(
+            base: SplitPreference(kind: SplitKind.distanceKm, value: 1),
+            rollingTargetSpeedMps: 1000 / 330,
+          ),
+        );
+    await tester.pump(const Duration(seconds: 1));
+
+    if (_wanted('run_plan')) {
+      await tester.tap(find.textContaining('Run plan:'));
+      await tester.pumpAndSettle();
+      await take(tester, 'run_plan');
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
+
+    if (_wanted('history') || _wanted('activity')) {
+      await tester.tap(find.byTooltip('Activity history'));
+      final intervals = find.text('Intervals');
+      await _pumpUntilFound(tester, intervals);
+      await take(tester, 'history');
+      if (_wanted('activity')) {
+        await tester.tap(intervals.first);
+        await _pumpUntilFound(tester, find.textContaining('Splits'));
+        await take(tester, 'activity');
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+      }
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
+
+    if (_wanted('live_run') || _wanted('connected_devices')) {
+      await tester.tap(find.text('Start'));
+      await tester.pump(const Duration(milliseconds: 500));
+      // 2.6 km at about 5:30/km, a fix and a heart rate reading a second,
+      // so the third split is under way with two finished.
+      var along = 0.0;
+      for (var second = 0; along < 2600; second++) {
+        clock.tick();
+        final speed = 1000 / 330 * (1 + 0.006 * math.sin(second / 40));
+        final bpm =
+            (152 - 50 * math.exp(-second / 60) + 3 * math.sin(second / 90))
+                .round();
+        strap.emitHeartRate(bpm);
+        final (lat, lon, ele) = _loopPoint(along);
+        gps.emit(
+          LocationSample(
+            latitude: lat,
+            longitude: lon,
+            elevationMeters: ele,
+            accuracyMeters: 4,
+            hasAccuracy: true,
+            speedMps: speed,
+            hasSpeed: true,
+            timestamp: clock.now(),
+          ),
+        );
+        along += speed;
+        await Future<void>.delayed(Duration.zero);
+        if (second % 20 == 0) await tester.pump();
+      }
+      await tester.pump(const Duration(seconds: 1));
+      await take(tester, 'live_run');
+    }
+
+    // Mid-run too, so the strap shows a live reading.
+    if (_wanted('connected_devices')) {
+      await tester.tap(find.byType(SensorStatusButton));
+      await _pumpUntilFound(tester, find.text('Connected devices'));
+      await take(tester, 'connected_devices');
+    }
+  });
+}
