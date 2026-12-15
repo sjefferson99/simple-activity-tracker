@@ -130,15 +130,10 @@ class LiveRunController extends Notifier<LiveRunState> {
   SplitPlan? _splitPlan;
   String? _cachedAppVersion;
 
-  // Split audio cues (issue #125): the previous tick's metrics, diffed
-  // against the current tick's inside _emitActive to detect a split-change
-  // or verdict-change transition. Reset to null at the start of every run so
-  // a cue can never fire comparing across two different runs.
-  LiveMetrics? _previousMetricsForAudio;
-  // The split time at which the current split's last verdict cue fired, so
-  // an off-target verdict can repeat every minute (issue #201). Cleared on
-  // every split change and run start/stop.
-  Duration? _lastVerdictCueElapsed;
+  // Split audio cues (issues #125, #316): decides each tick's cue from what
+  // was last announced. Reset at the start and end of every run so a cue
+  // can never fire comparing across two different runs.
+  final _audioCues = SplitAudioCueProcessor();
   SplitAudioSettings? _audioSettings;
 
   // The split in progress's live verdict, with hysteresis (issue #154) —
@@ -257,8 +252,7 @@ class LiveRunController extends Notifier<LiveRunState> {
     // Start tap (see SplitAudioSettingsController's own doc).
     await ref.read(splitAudioSettingsControllerProvider.notifier).ensureLoaded();
     _audioSettings = ref.read(splitAudioSettingsControllerProvider);
-    _previousMetricsForAudio = null;
-    _lastVerdictCueElapsed = null;
+    _audioCues.reset();
     _splitVerdictTracker.reset();
     _hrWindow.reset();
     _hrVerdictTracker.reset();
@@ -461,8 +455,7 @@ class LiveRunController extends Notifier<LiveRunState> {
     _splitPlan = null;
     _gapTracker = null;
     _audioSettings = null;
-    _previousMetricsForAudio = null;
-    _lastVerdictCueElapsed = null;
+    _audioCues.reset();
     _splitVerdictTracker.reset();
     _hrWindow.reset();
     _hrVerdictTracker.reset();
@@ -711,8 +704,9 @@ class LiveRunController extends Notifier<LiveRunState> {
     // must not accidentally start firing cues during a pause.
     if (phase == RunPhase.tracking) {
       _processAudioCue(metrics);
+    } else {
+      _audioCues.observe(metrics);
     }
-    _previousMetricsForAudio = metrics;
   }
 
   /// The heart rate tile's input: null (tile hidden) unless a strap is
@@ -750,7 +744,7 @@ class LiveRunController extends Notifier<LiveRunState> {
   /// *before* relying on it during the run, and so split 1's target is
   /// announced the same way every later split's is. Replaces an earlier
   /// "Starting activity" phrase (2026-09-21): the same content
-  /// [detectSplitAudioCue] would build for a mid-run split boundary, built
+  /// [SplitAudioCueProcessor] would build for a mid-run split boundary, built
   /// here from [_splitPlan] directly rather than [_metricsEngine.metrics] —
   /// that starts at [LiveMetrics.zero], whose `currentSplit` is a fixed
   /// placeholder (no target) until the first GPS point is actually added,
@@ -792,25 +786,16 @@ class LiveRunController extends Notifier<LiveRunState> {
     hrTarget: plan.hrTargetOf(0),
   );
 
-  /// Detects and plays a split audio cue (issue #125) for this tick, if any
-  /// — see domain/tracking/split_audio_cue.dart for the transition logic
-  /// this is built on. No-ops entirely for cycling (no split concept there,
-  /// same visibility boundary as the split tiles — see
-  /// ActivityMode.supportsSplits) or with every audio toggle off.
+  /// Decides and plays a split audio cue (issues #125, #316) for this tick,
+  /// if any — see [SplitAudioCueProcessor] for the rules. Plays nothing for
+  /// cycling (no split concept there, same visibility boundary as the split
+  /// tiles — see ActivityMode.supportsSplits) or with every audio toggle
+  /// off.
   void _processAudioCue(LiveMetrics metrics) {
+    final cue = _audioCues.next(metrics);
     final settings = _audioSettings;
-    if (settings == null || !settings.anyEnabled) return;
+    if (cue == null || settings == null || !settings.anyEnabled) return;
     if (_activityMode?.supportsSplits != true) return;
-
-    final cue = detectSplitAudioCue(
-      previous: _previousMetricsForAudio,
-      current: metrics,
-      lastVerdictCueElapsed: _lastVerdictCueElapsed,
-    );
-    if (cue == null) return;
-    _lastVerdictCueElapsed = cue.kind == SplitAudioCueKind.verdict
-        ? metrics.currentSplitElapsed
-        : null;
 
     final audio = ref.read(splitAudioServiceProvider);
     switch (cue.kind) {

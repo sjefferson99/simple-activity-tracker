@@ -82,7 +82,7 @@ String? splitStartAnnouncement(SplitAudioCue cue, SpeedUnit unit) {
 /// too slow, target pace is 5 minutes per kilometre" / "Back on target."
 /// (no target restated on returning to target — "fine" is the whole point).
 /// Returns null when [cue] isn't a verdict cue, or there's no target/speed
-/// to compare (shouldn't happen in practice, since [detectSplitAudioCue]
+/// to compare (shouldn't happen in practice, since [SplitAudioCueProcessor]
 /// only emits a verdict cue when `splitVerdict` itself returned non-null,
 /// which already requires both).
 ///

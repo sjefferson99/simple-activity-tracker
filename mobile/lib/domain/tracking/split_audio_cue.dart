@@ -11,8 +11,8 @@ import 'split_target.dart';
 /// [SplitAudioCue.verdict] is only set for [verdict].
 enum SplitAudioCueKind { splitChanged, verdict }
 
-/// One audio cue to play, as decided by [detectSplitAudioCue] from a single
-/// tick's metrics transition. Carries enough of the current split's state
+/// One audio cue to play, as decided by [SplitAudioCueProcessor] from a
+/// single tick's metrics. Carries enough of the current split's state
 /// for the optional text-to-speech announcements (issue #125 §4) to build a
 /// spoken phrase from, without re-deriving it from [LiveMetrics] a second
 /// time in the caller.
@@ -117,87 +117,127 @@ const Duration splitVerdictAudioGrace = Duration(seconds: 30);
 /// is never repeated: there's nothing to correct.
 const Duration splitVerdictRepeatInterval = Duration(minutes: 1);
 
+/// The least split time between two verdict cues (issue #316), so a runner
+/// has time to act on one before the next. A change inside it is announced
+/// once it's over, if it still holds; one that flips back first makes no
+/// sound. *(tune)*
+///
+/// An average sitting at a band edge (a 60 s interval run right on target)
+/// otherwise flips too slow, back on target, too fast within seconds:
+/// replaying a real 6 × 1 min interval run, 17 of its 37 verdict cues came
+/// within 30 s of the one before; with this, none did and the run had 21.
+const Duration splitVerdictMinCueGap = Duration(seconds: 30);
+
+/// Heart rate this close to a split's heart rate cap (or floor) holds back
+/// a pace cue to speed up (or slow down) (issue #316): with the pace target
+/// out of reach under the cap, "pick it up" would push the heart rate over
+/// it, then "ease off", then "pick it up" again, for the whole split. The
+/// Split tile still shows the pace verdict. *(tune)*
+const double hrHoldMarginBpm = 3;
+
+/// Once held, a pace cue stays held until the heart rate is this much
+/// further from the limit (more than [hrHoldMarginBpm] + this inside it),
+/// so a heart rate hovering at the hold's edge can't flip it. *(tune)*
+const double hrHoldExitMarginBpm = 3;
+
 /// True iff [split] is the exact roll-on tick — see
 /// [SplitAudioCue.rolledOntoRollingSplits].
 bool _isRollOnTick(CurrentSplitInfo split) =>
     split.plannedCount != null && split.index == split.plannedCount! + 1;
 
-/// Diffs [previous] against [current] and returns the single audio cue to
-/// play for this tick, or null if nothing changed that's worth a cue.
-///
-/// This is deliberately a diff against the *previous* tick, not a level
-/// check against [current] alone — [splitVerdict] itself stays steady for
-/// many consecutive ticks while a runner is off pace, and re-announcing that
-/// every tick would be constant beeping rather than a correction cue. Only a
-/// genuine transition (including the grace period elapsing, i.e. null →
-/// non-null) produces a cue, plus the once-a-minute off-target repeat below.
-///
-/// The verdict is the combined one (issue #249 D2), so a change of reason in
-/// the same direction (pace too fast, then heart rate too high) is not a new
-/// cue.
-///
-/// Split-boundary changes always take priority over a same-tick verdict
-/// change (issue #125 plan §1 D2) — playing both would overlap two beep
-/// sounds. The verdict beep for the new split can still fire on a later tick
-/// once that split's own grace period elapses.
-///
-/// Verdict cues are held until [splitVerdictAudioGrace]; the tick that
-/// crosses it announces the verdict in force then (even if it was already
-/// showing on screen), and only genuine transitions (and repeats) after that.
-///
-/// An off-target verdict that hasn't changed is repeated once
-/// [splitVerdictRepeatInterval] has passed since [lastVerdictCueElapsed],
-/// the [LiveMetrics.currentSplitElapsed] at which the last verdict cue for
-/// *this* split fired (null if none has yet). The caller tracks it: set it
-/// on every verdict cue, clear it on every split-changed cue.
-///
-/// [previous] being null (the very first tick of a run) never itself
-/// produces a cue — split 1's start is announced separately and immediately
-/// on Start, by [LiveRunController]'s own start-of-activity cue (which
-/// carries the same "target for this split" content), so this function
-/// would otherwise double up with it the moment the first GPS tick arrives.
-SplitAudioCue? detectSplitAudioCue({
-  required LiveMetrics? previous,
-  required LiveMetrics current,
-  Duration? lastVerdictCueElapsed,
-}) {
-  if (previous == null) return null;
+/// Whether the heart rate holds back [metrics]'s pace verdict (issue #316):
+/// a pace "too slow" with the heart rate within [hrHoldMarginBpm] of the
+/// split's heart rate cap, or a pace "too fast" that close to its floor.
+/// [holding] is whether it was held on the last tick, which widens the
+/// margin by [hrHoldExitMarginBpm]. A verdict heart rate decided is never
+/// held: it's already the heart rate speaking.
+bool heartRateHoldsPaceCue(LiveMetrics metrics, {required bool holding}) {
+  if (metrics.currentSplitVerdictReason == SplitVerdictReason.heartRate) return false;
+  final bpm = metrics.currentSplitHrBpm;
+  final target = metrics.currentSplit.hrTarget;
+  if (bpm == null || target == null) return false;
+  final margin = hrHoldMarginBpm + (holding ? hrHoldExitMarginBpm : 0);
+  return switch (metrics.currentSplitVerdict) {
+    SplitVerdict.tooSlow => target.maxBpm != null && bpm >= target.maxBpm! - margin,
+    SplitVerdict.tooFast => target.minBpm != null && bpm <= target.minBpm! + margin,
+    _ => false,
+  };
+}
 
-  if (current.currentSplit.index > previous.currentSplit.index) {
-    return SplitAudioCue.splitChanged(
+/// Decides the split audio cues (issues #125, #316): fed every tick's
+/// metrics in turn, it returns the one cue to play for that tick, or null.
+/// One per run, owned by LiveRunController (and the replay tool); its state
+/// is what was last announced, so a cue says something new rather than
+/// echoing every flip of the tick-to-tick verdict.
+///
+/// - A new split always gives a split-changed cue (issue #125 plan §1 D2:
+///   it wins over a same-tick verdict change, which would overlap it). The
+///   very first tick of a run never does: split 1's start is announced on
+///   Start by LiveRunController's own cue.
+/// - The verdict is the combined one the Split tile shows (pace and heart
+///   rate, issue #249 D2), hysteresis included (#154).
+/// - No verdict cue until [splitVerdictAudioGrace] into a split, nor within
+///   [splitVerdictMinCueGap] of the last one.
+/// - Otherwise a verdict cue plays when the verdict differs from the last
+///   one announced in this split (so a change of reason in the same
+///   direction is not a new cue), or is still off target
+///   [splitVerdictRepeatInterval] after it (#201).
+/// - A pace cue the heart rate holds back ([heartRateHoldsPaceCue]) makes
+///   no sound, and doesn't count as announced.
+class SplitAudioCueProcessor {
+  LiveMetrics? _previous;
+  SplitVerdict? _announced;
+  Duration? _lastVerdictCueElapsed;
+  bool _holding = false;
+
+  /// The cue for [current], the run's metrics this tick, or null.
+  SplitAudioCue? next(LiveMetrics current) {
+    final previous = _previous;
+    _previous = current;
+    if (previous == null) return null;
+
+    if (current.currentSplit.index > previous.currentSplit.index) {
+      _announced = null;
+      _lastVerdictCueElapsed = null;
+      _holding = false;
+      return SplitAudioCue.splitChanged(
+        split: current.currentSplit,
+        rolledOntoRollingSplits: _isRollOnTick(current.currentSplit),
+      );
+    }
+
+    _holding = heartRateHoldsPaceCue(current, holding: _holding);
+    final verdict = current.currentSplitVerdict;
+    if (verdict == null || _holding) return null;
+    final elapsed = current.currentSplitElapsed;
+    if (elapsed < splitVerdictAudioGrace) return null;
+    final last = _lastVerdictCueElapsed;
+    if (last != null && elapsed - last < splitVerdictMinCueGap) return null;
+    final repeatDue = verdict != SplitVerdict.onTarget &&
+        last != null &&
+        elapsed - last >= splitVerdictRepeatInterval;
+    if (verdict == _announced && !repeatDue) return null;
+
+    _announced = verdict;
+    _lastVerdictCueElapsed = elapsed;
+    return SplitAudioCue.verdict(
+      verdict: verdict,
       split: current.currentSplit,
-      rolledOntoRollingSplits: _isRollOnTick(current.currentSplit),
+      avgSpeedMps: judgedCurrentSplitSpeedMps(current),
+      onGap: judgesOnGap(current),
+      reason: current.currentSplitVerdictReason ?? SplitVerdictReason.pace,
+      hrBpm: current.currentSplitHrBpm,
     );
   }
 
-  // The live verdict, hysteresis included (issue #154) — the same one the
-  // Split tile shows, so a beep always matches the tile's colour change.
-  final currentVerdict = current.currentSplitVerdict;
-  if (currentVerdict == null) return null;
-  if (current.currentSplitElapsed < splitVerdictAudioGrace) return null;
+  /// Records [current] without deciding a cue (a paused tick), so the next
+  /// [next] compares against it.
+  void observe(LiveMetrics current) => _previous = current;
 
-  // On the tick that crosses the audio grace, nothing has been announced
-  // for this split yet, so the verdict in force is news whatever it was.
-  final crossedAudioGrace = previous.currentSplitElapsed < splitVerdictAudioGrace;
-  if (!crossedAudioGrace &&
-      currentVerdict == previous.currentSplitVerdict &&
-      !_repeatDue(currentVerdict, current.currentSplitElapsed, lastVerdictCueElapsed)) {
-    return null;
+  void reset() {
+    _previous = null;
+    _announced = null;
+    _lastVerdictCueElapsed = null;
+    _holding = false;
   }
-
-  return SplitAudioCue.verdict(
-    verdict: currentVerdict,
-    split: current.currentSplit,
-    avgSpeedMps: judgedCurrentSplitSpeedMps(current),
-    onGap: judgesOnGap(current),
-    reason: current.currentSplitVerdictReason ?? SplitVerdictReason.pace,
-    hrBpm: current.currentSplitHrBpm,
-  );
 }
-
-/// Whether an unchanged [verdict] is due its repeat (issue #201): off target,
-/// already announced in this split, and [splitVerdictRepeatInterval] since.
-bool _repeatDue(SplitVerdict verdict, Duration elapsed, Duration? lastCueElapsed) =>
-    verdict != SplitVerdict.onTarget &&
-    lastCueElapsed != null &&
-    elapsed - lastCueElapsed >= splitVerdictRepeatInterval;

@@ -58,6 +58,8 @@ phase 1 by replaying recorded runs (see Phases).
   up", or today's pace phrasing when pace decides. A change of reason in the same direction is not a
   new cue. The 30 s audio grace and the once-a-minute repeat (#201) apply to the combined verdict
   unchanged. The split-start announcement names the HR target too ("…, heart rate zone 2").
+  Since #316, cues are at least 30 s apart and a pace cue to speed up is held while the heart
+  rate is near its cap (and to slow down near a floor): see SPLIT-AUDIO-PLAN.md §10.
 - **D8. No heart rate means no HR verdict, and no alert.** If there's no strap, or it drops, or
   the reading is older than 5 s (HEART-RATE-PLAN D8), the HR side has no verdict and pace decides
   alone. A split with only a HR target shows no verdict. No sound is made for a drop

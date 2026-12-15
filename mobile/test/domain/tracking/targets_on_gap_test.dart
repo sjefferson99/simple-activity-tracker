@@ -180,7 +180,7 @@ void main() {
         gap: slowGap,
       );
       final after = current.withCurrentSplitVerdict(tracker.update(current));
-      final cue = detectSplitAudioCue(previous: before, current: after)!;
+      final cue = (SplitAudioCueProcessor()..next(before)).next(after)!;
       expect(cue.verdict, SplitVerdict.tooSlow);
       expect(cue.onGap, isTrue);
       expect(cue.avgSpeedMps, closeTo(_target * 0.9, 1e-9));
