@@ -75,6 +75,8 @@ void main() {
     api.getServerInfoHandler = server.handler;
 
     await pump(tester);
+    // The refresh starts once the first state is set.
+    await tester.pump(const Duration(milliseconds: 1));
     await tester.pump();
 
     expect(find.text('C25K'), findsOneWidget);
@@ -94,6 +96,8 @@ void main() {
     api.getServerInfoHandler = server.handler;
 
     await pump(tester);
+    // The refresh starts once the first state is set.
+    await tester.pump(const Duration(milliseconds: 1));
     await tester.pump();
 
     expect(find.text('Getting your training plans from your server…'), findsOneWidget);

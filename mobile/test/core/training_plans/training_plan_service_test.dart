@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -167,6 +168,24 @@ void main() {
     await service.replay();
     expect(api.completionPuts, isEmpty);
     expect(api.completionDeletes, isEmpty);
+  });
+
+  test('unchecking a tick while it is being sent still takes it back', () async {
+    await service.load();
+    final gate = Completer<void>();
+    api.completionGate = gate.future;
+    await tickWeek1(); // Starts sending it.
+    final uid = (await store.read()).queue.single.uid;
+    await Future<void>.delayed(Duration.zero);
+
+    await service.uncheck(trainingPlanId: 'tp-c25k', attemptId: 'att-1', uid: uid);
+    gate.complete();
+    await service.replay();
+    await service.replay();
+
+    expect(api.completionPuts.map((p) => p.$2), [uid]);
+    expect(api.completionDeletes, [('att-1', uid)]);
+    expect((await store.read()).queue, isEmpty);
   });
 
   test('unchecking a server tick is queued and sent', () async {

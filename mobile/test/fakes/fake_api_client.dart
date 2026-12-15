@@ -742,6 +742,10 @@ class FakeApiClient implements ApiClient {
   /// only, when set: a queue replay's failure.
   ApiException? completionFailure;
 
+  /// When set, [putTrainingPlanCompletion] waits on it before answering:
+  /// a tick still on its way to the server.
+  Future<void>? completionGate;
+
   final List<(String attemptId, String uid, TrainingPlanCompletionRequestDto request)>
   completionPuts = [];
   final List<(String attemptId, String uid)> completionDeletes = [];
@@ -865,6 +869,8 @@ class FakeApiClient implements ApiClient {
     required TrainingPlanCompletionRequestDto request,
   }) async {
     _trainingPlanFailure();
+    final gate = completionGate;
+    if (gate != null) await gate;
     final failure = completionFailure;
     if (failure != null) throw failure;
     completionPuts.add((attemptId, uid, request));

@@ -490,23 +490,29 @@ class LiveRunController extends Notifier<LiveRunState> {
         timerSeconds: metrics.elapsedWallClock.inMilliseconds / 1000,
         distanceMeters: metrics.distanceMeters,
       );
-      final tickUid = await ref
-          .read(trainingPlanServiceProvider)
-          .tick(
-            trainingPlanId: trainingRun.trainingPlanId,
-            attemptId: trainingRun.attemptId,
-            stepId: trainingRun.stepId,
-            repeat: trainingRun.repeat,
-            clientRunId: clientRunId,
-            completedAt: wallClock().toUtc(),
-            tolerance: ToleranceVerdictInfo(tolerance.verdict, tolerance.ratio),
-          );
-      trainingPlanResult = TrainingPlanRunResult(
-        selection: trainingRun,
-        tickUid: tickUid,
-        tolerance: tolerance,
-        clientRunId: clientRunId,
-      );
+      // Never lets a failure here stop the finish screen showing: the run
+      // is saved, and can still be counted from the training plan.
+      try {
+        final tickUid = await ref
+            .read(trainingPlanServiceProvider)
+            .tick(
+              trainingPlanId: trainingRun.trainingPlanId,
+              attemptId: trainingRun.attemptId,
+              stepId: trainingRun.stepId,
+              repeat: trainingRun.repeat,
+              clientRunId: clientRunId,
+              completedAt: wallClock().toUtc(),
+              tolerance: ToleranceVerdictInfo(tolerance.verdict, tolerance.ratio),
+            );
+        trainingPlanResult = TrainingPlanRunResult(
+          selection: trainingRun,
+          tickUid: tickUid,
+          tolerance: tolerance,
+          clientRunId: clientRunId,
+        );
+      } on Object {
+        trainingPlanResult = null;
+      }
     }
     _clientRunId = null;
     _startedAt = null;

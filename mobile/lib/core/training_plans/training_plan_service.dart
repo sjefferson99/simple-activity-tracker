@@ -118,6 +118,10 @@ class TrainingPlanService {
   Future<void>? _inFlight;
   bool _rerun = false;
 
+  /// The uid of the tick being sent right now: unchecking it can't just
+  /// drop it from the queue, as the server may already have it.
+  String? _sending;
+
   TrainingPlanService({
     required ApiClient apiClient,
     required AuthService authService,
@@ -285,7 +289,9 @@ class TrainingPlanService {
   Future<void> _enqueue(PendingTick op) async {
     await _store.update((s) {
       final queue = [...s.queue];
-      if (op is PendingTickDelete && queue.any((q) => q is PendingTickPut && q.uid == op.uid)) {
+      if (op is PendingTickDelete &&
+          op.uid != _sending &&
+          queue.any((q) => q is PendingTickPut && q.uid == op.uid)) {
         // Never sent: forget it rather than send it and take it back.
         queue.removeWhere((q) => q.uid == op.uid);
       } else {
@@ -359,7 +365,14 @@ class TrainingPlanService {
           // stays, as marked done (§2.5's rule for a deleted activity).
         }
       }
-      final (outcome, reason) = await _send(auth, op, activityId);
+      _sending = op is PendingTickPut ? op.uid : null;
+      final (_Outcome, String?) result;
+      try {
+        result = await _send(auth, op, activityId);
+      } finally {
+        _sending = null;
+      }
+      final (outcome, reason) = result;
       if (outcome == _Outcome.stop) break;
       sent = true;
       local = await _store.update((s) {

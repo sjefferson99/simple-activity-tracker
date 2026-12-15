@@ -33,7 +33,9 @@ class TrainingPlansController extends AsyncNotifier<TrainingPlansSnapshot> {
     ref.onDispose(subscription.cancel);
     final local = await service.load(refresh: false);
     if (local.availability == TrainingPlansAvailability.signedOut) return local;
-    unawaited(Future.microtask(refresh));
+    // After this build's result is the state (a microtask could finish
+    // first and be overwritten by it, leaving "Updating…" for good).
+    unawaited(Future(refresh));
     return local.copyWith(refreshing: true);
   }
 
