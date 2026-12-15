@@ -75,6 +75,10 @@ SplitAudioCue? detectSplitAudioCue({
 });
 ```
 
+> **Superseded by §10 (issue #316):** `detectSplitAudioCue` is now `SplitAudioCueProcessor`,
+> which compares with what was last *announced* and spaces verdict cues at least 30 s apart.
+> The rules below are the original design.
+
 Rules (mirrors #99's own grace/hysteresis reasoning, applied to *transitions* rather than
 level-triggering every tick):
 
@@ -265,3 +269,31 @@ own shape) holds the five booleans above plus `SplitPlan.defaultPlan`-style defa
 - Any server-side change — this is a live-run, on-device feature only, same category as
   #99's mobile-only scope (server follow-up, if ever wanted, would be its own issue the
   way #100/#101 followed #99).
+
+## 10. Cue pacing (issue #316)
+
+Replaying a real 6 × 1 min interval run showed the verdict flipping too slow → back on target
+→ too fast within seconds whenever a short split's average sat at a band edge: 17 of its 37
+verdict cues came within 30 s of the one before. #154's hysteresis only guards leaving on
+target, not off → on → off, and was tuned on long splits. Heart rate targets added a second
+source: with a pace target out of reach under a heart rate cap, the cues alternated "ease off"
+(heart rate over) and "pick it up" (pace average still slow).
+
+`SplitAudioCueProcessor` (`domain/tracking/split_audio_cue.dart`) replaces the tick-to-tick
+diff. One per run, fed every tick:
+
+- A split change gives `splitChanged`, as before, and starts the split afresh.
+- No verdict cue before `splitVerdictAudioGrace` (30 s) into a split, nor within
+  `splitVerdictMinCueGap` (30 s, *tune*) of the last verdict cue.
+- Otherwise a verdict cue plays when the verdict differs from the last one **announced** in
+  this split, or is still off target a minute after it (#201). A change inside the gap is
+  announced once it ends, if it still holds; a flip and back is silent.
+- A pace "too slow" with the heart rate within `hrHoldMarginBpm` (3) of the split's heart rate
+  cap makes no sound (likewise "too fast" near a floor), until the heart rate is more than
+  `hrHoldMarginBpm + hrHoldExitMarginBpm` (6) inside it. The Split tile is unchanged: it still
+  shows the combined verdict.
+
+Effect, replayed with `tool/replay_split_audio.dart` (which now also judges target modes and
+grade adjusted pace as the app does): the 2026-12-14 interval run went from 37 verdict cues to
+21, none within 30 s of another; the similar 2026-12-08 run from 21 to 18.
+

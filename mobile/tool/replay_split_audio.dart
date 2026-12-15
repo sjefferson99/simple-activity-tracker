@@ -1,5 +1,5 @@
 // Replays a real captured GPX file through the actual MetricsEngine +
-// detectSplitAudioCue logic (issue #125), printing every cue that would
+// SplitAudioCueProcessor logic (issues #125, #316), printing every cue that would
 // fire and its verdict/beep-count — used to diagnose a real on-device bug
 // (two GPX captures from a walk where the too-fast/too-slow beep pattern
 // only ever played once, not 2/3 times) against the exact production code
@@ -8,9 +8,10 @@
 // server's parser does.
 //
 // Stamps each tick's verdict with LiveSplitVerdictTracker, exactly as
-// LiveRunController does (once-a-minute repeats included, #201), and also
-// counts how many verdict cues the plain band (no hysteresis, issue #154, no
-// repeats) would have produced, for tuning.
+// LiveRunController does, judging each split's target mode (#226) and, for a
+// plan on grade adjusted pace with barometer readings, its GAP (#271). For
+// tuning it also counts the verdict's changes after the audio grace: each
+// one was a cue before #316's minimum gap between cues.
 //
 // Heart rate targets (issue #249): replays each fix's recorded gpxtpx:hr
 // through the same 10 s median, grace period and hysteresis as the live run
@@ -33,6 +34,7 @@ import 'dart:io';
 import 'package:simple_activity_tracker/domain/models/live_metrics.dart';
 import 'package:simple_activity_tracker/domain/models/track_point.dart';
 import 'package:simple_activity_tracker/domain/tracking/activity_mode.dart';
+import 'package:simple_activity_tracker/domain/tracking/grade_adjusted_pace.dart';
 import 'package:simple_activity_tracker/domain/tracking/hr_target.dart';
 import 'package:simple_activity_tracker/domain/tracking/live_hr_verdict.dart';
 import 'package:simple_activity_tracker/domain/tracking/live_split_verdict.dart';
@@ -58,24 +60,24 @@ void main(List<String> args) {
     exit(1);
   }
   var totalLive = 0;
-  var totalPlain = 0;
+  var totalChanges = 0;
   var totalSplits = 0;
   for (final path in paths) {
-    final (live, plain, splits) = _replay(path, quiet: quiet, imposedHr: imposedHr);
+    final (live, changes, splits) = _replay(path, quiet: quiet, imposedHr: imposedHr);
     totalLive += live;
-    totalPlain += plain;
+    totalChanges += changes;
     totalSplits += splits;
   }
   if (paths.length > 1) {
     print(
       '\nAll ${paths.length} files, $totalSplits targeted splits: verdict cues '
-      '$totalLive live vs $totalPlain with the plain band and no repeats',
+      '$totalLive; the verdict changed $totalChanges times after the audio grace',
     );
   }
 }
 
-/// Returns (verdict cues with hysteresis, verdict cues with the plain band,
-/// targeted splits seen).
+/// Returns (verdict cues, verdict changes after the audio grace, targeted
+/// splits seen).
 (int, int, int) _replay(String path, {required bool quiet, HrTarget? imposedHr}) {
   void say(String line) {
     if (!quiet) print(line);
@@ -103,19 +105,32 @@ void main(List<String> args) {
       _parseHrEntry(entry),
   ];
   HrTarget? hrTargetAt(int i) => imposedHr ?? (i < hrEntries.length ? hrEntries[i] : null);
+  // sat:split_target_modes (issue #226) and sat:split_targets_on_gap (issue
+  // #271): without them a "no faster than" split would be judged exactly,
+  // and a GAP plan on actual pace, unlike the live run.
+  final modes = [
+    for (final m in (_extractTag(xml, 'sat:split_target_modes') ?? '').split(';'))
+      SplitTargetMode.fromWire(m),
+  ];
+  SplitTargetMode modeAt(int i) => i < modes.length ? modes[i] : SplitTargetMode.exact;
+  final onGap = _extractTag(xml, 'sat:split_targets_on_gap') == 'true';
   final customSplits = <PlannedSplit>[];
   if (splitPlanRaw != null && splitPlanRaw.isNotEmpty) {
     for (final (i, entry) in splitPlanRaw.split(';').indexed) {
       final parts = entry.split('@');
       final size = double.parse(parts[0]);
       final target = parts.length > 1 ? double.parse(parts[1]) : null;
-      customSplits.add(PlannedSplit(size: size, targetSpeedMps: target, hrTarget: hrTargetAt(i)));
+      customSplits.add(
+        PlannedSplit(size: size, targetSpeedMps: target, targetMode: modeAt(i), hrTarget: hrTargetAt(i)),
+      );
     }
   }
   final plan = SplitPlan(
     base: base,
     customSplits: customSplits,
     rollingTargetSpeedMps: customSplits.isEmpty ? rollingTarget : null,
+    rollingTargetMode: modeAt(0),
+    targetsOnGap: onGap,
     rollingHrTarget: customSplits.isEmpty ? hrTargetAt(0) : null,
   );
   say(
@@ -133,30 +148,29 @@ void main(List<String> args) {
   say('Parsed ${points.length} track points\n');
 
   final engine = MetricsEngine(mode: ActivityMode.running, splitPlan: plan);
+  // Grade adjusted pace from the barometer, fed as LiveRunController does.
+  final gapTracker = LiveGapTracker();
   final tracker = LiveSplitVerdictTracker();
   final hrWindow = HeartRateMedianWindow();
   final hrTracker = LiveHrVerdictTracker();
-  final plainHrTracker = LiveHrVerdictTracker();
   // Per split with a heart rate target: (seconds judged, seconds in range),
   // judged time being after the grace with a heart rate (D4, D6, D8).
   final hrShare = <int, (double, double)>{};
   var hrVerdictCues = 0;
   final start = points.isEmpty ? null : points.first.timestamp;
   DateTime? lastAt;
-  // As LiveRunController: when this split's last verdict cue fired, for the
-  // once-a-minute repeat (#201). The plain band comparison has no repeats,
-  // as before.
-  Duration? lastVerdictCueElapsed;
+  final cues = SplitAudioCueProcessor();
   LiveMetrics? previous;
-  LiveMetrics? previousPlain;
   var cueCount = 0;
   var liveVerdictCues = 0;
-  var plainVerdictCues = 0;
+  var verdictChanges = 0;
   final targetedSplits = <int>{};
 
   for (final point in points) {
     engine.addPoint(point);
-    final raw = engine.metrics;
+    final hpa = point.pressureHpa;
+    gapTracker.add(engine.metrics.distanceMeters, hpa == null ? null : pressureAltitudeMeters(hpa));
+    final raw = _withGap(engine.metrics, gapTracker);
     final bpm = point.heartRateBpm;
     if (bpm != null) hrWindow.add(bpm, point.timestamp);
     final median = hrWindow.medianAt(point.timestamp);
@@ -179,33 +193,16 @@ void main(List<String> args) {
       );
     }
 
-    // The same tick judged by the plain band, for comparison only.
-    final plainCombined = combinedSplitVerdict(
-      splitVerdict(
-        avgSpeedMps: _avgSpeedMps(raw),
-        targetSpeedMps: raw.currentSplit.targetSpeedMps,
-        elapsedInSplit: raw.currentSplitElapsed,
-      ),
-      // Grace still applies; no hysteresis.
-      plainHrTracker.update(split: raw.currentSplit, elapsed: elapsed, medianBpm: median) == null
-          ? null
-          : hrVerdict(median, hrTarget),
-    );
-    final plain = raw.withCurrentSplitVerdict(plainCombined?.$1, reason: plainCombined?.$2);
-    if (detectSplitAudioCue(previous: previousPlain, current: plain)?.kind == SplitAudioCueKind.verdict) {
-      plainVerdictCues++;
+    if (previous != null &&
+        previous.currentSplit.index == current.currentSplit.index &&
+        current.currentSplitElapsed >= splitVerdictAudioGrace &&
+        current.currentSplitVerdict != null &&
+        current.currentSplitVerdict != previous.currentSplitVerdict) {
+      verdictChanges++;
     }
-    previousPlain = plain;
 
-    final cue = detectSplitAudioCue(
-      previous: previous,
-      current: current,
-      lastVerdictCueElapsed: lastVerdictCueElapsed,
-    );
+    final cue = cues.next(current);
     if (cue != null) {
-      lastVerdictCueElapsed = cue.kind == SplitAudioCueKind.verdict
-          ? current.currentSplitElapsed
-          : null;
       cueCount++;
       if (cue.kind == SplitAudioCueKind.verdict) liveVerdictCues++;
       if (cue.reason == SplitVerdictReason.heartRate) hrVerdictCues++;
@@ -221,7 +218,7 @@ void main(List<String> args) {
         '[cue #$cueCount] t=${point.timestamp.toIso8601String()} '
         'splitIndex=${current.currentSplit.index} '
         'progress=${currentSplitProgress(current).toStringAsFixed(2)} '
-        'avgSpeedMps=${_avgSpeedMps(current)?.toStringAsFixed(3)} '
+        'avgSpeedMps=${judgedCurrentSplitSpeedMps(current)?.toStringAsFixed(3)}${judgesOnGap(current) ? ' (GAP)' : ''} '
         'target=${current.currentSplit.targetSpeedMps} '
         'hr=${median?.toStringAsFixed(1)} '
         '-> $beepDesc${cue.reason == SplitVerdictReason.heartRate ? ' [heart rate]' : ''}',
@@ -239,15 +236,25 @@ void main(List<String> args) {
   }
   print(
     '$path: ${targetedSplits.length} targeted splits, verdict cues '
-    '$liveVerdictCues live ($hrVerdictCues for heart rate) vs $plainVerdictCues with the plain band '
-    'and no repeats',
+    '$liveVerdictCues ($hrVerdictCues for heart rate); the verdict changed $verdictChanges times '
+    'after the audio grace',
   );
-  return (liveVerdictCues, plainVerdictCues, targetedSplits.length);
+  return (liveVerdictCues, verdictChanges, targetedSplits.length);
 }
 
-double? _avgSpeedMps(LiveMetrics m) {
-  final s = m.currentSplitElapsed.inMilliseconds / 1000;
-  return s <= 0 ? null : m.currentSplitDistanceMeters / s;
+/// As LiveRunController._withGap.
+LiveMetrics _withGap(LiveMetrics metrics, LiveGapTracker tracker) {
+  final last = metrics.lastCompletedSplit;
+  return metrics.withGap(
+    tracker.snapshot(
+      distanceMeters: metrics.distanceMeters,
+      splitStartDistanceMeters: metrics.distanceMeters - metrics.currentSplitDistanceMeters,
+      currentSplitElapsed: metrics.currentSplitElapsed,
+      movingElapsed: metrics.elapsed,
+      lastSplitDistanceMeters: last?.distanceMeters,
+      lastSplitDuration: last?.duration,
+    ),
+  );
 }
 
 /// A `sat:split_hr_targets` entry (`130-148`, `-162`, `120-`), or null for
@@ -291,6 +298,7 @@ List<TrackPoint> _parseTrackPoints(String xml) {
         speedMps: double.tryParse(speedStr ?? ''),
         hasSpeed: hasSpeedStr == 'true',
         heartRateBpm: int.tryParse(hrStr ?? ''),
+        pressureHpa: double.tryParse(_extractTag(body, 'sat:pressure_hpa') ?? ''),
       ),
     );
   }
