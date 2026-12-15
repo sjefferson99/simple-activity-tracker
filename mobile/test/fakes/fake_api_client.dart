@@ -12,10 +12,12 @@ import 'package:simple_activity_tracker/core/api/dto/run_dto.dart';
 import 'package:simple_activity_tracker/core/api/dto/server_info_dto.dart';
 import 'package:simple_activity_tracker/core/api/dto/split_config_dto.dart';
 import 'package:simple_activity_tracker/core/api/dto/split_source_dto.dart';
+import 'package:simple_activity_tracker/core/api/dto/training_plan_dto.dart';
 import 'package:simple_activity_tracker/core/api/dto/user_dto.dart';
 import 'package:simple_activity_tracker/core/api/dto/user_settings_dto.dart';
 import 'package:simple_activity_tracker/core/version/api_compat.dart';
 import 'package:simple_activity_tracker/domain/models/run_summary.dart';
+import 'package:simple_activity_tracker/domain/training_plans/training_plan.dart';
 
 /// A scriptable [ApiClient] test double. Each method defers to a settable
 /// handler field defaulting to a reasonable success response, so a test only
@@ -726,5 +728,209 @@ class FakeApiClient implements ApiClient {
     final failure = longestActivityFailure;
     if (failure != null) throw failure;
     return longestActivity;
+  }
+
+  // --- training plans (issue #312) ------------------------------------------
+
+  /// What `GET /training-plans` returns, as JSON. [trainingPlanFailure], when
+  /// set, is thrown by every training plan call instead.
+  Map<String, dynamic> trainingPlansJson = const {'training_plans': []};
+  ApiException? trainingPlanFailure;
+  int listTrainingPlansCallCount = 0;
+
+  /// Thrown by [putTrainingPlanCompletion]/[deleteTrainingPlanCompletion]
+  /// only, when set: a queue replay's failure.
+  ApiException? completionFailure;
+
+  /// When set, [putTrainingPlanCompletion] waits on it before answering:
+  /// a tick still on its way to the server.
+  Future<void>? completionGate;
+
+  final List<(String attemptId, String uid, TrainingPlanCompletionRequestDto request)>
+  completionPuts = [];
+  final List<(String attemptId, String uid)> completionDeletes = [];
+  final List<TrainingPlanSaveRequestDto> createdTrainingPlans = [];
+  final List<(String planId, TrainingPlanSaveRequestDto request)> updatedTrainingPlans = [];
+  final List<String> deletedTrainingPlans = [];
+  final List<String> startedAttempts = [];
+  final List<String> abandonedAttempts = [];
+  final List<(String attemptId, String stepId, String activityId)> toleranceChecks = [];
+  TrainingPlanToleranceCheckDto toleranceCheckResult = const TrainingPlanToleranceCheckDto(
+    verdict: null,
+  );
+
+  void _trainingPlanFailure() {
+    final failure = trainingPlanFailure;
+    if (failure != null) throw failure;
+  }
+
+  List<TrainingPlan> get _plans => TrainingPlanJson.listFromJson(trainingPlansJson);
+
+  /// The attempt and its plan's steps, from [trainingPlansJson].
+  (TrainingPlanAttempt, List<TrainingPlanStep>) _attempt(String attemptId) {
+    for (final plan in _plans) {
+      final attempt = plan.activeAttempt;
+      if (attempt != null && attempt.id == attemptId) return (attempt, plan.steps);
+    }
+    throw const ApiRejectedException('Not found', statusCode: 404, errorBody: {'code': 'not_found'});
+  }
+
+  @override
+  Future<TrainingPlanListDto> listTrainingPlans({
+    required String baseUrl,
+    required String token,
+  }) async {
+    listTrainingPlansCallCount++;
+    _trainingPlanFailure();
+    return TrainingPlanListDto.fromJson(trainingPlansJson);
+  }
+
+  @override
+  Future<TrainingPlan> createTrainingPlan({
+    required String baseUrl,
+    required String token,
+    required TrainingPlanSaveRequestDto request,
+  }) async {
+    _trainingPlanFailure();
+    createdTrainingPlans.add(request);
+    return TrainingPlan(id: 'tp-new', uid: 'tp-new', name: request.name, steps: const []);
+  }
+
+  @override
+  Future<TrainingPlan> updateTrainingPlan({
+    required String baseUrl,
+    required String token,
+    required String planId,
+    required TrainingPlanSaveRequestDto request,
+  }) async {
+    _trainingPlanFailure();
+    updatedTrainingPlans.add((planId, request));
+    return TrainingPlan(id: planId, uid: planId, name: request.name, steps: const []);
+  }
+
+  @override
+  Future<void> deleteTrainingPlan({
+    required String baseUrl,
+    required String token,
+    required String planId,
+  }) async {
+    _trainingPlanFailure();
+    deletedTrainingPlans.add(planId);
+  }
+
+  List<TrainingPlanAttempt> trainingPlanAttempts = const [];
+
+  @override
+  Future<List<TrainingPlanAttempt>> listTrainingPlanAttempts({
+    required String baseUrl,
+    required String token,
+    required String planId,
+  }) async {
+    _trainingPlanFailure();
+    return trainingPlanAttempts;
+  }
+
+  @override
+  Future<TrainingPlanAttempt> startTrainingPlanAttempt({
+    required String baseUrl,
+    required String token,
+    required String planId,
+    String? uid,
+  }) async {
+    _trainingPlanFailure();
+    startedAttempts.add(planId);
+    return TrainingPlanAttempt(
+      id: 'att-$planId',
+      uid: uid ?? 'att-$planId',
+      trainingPlanId: planId,
+      status: AttemptStatus.active,
+      startedAt: DateTime.utc(2026, 12, 14),
+    );
+  }
+
+  @override
+  Future<TrainingPlanAttempt> abandonTrainingPlanAttempt({
+    required String baseUrl,
+    required String token,
+    required String attemptId,
+  }) async {
+    _trainingPlanFailure();
+    abandonedAttempts.add(attemptId);
+    final (attempt, _) = _attempt(attemptId);
+    return attempt.copyWith(status: AttemptStatus.abandoned);
+  }
+
+  @override
+  Future<TrainingPlanAttempt> putTrainingPlanCompletion({
+    required String baseUrl,
+    required String token,
+    required String attemptId,
+    required String uid,
+    required TrainingPlanCompletionRequestDto request,
+  }) async {
+    _trainingPlanFailure();
+    final gate = completionGate;
+    if (gate != null) await gate;
+    final failure = completionFailure;
+    if (failure != null) throw failure;
+    completionPuts.add((attemptId, uid, request));
+    final (attempt, steps) = _attempt(attemptId);
+    final step = steps.firstWhere((s) => s.id == request.stepId);
+    final put = PendingTickPut(
+      uid: uid,
+      attemptId: attemptId,
+      trainingPlanId: attempt.trainingPlanId,
+      stepId: request.stepId,
+      repeat: request.repeat ?? defaultRepeat(step, attempt.completions),
+      completedAt: request.completedAt ?? DateTime.utc(2026, 12, 14),
+      activityId: request.activityId,
+    );
+    final updated = withPendingTicks(attempt, steps, [put]);
+    return updated.copyWith(
+      completions: [
+        for (final c in updated.completions)
+          TrainingPlanCompletion(
+            id: c.id ?? 'c-${c.uid}',
+            uid: c.uid,
+            stepId: c.stepId,
+            repeat: c.repeat,
+            completedAt: c.completedAt,
+            activityId: c.activityId,
+            tolerance: c.tolerance,
+            toleranceRatio: c.toleranceRatio,
+            counted: c.counted,
+          ),
+      ],
+    );
+  }
+
+  @override
+  Future<TrainingPlanAttempt> deleteTrainingPlanCompletion({
+    required String baseUrl,
+    required String token,
+    required String attemptId,
+    required String uid,
+  }) async {
+    _trainingPlanFailure();
+    final failure = completionFailure;
+    if (failure != null) throw failure;
+    completionDeletes.add((attemptId, uid));
+    final (attempt, steps) = _attempt(attemptId);
+    return withPendingTicks(attempt, steps, [
+      PendingTickDelete(uid: uid, attemptId: attemptId, trainingPlanId: attempt.trainingPlanId),
+    ]);
+  }
+
+  @override
+  Future<TrainingPlanToleranceCheckDto> checkTrainingPlanTolerance({
+    required String baseUrl,
+    required String token,
+    required String attemptId,
+    required String stepId,
+    required String activityId,
+  }) async {
+    _trainingPlanFailure();
+    toleranceChecks.add((attemptId, stepId, activityId));
+    return toleranceCheckResult;
   }
 }

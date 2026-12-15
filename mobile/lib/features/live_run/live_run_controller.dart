@@ -32,6 +32,8 @@ import '../../core/tracking/activity_mode_controller.dart';
 import '../../core/tracking/core_paces_controller.dart';
 import '../../core/tracking/longest_run_controller.dart';
 import '../../core/tracking/split_plan_controller.dart';
+import '../../core/training_plans/training_plan_selection_controller.dart';
+import '../../core/training_plans/training_plan_service.dart';
 import '../../core/units/units.dart' show DistanceUnit, SpeedUnit;
 import '../../domain/models/current_split_info.dart';
 import '../../domain/models/live_metrics.dart';
@@ -56,6 +58,8 @@ import '../../domain/tracking/split_audio_cue.dart';
 import '../../domain/tracking/split_audio_settings.dart';
 import '../../domain/tracking/split_plan.dart';
 import '../../domain/tracking/split_preference.dart' show SplitKind;
+import '../../domain/training_plans/training_plan_selection.dart';
+import '../../domain/training_plans/training_plan_tolerance.dart';
 import 'live_run_state.dart';
 
 const _gpxFlushInterval = Duration(seconds: 5);
@@ -128,6 +132,10 @@ class LiveRunController extends Notifier<LiveRunState> {
   DateTime? _startedAt;
   ActivityMode? _activityMode;
   SplitPlan? _splitPlan;
+
+  /// The training plan run this activity is for (issue #312), taken from
+  /// the selection at start() when its run plan is still the one set.
+  TrainingPlanSelection? _trainingRun;
   String? _cachedAppVersion;
 
   // Split audio cues (issue #125): the previous tick's metrics, diffed
@@ -200,6 +208,14 @@ class LiveRunController extends Notifier<LiveRunState> {
       state = LiveRunPlanNotReady(notReady);
       return;
     }
+    // A run picked on a training plan (issue #312, §4.2) counts toward it
+    // only while its run plan is still the one set.
+    final selected = usesPlan
+        ? await ref.read(trainingPlanSelectionProvider.notifier).current()
+        : null;
+    final trainingRun = selected != null && selected.appliesTo(requestedPlan)
+        ? selected
+        : null;
 
     final service = ref.read(locationServiceProvider);
     final permission = await service.requestPermission();
@@ -231,6 +247,12 @@ class LiveRunController extends Notifier<LiveRunState> {
 
     _clientRunId = const Uuid().v4();
     _startedAt = wallClock().toUtc();
+    _trainingRun = trainingRun;
+    // Used up by this run, or stale (the run plan changed since): either
+    // way the next run isn't for it.
+    if (selected != null) {
+      unawaited(ref.read(trainingPlanSelectionProvider.notifier).clear());
+    }
     _runClock = RunClock(startedAt: _startedAt!);
 
     // Fixed for the run's duration — read once here, not from a live
@@ -423,6 +445,8 @@ class LiveRunController extends Notifier<LiveRunState> {
     final distanceUnit =
         _splitPlan?.base.effectiveDistanceUnit ?? DistanceUnit.km;
     final prefersPace = _splitPlan?.targetsAsPace ?? true;
+    final trainingRun = _trainingRun;
+    _trainingRun = null;
     final finishedRunToken = _runToken;
     await _disposeRun();
 
@@ -454,6 +478,42 @@ class LiveRunController extends Notifier<LiveRunState> {
             ),
           );
     }
+    // Counted toward the training plan whatever the verdict (T8): the
+    // finish screen asks about a short run and takes it back on "Don't
+    // count". The tick waits for the run's upload to name its activity.
+    TrainingPlanRunResult? trainingPlanResult;
+    if (trainingRun != null && clientRunId != null) {
+      final tolerance = checkTolerance(
+        trainingRun.runPlan,
+        // The timer splits run on (pauses left out), as the server checks
+        // it: not moving time, which a walk break would cut short.
+        timerSeconds: metrics.elapsedWallClock.inMilliseconds / 1000,
+        distanceMeters: metrics.distanceMeters,
+      );
+      // Never lets a failure here stop the finish screen showing: the run
+      // is saved, and can still be counted from the training plan.
+      try {
+        final tickUid = await ref
+            .read(trainingPlanServiceProvider)
+            .tick(
+              trainingPlanId: trainingRun.trainingPlanId,
+              attemptId: trainingRun.attemptId,
+              stepId: trainingRun.stepId,
+              repeat: trainingRun.repeat,
+              clientRunId: clientRunId,
+              completedAt: wallClock().toUtc(),
+              tolerance: ToleranceVerdictInfo(tolerance.verdict, tolerance.ratio),
+            );
+        trainingPlanResult = TrainingPlanRunResult(
+          selection: trainingRun,
+          tickUid: tickUid,
+          tolerance: tolerance,
+          clientRunId: clientRunId,
+        );
+      } on Object {
+        trainingPlanResult = null;
+      }
+    }
     _clientRunId = null;
     _startedAt = null;
     _runClock = null;
@@ -473,6 +533,7 @@ class LiveRunController extends Notifier<LiveRunState> {
       distanceUnit: distanceUnit,
       prefersPace: prefersPace,
       clientRunId: clientRunId,
+      trainingPlan: trainingPlanResult,
     );
     // Fire-and-forget — a slow or failed upload must never delay the
     // summary screen, which is already showing by this point.

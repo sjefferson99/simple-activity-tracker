@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 
 import '../../domain/models/run_summary.dart';
+import '../../domain/training_plans/training_plan.dart';
 import '../version/api_compat.dart';
 import 'api_client.dart';
 import 'api_exception.dart';
@@ -20,6 +21,7 @@ import 'dto/run_dto.dart';
 import 'dto/server_info_dto.dart';
 import 'dto/split_config_dto.dart';
 import 'dto/split_source_dto.dart';
+import 'dto/training_plan_dto.dart';
 import 'dto/user_dto.dart';
 import 'dto/user_settings_dto.dart';
 import 'upload_payload.dart';
@@ -736,6 +738,203 @@ class HttpApiClient implements ApiClient {
       () => _client.get(uri, headers: _authHeaders(token)).timeout(_requestTimeout),
     );
     return LongestActivityDto.fromJson(_decodeJson(response));
+  }
+
+  // --- training plans (issue #312, API level 15) ---------------------------
+
+  String _seg(String value) => Uri.encodeComponent(value);
+
+  /// A plan or attempt the server sent back but this app couldn't read: a
+  /// 2xx whose body isn't what the contract says.
+  T _required<T>(T? value, String what) {
+    if (value == null) {
+      throw ApiServerException('The server sent an unreadable $what.', statusCode: 200);
+    }
+    return value;
+  }
+
+  @override
+  Future<TrainingPlanListDto> listTrainingPlans({
+    required String baseUrl,
+    required String token,
+  }) async {
+    final response = await _send(
+      () => _client
+          .get(_uri(baseUrl, '/api/v1/training-plans'), headers: _authHeaders(token))
+          .timeout(_requestTimeout),
+    );
+    return TrainingPlanListDto.fromJson(_decodeJson(response));
+  }
+
+  @override
+  Future<TrainingPlan> createTrainingPlan({
+    required String baseUrl,
+    required String token,
+    required TrainingPlanSaveRequestDto request,
+  }) async {
+    final response = await _send(
+      () => _client
+          .post(
+            _uri(baseUrl, '/api/v1/training-plans'),
+            headers: _jsonHeaders(token),
+            body: jsonEncode(request.toJson()),
+          )
+          .timeout(_requestTimeout),
+    );
+    return _required(TrainingPlanJson.planFromJson(_decodeJson(response)), 'training plan');
+  }
+
+  @override
+  Future<TrainingPlan> updateTrainingPlan({
+    required String baseUrl,
+    required String token,
+    required String planId,
+    required TrainingPlanSaveRequestDto request,
+  }) async {
+    final response = await _send(
+      () => _client
+          .patch(
+            _uri(baseUrl, '/api/v1/training-plans/${_seg(planId)}'),
+            headers: _jsonHeaders(token),
+            body: jsonEncode(request.toJson()),
+          )
+          .timeout(_requestTimeout),
+    );
+    return _required(TrainingPlanJson.planFromJson(_decodeJson(response)), 'training plan');
+  }
+
+  @override
+  Future<void> deleteTrainingPlan({
+    required String baseUrl,
+    required String token,
+    required String planId,
+  }) async {
+    await _send(
+      () => _client
+          .delete(
+            _uri(baseUrl, '/api/v1/training-plans/${_seg(planId)}'),
+            headers: _authHeaders(token),
+          )
+          .timeout(_requestTimeout),
+    );
+  }
+
+  @override
+  Future<List<TrainingPlanAttempt>> listTrainingPlanAttempts({
+    required String baseUrl,
+    required String token,
+    required String planId,
+  }) async {
+    final response = await _send(
+      () => _client
+          .get(
+            _uri(baseUrl, '/api/v1/training-plans/${_seg(planId)}/attempts'),
+            headers: _authHeaders(token),
+          )
+          .timeout(_requestTimeout),
+    );
+    return TrainingPlanJson.attemptsFromJson(_decodeJson(response));
+  }
+
+  @override
+  Future<TrainingPlanAttempt> startTrainingPlanAttempt({
+    required String baseUrl,
+    required String token,
+    required String planId,
+    String? uid,
+  }) async {
+    final response = await _send(
+      () => _client
+          .post(
+            _uri(baseUrl, '/api/v1/training-plans/${_seg(planId)}/attempts'),
+            headers: _jsonHeaders(token),
+            body: jsonEncode({'uid': ?uid}),
+          )
+          .timeout(_requestTimeout),
+    );
+    return _required(TrainingPlanJson.attemptFromJson(_decodeJson(response)), 'attempt');
+  }
+
+  @override
+  Future<TrainingPlanAttempt> abandonTrainingPlanAttempt({
+    required String baseUrl,
+    required String token,
+    required String attemptId,
+  }) async {
+    final response = await _send(
+      () => _client
+          .patch(
+            _uri(baseUrl, '/api/v1/training-plan-attempts/${_seg(attemptId)}'),
+            headers: _jsonHeaders(token),
+            body: jsonEncode({'status': 'abandoned'}),
+          )
+          .timeout(_requestTimeout),
+    );
+    return _required(TrainingPlanJson.attemptFromJson(_decodeJson(response)), 'attempt');
+  }
+
+  @override
+  Future<TrainingPlanAttempt> putTrainingPlanCompletion({
+    required String baseUrl,
+    required String token,
+    required String attemptId,
+    required String uid,
+    required TrainingPlanCompletionRequestDto request,
+  }) async {
+    final response = await _send(
+      () => _client
+          .put(
+            _uri(
+              baseUrl,
+              '/api/v1/training-plan-attempts/${_seg(attemptId)}/completions/${_seg(uid)}',
+            ),
+            headers: _jsonHeaders(token),
+            body: jsonEncode(request.toJson()),
+          )
+          .timeout(_requestTimeout),
+    );
+    return _required(TrainingPlanJson.attemptFromJson(_decodeJson(response)), 'attempt');
+  }
+
+  @override
+  Future<TrainingPlanAttempt> deleteTrainingPlanCompletion({
+    required String baseUrl,
+    required String token,
+    required String attemptId,
+    required String uid,
+  }) async {
+    final response = await _send(
+      () => _client
+          .delete(
+            _uri(
+              baseUrl,
+              '/api/v1/training-plan-attempts/${_seg(attemptId)}/completions/${_seg(uid)}',
+            ),
+            headers: _authHeaders(token),
+          )
+          .timeout(_requestTimeout),
+    );
+    return _required(TrainingPlanJson.attemptFromJson(_decodeJson(response)), 'attempt');
+  }
+
+  @override
+  Future<TrainingPlanToleranceCheckDto> checkTrainingPlanTolerance({
+    required String baseUrl,
+    required String token,
+    required String attemptId,
+    required String stepId,
+    required String activityId,
+  }) async {
+    final response = await _send(
+      () => _client
+          .post(
+            _uri(baseUrl, '/api/v1/training-plan-attempts/${_seg(attemptId)}/tolerance-check'),
+            headers: _jsonHeaders(token),
+            body: jsonEncode({'step_id': stepId, 'activity_id': activityId}),
+          )
+          .timeout(_requestTimeout),
+    );
+    return TrainingPlanJson.toleranceCheckFromJson(_decodeJson(response));
   }
 
   Map<String, dynamic> _decodeJson(http.Response response) =>

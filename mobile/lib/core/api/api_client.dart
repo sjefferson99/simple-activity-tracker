@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/run_summary.dart';
+import '../../domain/training_plans/training_plan.dart';
 import '../version/api_compat.dart';
 import '../version/app_version.dart';
 import 'cert_trust_store.dart';
@@ -15,6 +16,7 @@ import 'dto/run_dto.dart';
 import 'dto/server_info_dto.dart';
 import 'dto/split_config_dto.dart';
 import 'dto/split_source_dto.dart';
+import 'dto/training_plan_dto.dart';
 import 'dto/user_dto.dart';
 import 'dto/user_settings_dto.dart';
 import 'http_api_client.dart';
@@ -286,5 +288,82 @@ abstract class ApiClient {
     required String token,
     String activityType = 'running',
     int days = 30,
+  });
+
+  // --- training plans (issue #312, API level 15) ---------------------------
+  // Only call these when `serverApiLevel >= ApiLevels.trainingPlans`. Errors
+  // a caller acts on are ApiRejectedException with the server's `code` in
+  // `errorField('code')`: 409 `attempt_active`, `attempt_abandoned`,
+  // `already_counted`, `uid_conflict`, `name_conflict`; 422 `step_removed`,
+  // `no_steps`, `invalid_repeat`.
+
+  /// Every training plan with its steps, their run plans and the active
+  /// attempt.
+  Future<TrainingPlanListDto> listTrainingPlans({required String baseUrl, required String token});
+
+  Future<TrainingPlan> createTrainingPlan({
+    required String baseUrl,
+    required String token,
+    required TrainingPlanSaveRequestDto request,
+  });
+
+  /// Replaces name, description and the whole step list (§3.5).
+  Future<TrainingPlan> updateTrainingPlan({
+    required String baseUrl,
+    required String token,
+    required String planId,
+    required TrainingPlanSaveRequestDto request,
+  });
+
+  Future<void> deleteTrainingPlan({
+    required String baseUrl,
+    required String token,
+    required String planId,
+  });
+
+  /// Every attempt, newest first.
+  Future<List<TrainingPlanAttempt>> listTrainingPlanAttempts({
+    required String baseUrl,
+    required String token,
+    required String planId,
+  });
+
+  /// Starts the plan. The same [uid] again returns that attempt.
+  Future<TrainingPlanAttempt> startTrainingPlanAttempt({
+    required String baseUrl,
+    required String token,
+    required String planId,
+    String? uid,
+  });
+
+  Future<TrainingPlanAttempt> abandonTrainingPlanAttempt({
+    required String baseUrl,
+    required String token,
+    required String attemptId,
+  });
+
+  /// Ticks a run; idempotent by [uid]. Returns the whole attempt.
+  Future<TrainingPlanAttempt> putTrainingPlanCompletion({
+    required String baseUrl,
+    required String token,
+    required String attemptId,
+    required String uid,
+    required TrainingPlanCompletionRequestDto request,
+  });
+
+  /// Unchecks a tick; one already gone is fine. Returns the whole attempt.
+  Future<TrainingPlanAttempt> deleteTrainingPlanCompletion({
+    required String baseUrl,
+    required String token,
+    required String attemptId,
+    required String uid,
+  });
+
+  Future<TrainingPlanToleranceCheckDto> checkTrainingPlanTolerance({
+    required String baseUrl,
+    required String token,
+    required String attemptId,
+    required String stepId,
+    required String activityId,
   });
 }

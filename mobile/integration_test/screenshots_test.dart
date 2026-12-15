@@ -13,6 +13,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/widgets.dart' show Scrollable;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/test/test_flutter_secure_storage_platform.dart';
 import 'package:flutter_secure_storage_platform_interface/flutter_secure_storage_platform_interface.dart';
@@ -20,6 +21,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:simple_activity_tracker/app/app.dart';
+import 'package:simple_activity_tracker/core/api/api_client.dart';
 import 'package:simple_activity_tracker/core/api/http_api_client.dart';
 import 'package:simple_activity_tracker/core/auth/auth_service.dart';
 import 'package:simple_activity_tracker/core/ble/paired_sensor_store.dart';
@@ -29,11 +31,16 @@ import 'package:simple_activity_tracker/core/location/location_permission_state.
 import 'package:simple_activity_tracker/core/location/location_sample.dart';
 import 'package:simple_activity_tracker/core/location/location_service.dart';
 import 'package:simple_activity_tracker/core/speed/speed_sensor_controller.dart';
+import 'package:simple_activity_tracker/core/sync/connectivity.dart';
+import 'package:simple_activity_tracker/core/sync/file_run_store.dart';
+import 'package:simple_activity_tracker/core/sync/sync_service.dart';
+import 'package:simple_activity_tracker/core/tracking/core_paces_controller.dart';
 import 'package:simple_activity_tracker/core/tracking/split_plan_controller.dart';
 import 'package:simple_activity_tracker/domain/tracking/split_plan.dart';
 import 'package:simple_activity_tracker/domain/tracking/split_preference.dart';
 import 'package:simple_activity_tracker/features/live_run/live_run_controller.dart';
 import 'package:simple_activity_tracker/features/devices/sensor_status_button.dart';
+import 'package:simple_activity_tracker/features/training_plans/training_plan_screen.dart';
 
 import '../test/fakes/fake_barometer_service.dart';
 import '../test/fakes/fake_ble_sensor_service.dart';
@@ -55,6 +62,12 @@ const _password = 'screenshots-demo-password';
 
 /// The images, in the order they're taken.
 const shots = [
+  'training_plans',
+  'training_plan',
+  'training_plan_assign',
+  'training_plan_editor',
+  'training_plan_run',
+  'training_plan_finish',
   'run_plan',
   'history',
   'activity',
@@ -77,6 +90,26 @@ class _SandboxPathProvider extends PathProviderPlatform {
 
   @override
   Future<String?> getTemporaryPath() async => path;
+}
+
+/// Never uploads a finished run, so the training plan run stays off the demo
+/// server (and its tick stays queued on the phone): an upload there would
+/// spoil the demo data for the next images.
+class _NoUploadSyncService extends SyncService {
+  _NoUploadSyncService(Ref ref)
+    : super(
+        apiClient: ref.read(apiClientProvider),
+        runStore: ref.read(runStoreProvider),
+        authService: ref.read(authServiceProvider),
+        connectivity: ref.read(connectivityMonitorProvider),
+        periodicRetryInterval: null,
+      );
+
+  @override
+  void runFinished() {}
+
+  @override
+  void onAppResumed() {}
 }
 
 /// The one clock the run, the strap and the fake GPS all read.
@@ -233,6 +266,11 @@ void main() {
           pairedSpeedSensorStoreProvider.overrideWithValue(
             FakePairedSensorStore(),
           ),
+          syncServiceProvider.overrideWith((ref) {
+            final service = _NoUploadSyncService(ref);
+            ref.onDispose(service.dispose);
+            return service;
+          }),
         ],
         child: const SimpleActivityTrackerApp(),
       ),
@@ -243,6 +281,106 @@ void main() {
     );
     container.read(liveRunControllerProvider.notifier).wallClock = clock.now;
     container.read(heartRateControllerProvider.notifier).now = clock.now;
+
+    // The demo server's training plans: Couch to 5K part way through week 4,
+    // and 10K base not started.
+    if (shots.where((s) => s.startsWith('training_plan')).any(_wanted)) {
+      await _pumpUntilFound(tester, find.text('Training plans'));
+      await tester.tap(find.text('Training plans'));
+      await _pumpUntilFound(tester, find.text('Couch to 5K'));
+      await take(tester, 'training_plans');
+
+      await tester.tap(find.text('10K base'));
+      await _pumpUntilFound(tester, find.text('Start training plan'));
+      await tester.tap(find.byTooltip('Show menu'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit'));
+      await _pumpUntilFound(tester, find.text('Save'));
+      await tester.pumpAndSettle();
+      await take(tester, 'training_plan_editor');
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      // Weeks 3 to 5: the done week, the run that didn't match, the next run.
+      await tester.tap(find.text('Couch to 5K'));
+      await _pumpUntilFound(tester, find.textContaining('Start next run'));
+      await tester.pumpAndSettle();
+      // The plan screen's list, not the home screen's under it.
+      final planList = find
+          .descendant(
+            of: find.byType(TrainingPlanScreen),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.text('Week 3'),
+        300,
+        scrollable: planList,
+      );
+      await Scrollable.ensureVisible(tester.element(find.text('Week 3')));
+      await tester.pumpAndSettle();
+      await take(tester, 'training_plan');
+
+      if (_wanted('training_plan_assign')) {
+        await tester.tap(find.text('Next'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Assign an activity'));
+        await _pumpUntilFound(tester, find.textContaining('Count an activity'));
+        await take(tester, 'training_plan_assign');
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+      }
+
+      // Ready on the home screen, then a run a little short of the plan.
+      await tester.scrollUntilVisible(
+        find.textContaining('Start next run'),
+        -300,
+        scrollable: planList,
+      );
+      await tester.tap(find.textContaining('Start next run'));
+      await _pumpUntilFound(tester, find.textContaining('Training plan: '));
+      await take(tester, 'training_plan_run');
+
+      if (_wanted('training_plan_finish')) {
+        // Alex's Walk and Slow run paces, which the plan's splits use. Run
+        // start reads only the paces kept on the phone, none in a sandbox.
+        await container.read(corePacesControllerProvider.notifier).refresh();
+        await tester.pump(const Duration(seconds: 5));
+        await tester.tap(find.text('Start'));
+        await tester.pump(const Duration(milliseconds: 500));
+        // 28 minutes of the plan's 31.5: a walk, then running with walks.
+        var along = 0.0;
+        for (var second = 0; second < 28 * 60; second++) {
+          clock.tick();
+          final running = second >= 300 && (second - 300) % 450 < 300;
+          final speed = running ? 2.6 : 1.5;
+          strap.emitHeartRate(running ? 148 : 118);
+          final (lat, lon, ele) = _loopPoint(along);
+          gps.emit(
+            LocationSample(
+              latitude: lat,
+              longitude: lon,
+              elevationMeters: ele,
+              accuracyMeters: 4,
+              hasAccuracy: true,
+              speedMps: speed,
+              hasSpeed: true,
+              timestamp: clock.now(),
+            ),
+          );
+          along += speed;
+          await Future<void>.delayed(Duration.zero);
+          if (second % 20 == 0) await tester.pump();
+        }
+        await tester.longPress(find.text('Stop'));
+        await _pumpUntilFound(tester, find.text('Count'));
+        await take(tester, 'training_plan_finish');
+        await tester.tap(find.text('Home'));
+        await tester.pumpAndSettle();
+      }
+    }
 
     // The demo server's Steady 5K plan: every km at 5:30/km.
     await container

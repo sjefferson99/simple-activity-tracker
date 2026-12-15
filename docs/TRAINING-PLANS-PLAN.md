@@ -1,6 +1,6 @@
 # Training plans plan: issue #230
 
-Status: **designed 2026-12-14. Part 1 (#311) in progress on `server-311-training-plans`.**
+Status: **designed 2026-12-14. Part 1 (#311) merged. Part 2 (#312) in progress on `mobile-312-training-plans`.**
 
 A **training plan** is an ordered list of run plans, each repeated a number of times, worked
 through until done (e.g. Couch to 5K: week 1 run plan × 3, week 2 × 3, …). Builds on run plans
@@ -256,6 +256,44 @@ Unit tests for the tolerance (shared vectors), next-step rule, queue replay and
 idempotency; widget tests for the finish-screen paths (in tolerance, out of tolerance with each
 answer, no answer); FakeApiClient against a level-14 server (feature hidden) and the new level.
 Screenshots: ask the owner (suggested: one phone shot of a training plan screen).
+
+### 4.5 As built (part 2)
+
+- **Layers.** Models, progress rules (§2.1) and tolerance are pure Dart in
+  `domain/training_plans/`; wire parsing in `core/api/dto/training_plan_dto.dart`; cache,
+  queue and replay in `core/training_plans/`; screens in `features/training_plans/`.
+- **Queued ticks show at once.** The screens apply the queue to the cached attempt with the
+  same rules as the server (`withPendingTicks`), marked "not sent yet" until replayed.
+- **Replay is its own service** (`TrainingPlanService`), not part of `SyncService`, on the
+  same triggers: a run uploading (`SyncService.statusChanges`), connectivity regained, app
+  resume, a new tick, and a one-minute check while anything is queued. A tick from a run waits
+  for that run's upload; a run deleted from the phone first is sent as marked done. Network
+  and server errors keep the queue; a 4xx drops the write with a notice on the training plans
+  screens (`already_counted` is dropped silently: it's already true). An uncheck of a tick
+  never sent just removes it from the queue. After a pass that sent anything the list is
+  fetched again, so the cache is the server's.
+- **Cache** is the last `GET /training-plans` response as it came, with its owner (server URL
+  and account): another account's is never shown. Stored with the queue and the selected run
+  in one JSON file in the app's documents folder.
+- **Selected run** (`TrainingPlanSelection`) keeps the step's run plan as loaded. It applies
+  only while that is still the run plan set (any edit or other run plan stops it applying);
+  a run start uses it up either way. The home screen shows "Training plan: C25K · Week 2, run
+  2 of 3" with a cross to forget it. "Start this run" switches a ride to running, since rides
+  don't use run plans.
+- **Finish screen.** The tick is queued at stop whatever the verdict, so an unanswered
+  out-of-tolerance run counts (T8). "Don't count" unchecks it, "Count it" ticks it again.
+- **Tolerance** on the phone uses the run's timer (`LiveMetrics.elapsedWallClock`, not moving
+  time) and distance; the
+  server works out its own verdict when the tick arrives, which is what's stored.
+- **Never wait on the server to show something**: the screens show the saved copy at once and
+  refresh in the background ("Updating from your server…", then "Couldn't reach your server" with
+  Retry). Things only the server has (run plans for the editor, activities to assign, previous
+  attempts) say what they're waiting for, and their providers turn off Riverpod's automatic
+  retry: its default of 10 retries, each waiting out the 30 s request timeout, spun for minutes.
+- **Home entry**: a "Training plans" row (checklist icon) above the run plan row before a run,
+  shown when signed in to a level 15 server or when plans are cached for this account. Not a
+  top-bar icon: the left has room for only two beside the centred Run/Walk/Cycle toggle, and the
+  right fills with connected devices. Once a run is picked the same row names it.
 
 ## 5. Part 3: library templates and import/export (#313)
 
