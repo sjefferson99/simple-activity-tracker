@@ -23,6 +23,12 @@ import 'package:simple_activity_tracker/core/sync/live_upload_service.dart';
 import 'package:simple_activity_tracker/core/sync/sync_service.dart';
 import 'package:simple_activity_tracker/core/tracking/activity_mode_controller.dart';
 import 'package:simple_activity_tracker/core/tracking/split_plan_controller.dart';
+import 'package:simple_activity_tracker/core/training_plans/training_plan_service.dart';
+import 'package:simple_activity_tracker/core/training_plans/training_plan_store.dart';
+import 'package:simple_activity_tracker/domain/tracking/split_plan.dart';
+import 'package:simple_activity_tracker/domain/training_plans/training_plan.dart';
+import 'package:simple_activity_tracker/domain/training_plans/training_plan_selection.dart';
+import 'package:simple_activity_tracker/domain/training_plans/training_plan_tolerance.dart';
 import 'package:simple_activity_tracker/features/live_run/live_run_controller.dart';
 import 'package:simple_activity_tracker/features/live_run/live_run_state.dart';
 import 'package:wakelock_plus_platform_interface/messages.g.dart';
@@ -272,6 +278,103 @@ void main() {
           .whereType<File>()
           .singleWhere((file) => file.path.endsWith('.gpx'));
       expect(await gpx.readAsString(), contains('90@1.5;60@3'));
+    });
+  });
+
+  group('a run started from a training plan (issue #312)', () {
+    const plan = {
+      'base': {'kind': 'timeMin', 'value': 1, 'timeSplitDisplayUnit': 'km'},
+      'customSplits': [
+        {'size': 60},
+        {'size': 90},
+      ],
+      'targetsAsPace': true,
+    };
+
+    TrainingPlanSelection selectionFor(SplitPlan runPlan) => TrainingPlanSelection(
+      trainingPlanId: 'tp',
+      trainingPlanName: 'C25K',
+      attemptId: 'att-1',
+      stepId: 'step-1',
+      repeat: 2,
+      repeats: 3,
+      runTitle: 'Week 1, run 2 of 3',
+      runPlan: runPlan,
+    );
+
+    /// Starts and at once stops a run with [selection] picked, offline so
+    /// the tick stays queued. Returns the store and the container.
+    Future<(TrainingPlanStore, ProviderContainer)> runWith(
+      TrainingPlanSelection selection,
+    ) async {
+      final store = TrainingPlanStore.inMemory();
+      await store.update((s) => s.copyWith(selection: selection));
+      final runStore = FakeRunStore();
+      final connectivity = FakeConnectivityMonitor(connected: false);
+      addTearDown(connectivity.dispose);
+      final service = TrainingPlanService(
+        apiClient: FakeApiClient(),
+        authService: _SignedInAuthService(),
+        store: store,
+        runStore: runStore,
+        connectivity: connectivity,
+        periodicInterval: null,
+      );
+      addTearDown(service.dispose);
+      final c = container(
+        _NeverEmittingLocationService(),
+        extraOverrides: [
+          trainingPlanStoreProvider.overrideWithValue(store),
+          trainingPlanServiceProvider.overrideWithValue(service),
+          syncServiceProvider.overrideWithValue(
+            SyncService(
+              apiClient: FakeApiClient(),
+              runStore: runStore,
+              authService: AuthService(apiClient: FakeApiClient()),
+              connectivity: connectivity,
+              periodicRetryInterval: null,
+            ),
+          ),
+        ],
+      );
+      await const FlutterSecureStorage().write(key: 'split_plan', value: jsonEncode(plan));
+      c.read(splitPlanControllerProvider);
+      await pumpEventQueue();
+      final controller = c.read(liveRunControllerProvider.notifier)
+        ..acquiringTimeout = const Duration(seconds: 30);
+      await controller.start();
+      await controller.stop();
+      return (store, c);
+    }
+
+    test('queues its tick, checks it against the run plan, and uses up the selection', () async {
+      final (store, c) = await runWith(selectionFor(SplitPlan.fromJson(plan)!));
+      final finished = c.read(liveRunControllerProvider) as LiveRunFinished;
+      final result = finished.trainingPlan!;
+      expect(result.selection.runTitle, 'Week 1, run 2 of 3');
+      // Stopped at once: well short of the 150 s planned.
+      expect(result.tolerance.verdict, ToleranceVerdict.tooShort);
+      expect(result.tolerance.planned, 150);
+      final local = await store.read();
+      final tick = local.queue.single as PendingTickPut;
+      expect((tick.uid, tick.attemptId, tick.stepId, tick.repeat, tick.clientRunId), (
+        result.tickUid,
+        'att-1',
+        'step-1',
+        2,
+        finished.clientRunId,
+      ));
+      expect(local.selection, isNull);
+    });
+
+    test('not when the run plan was changed after picking the run', () async {
+      final (store, c) = await runWith(selectionFor(SplitPlan.defaultPlan));
+      final finished = c.read(liveRunControllerProvider) as LiveRunFinished;
+      expect(finished.trainingPlan, isNull);
+      final local = await store.read();
+      expect(local.queue, isEmpty);
+      // Stale, so forgotten too.
+      expect(local.selection, isNull);
     });
   });
 

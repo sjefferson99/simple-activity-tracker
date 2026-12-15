@@ -580,6 +580,7 @@ def seed_athlete(alex):
         alex.call("POST", f"/split-sources/{source['id']}/sync")
 
     today = dt.datetime.now(dt.UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    ids = {}
     for demo in demos():
         started_at = today - dt.timedelta(days=demo.days_ago, hours=-demo.start_hour)
         points = track(demo, started_at)
@@ -595,7 +596,69 @@ def seed_athlete(alex):
         )
         for tag in demo.tags:
             alex.call("POST", f"/activities/{activity['id']}/tags", json={"name": tag})
+        ids[demo.key] = activity["id"]
         print(f"  {demo.title} ({demo.days_ago} days ago)")
+    seed_training_plans(alex, ids)
+
+
+def seed_training_plans(alex, activity_ids):
+    """Couch to 5K from the library, part way through week 4, and a plan of
+    Alex's own run plans not started yet."""
+    configs = {c["name"]: c["id"] for c in alex.call("GET", "/split-configs")["configs"]}
+
+    def step(config, repeats, label):
+        return {"split_config_id": configs[config], "repeats": repeats, "label": label}
+
+    c25k_steps = []
+    for week in range(1, 10):
+        if week in (5, 6):
+            c25k_steps += [
+                step(f"Couch to 5K week {week} run {run}", 1, f"Week {week}, run {run}")
+                for run in (1, 2, 3)
+            ]
+        else:
+            c25k_steps.append(step(f"Couch to 5K week {week}", 3, f"Week {week}"))
+    c25k = alex.call(
+        "POST",
+        "/training-plans",
+        json={
+            "name": "Couch to 5K",
+            "description": "Nine weeks from walking to running 5 km, three runs a week.",
+            "steps": c25k_steps,
+        },
+    )
+    alex.call(
+        "POST",
+        "/training-plans",
+        json={
+            "name": "10K base",
+            "description": "Four weeks of easy miles with one quality session a week.",
+            "steps": [
+                step("Easy Z2", 3, "Week 1"),
+                step("Steady 5K", 2, "Week 2"),
+                step("Intervals 3 x 800 m", 2, "Week 3"),
+                step("Long run", 1, "Week 4"),
+            ],
+        },
+    )
+
+    attempt = alex.call("POST", f"/training-plans/{c25k['id']}/attempts", json={})
+    week = {s["label"]: s["id"] for s in c25k["steps"]}
+    # Weeks 1 to 3 marked done (an attempt starts today, so they're dated
+    # today too); week 4's first run is a jog too short for it, its second a
+    # run that matched.
+    ticks = [(week[f"Week {w}"], run, None) for w in (1, 2, 3) for run in (1, 2, 3)]
+    ticks += [
+        (week["Week 4"], 1, activity_ids["recovery-0"]),
+        (week["Week 4"], 2, activity_ids["easy-0"]),
+    ]
+    for step_id, run, activity_id in ticks:
+        alex.call(
+            "PUT",
+            f"/training-plan-attempts/{attempt['id']}/completions/{uuid.uuid4()}",
+            json={"step_id": step_id, "repeat": run, "activity_id": activity_id},
+        )
+    print("  Training plans: Couch to 5K (week 4 next), 10K base")
 
 
 def connect():
@@ -779,6 +842,46 @@ def settings_paces(page, alex):
     page.goto("/settings")
     settle(page)
     save(page.locator("#paces"), "settings_paces")
+
+
+def training_plan_id(alex, name):
+    return next(
+        p["id"] for p in alex.call("GET", "/training-plans")["training_plans"] if p["name"] == name
+    )
+
+
+@shot
+def training_plans(page, alex):
+    page.goto("/training-plans")
+    expect(page.get_by_text("Couch to 5K").first).to_be_visible()
+    settle(page)
+    save(page, "training_plans")
+
+
+@shot
+def training_plan(page, alex):
+    page.goto(f"/training-plans/{training_plan_id(alex, 'Couch to 5K')}")
+    settle(page)
+    # Weeks 3 to 5: the done week, the run that didn't match and the next run.
+    week_3 = page.get_by_test_id("step").nth(2)
+    week_3.evaluate(
+        "card => window.scrollTo(0, card.getBoundingClientRect().top + window.scrollY - 16)"
+    )
+    save(page, "training_plan")
+
+
+@shot
+def training_plan_editor(page, alex):
+    page.goto(f"/training-plans/{training_plan_id(alex, '10K base')}/edit")
+    settle(page)
+    save(page, "training_plan_editor")
+
+
+@shot
+def activity_training_plans(page, alex):
+    open_activity(page, alex, "Easy morning loop")
+    heading = page.get_by_role("heading", name="Training plans")
+    save_area(page, [heading, page.locator("#activity-training-plans")], "activity_training_plans")
 
 
 @shot

@@ -150,6 +150,19 @@ Screenshots are of generic demo data, not a real account: see
 
   <img src="docs/images/mobile/run_plan.png" width="260" alt="The run plan screen: run plans saved on the server, ready to load, and the split size">
 
+- **Training plans:** work through a series of run plans in order, such as Couch to 5K's
+  nine weeks of three runs. Start the next run from the plan and it counts when you
+  finish; a run more than 5% short of the plan asks first. Tick runs off in any order,
+  mark one done that you didn't record, or count an activity from the server. Build and
+  edit plans on the phone or the web. Ticks made offline are sent when you reconnect.
+
+  <img src="docs/images/mobile/training_plans.png" width="260" alt="Training plans on the phone: Couch to 5K in progress, 11 of 27 runs done, next Week 4 run 3, one run that didn't match the plan, and a 10K plan not started">
+  <img src="docs/images/mobile/training_plan.png" width="260" alt="Couch to 5K's weeks 3 to 5: week 3 done, week 4 with a run 20% short of the plan, one that matched, and the next run">
+  <img src="docs/images/mobile/training_plan_run.png" width="260" alt="The home screen ready for Couch to 5K week 4 run 3, with that run's plan loaded">
+  <img src="docs/images/mobile/training_plan_finish.png" width="260" alt="A finished run 11% short of the plan, asking whether to count it toward Couch to 5K week 4 run 3">
+  <img src="docs/images/mobile/training_plan_assign.png" width="260" alt="Counting an activity from the server toward a run, with activities already counted greyed out">
+  <img src="docs/images/mobile/training_plan_editor.png" width="260" alt="Editing a training plan on the phone: its steps, each a run plan, a number of runs and a label">
+
 - **Pause and resume:** paused time is excluded, and the GPX gets a new track segment.
 - **GPX logging:** crash-safe and written continuously; on Android it's also copied to
   the Downloads folder when you finish.
@@ -232,6 +245,19 @@ Screenshots are of generic demo data, not a real account: see
   update from their repo; edit one where it is, and later updates keep your changes.
 
   ![The run plan library: the default template repo with its Couch to 5K folder, and a form to add another repo](docs/images/web/split_library.png)
+
+- **Training plans:** build a plan from your run plans, each step a run plan and how many
+  times to run it, then start it and tick runs off. Each run shows the activity that
+  counted for it and whether it matched the plan. Count an activity toward a plan from
+  the activity's own page too.
+
+  ![Training plans: Couch to 5K in progress with 11 of 27 runs done and the next run, and a 10K plan not started](docs/images/web/training_plans.png)
+
+  ![Couch to 5K weeks 3 to 5: week 3 done, week 4 with an activity 20% short of the plan, one that matched, and the next run](docs/images/web/training_plan.png)
+
+  ![Editing a training plan: four steps, each a label, a run plan and a number of runs](docs/images/web/training_plan_editor.png)
+
+  ![An activity's page: it counts toward Couch to 5K week 4 run 2 and matched the plan](docs/images/web/activity_training_plans.png)
 
 - **Your paces and zones:** Settings holds the four core paces plans can name, your max
   and resting heart rate, and your heart rate zones.

@@ -5,6 +5,7 @@ import 'package:geolocator/geolocator.dart';
 import '../../core/heart_rate/heart_rate_zone_controller.dart';
 import '../../core/tracking/activity_mode_controller.dart';
 import '../../core/tracking/split_plan_controller.dart';
+import '../../core/training_plans/training_plan_selection_controller.dart';
 import '../../core/units/units.dart';
 import '../../domain/tracking/hr_target.dart';
 import '../../domain/models/live_metrics.dart';
@@ -24,6 +25,9 @@ import '../heart_rate/heart_rate_zone_colors.dart';
 import '../settings/settings_screen.dart';
 import '../splits/longest_run_note.dart';
 import '../splits/splits_screen.dart';
+import '../training_plans/training_plan_finish_section.dart';
+import '../training_plans/training_plans_providers.dart';
+import '../training_plans/training_plans_screen.dart';
 import 'live_badge.dart';
 import 'live_run_controller.dart';
 import 'live_run_state.dart';
@@ -175,6 +179,59 @@ class _SplitsSummaryRow extends ConsumerWidget {
   String _rollingSizeLabel(SplitPlan plan) => plan.base.kind == SplitKind.timeMin
       ? '${plan.base.value} min'
       : formatSplitSizeMeters(_rollingSizeMeters(plan), plan.base.effectiveDistanceUnit);
+}
+
+/// The way into training plans (issue #312), above the run plan row before
+/// an activity, when the server has them. Once a run is picked it names that
+/// run (§4.1): "Training plan: C25K · Week 2, run 2 of 3", while the run plan
+/// set is still that run's, and the cross forgets it, so the next activity
+/// is just an activity. Tapping it opens the training plans.
+class _TrainingPlanRunRow extends ConsumerWidget {
+  const _TrainingPlanRunRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final available = ref.watch(trainingPlansAvailableProvider).value ?? false;
+    final selection = ref.watch(trainingPlanSelectionProvider);
+    final plan = ref.watch(splitPlanControllerProvider);
+    final picked = selection != null && selection.appliesTo(plan) ? selection : null;
+    if (!available && picked == null) return const SizedBox.shrink();
+    final color = Theme.of(context).colorScheme.primary;
+    return InkWell(
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const TrainingPlansScreen()),
+      ),
+      child: ConstrainedBox(
+        // As tall as the picked run's row, so picking one doesn't shift the
+        // screen.
+        constraints: const BoxConstraints(minHeight: 40),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.checklist, size: 18, color: color),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                picked == null ? 'Training plans' : 'Training plan: ${picked.label}',
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: color),
+              ),
+            ),
+            if (picked != null)
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                iconSize: 18,
+                tooltip: 'Not for the training plan',
+                onPressed: () =>
+                    ref.read(trainingPlanSelectionProvider.notifier).clear(),
+                icon: const Icon(Icons.close),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class LiveRunScreen extends ConsumerWidget {
@@ -344,6 +401,7 @@ class LiveRunScreen extends ConsumerWidget {
             // D8), so a row promising split configuration here would be
             // misleading in cycling mode.
             if (canSwitchActivityMode && !isCycling) ...[
+              const _TrainingPlanRunRow(),
               const _SplitsSummaryRow(),
               const LongestRunWarningLine(),
             ],
@@ -976,10 +1034,13 @@ class _Controls extends StatelessWidget {
         :final exportedTo,
         :final clientRunId,
         :final activityMode,
+        :final trainingPlan,
       ) =>
         Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (trainingPlan != null)
+              TrainingPlanFinishSection(result: trainingPlan),
             if (clientRunId != null) RunSyncSection(clientRunId: clientRunId),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,

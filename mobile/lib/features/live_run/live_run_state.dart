@@ -1,6 +1,8 @@
 import '../../core/units/units.dart' show DistanceUnit;
 import '../../domain/models/live_metrics.dart';
 import '../../domain/tracking/activity_mode.dart';
+import '../../domain/training_plans/training_plan_selection.dart';
+import '../../domain/training_plans/training_plan_tolerance.dart';
 import '../../domain/tracking/run_phase.dart';
 
 sealed class LiveRunState {
@@ -89,6 +91,10 @@ class LiveRunFinished extends LiveRunState {
   /// for this specific run's upload/analysis progress.
   final String? clientRunId;
 
+  /// The training plan run this activity was started for (issue #312), and
+  /// how it compared with the run plan. Null when it wasn't started from one.
+  final TrainingPlanRunResult? trainingPlan;
+
   const LiveRunFinished({
     required this.metrics,
     required this.activityMode,
@@ -96,6 +102,7 @@ class LiveRunFinished extends LiveRunState {
     this.prefersPace = true,
     this.exportedTo,
     this.clientRunId,
+    this.trainingPlan,
   });
 
   LiveRunFinished copyWith({String? exportedTo}) => LiveRunFinished(
@@ -105,7 +112,28 @@ class LiveRunFinished extends LiveRunState {
     prefersPace: prefersPace,
     exportedTo: exportedTo ?? this.exportedTo,
     clientRunId: clientRunId,
+    trainingPlan: trainingPlan,
   );
+}
+
+/// A finished run started from a training plan step (§4.2, T8). Its tick
+/// ([tickUid]) is already queued, counted whatever the verdict: the finish
+/// screen says so, or asks about an out-of-tolerance run and takes it back
+/// on "Don't count".
+class TrainingPlanRunResult {
+  final TrainingPlanSelection selection;
+  final String tickUid;
+  final ToleranceResult tolerance;
+
+  /// The run, so "Count it" after "Don't count" ticks it again.
+  final String clientRunId;
+
+  const TrainingPlanRunResult({
+    required this.selection,
+    required this.tickUid,
+    required this.tolerance,
+    required this.clientRunId,
+  });
 }
 
 class LiveRunPermissionDenied extends LiveRunState {

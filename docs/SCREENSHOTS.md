@@ -13,6 +13,7 @@ None of it is real. The first run of `scripts/screenshots.py` seeds the empty th
 
 - **Alex Morgan**, the athlete in every image, and **Sam Lee**, who shares live runs with Alex. Their addresses end in `.invalid`.
 - Alex's core paces and heart rate zones, four run plans (one with heart rate targets, one with a repeat block and named paces), and about three months of runs, walks and rides. Each track is a computed loop in a public London park (Hyde Park, Regent's Park, Richmond Park), never a recorded one, with a synthetic heart rate.
+- Two training plans: Couch to 5K from the library, started, with weeks 1 to 3 marked done and two of week 4's runs counted from activities (one short of the plan), and 10K base, built from Alex's own run plans and not started.
 
 Sam's live run in the `live` image is started for that image and ended straight after it.
 
@@ -56,7 +57,7 @@ Sam's live run in the `live` image is started for that image and ended straight 
 
    On Windows, run the script from Git Bash. It finds adb and Flutter in their usual places (`%LOCALAPPDATA%\Android\Sdk`, `C:\git\flutter`); otherwise set `ADB` and `FLUTTER` to their paths.
 
-   The phone images are `run_plan`, `history`, `activity`, `live_run` and `connected_devices` (the list is in `screenshots_test.dart`). Each run installs a debug build on the emulator. The app runs in a sandbox, so it doesn't read or change anything saved on the emulator.
+   The phone images are `training_plans`, `training_plan`, `training_plan_assign`, `training_plan_editor`, `training_plan_run`, `training_plan_finish`, `run_plan`, `history`, `activity`, `live_run` and `connected_devices` (the list is in `screenshots_test.dart`). Each run installs a debug build on the emulator. The app runs in a sandbox, so it doesn't read or change anything saved on the emulator. Nothing it records is uploaded: the `training_plan_finish` run stays on the emulator, so the demo data is the same for the next run.
 
 4. Look at each image, then stop the stack. The demo data is lost when it stops.
 
