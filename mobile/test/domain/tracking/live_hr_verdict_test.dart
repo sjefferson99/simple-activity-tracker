@@ -15,6 +15,15 @@ CurrentSplitInfo _split(int index, HrTarget? hrTarget) => CurrentSplitInfo(
   hrTarget: hrTarget,
 );
 
+CurrentSplitInfo _timed(int index, HrTarget? hrTarget, int seconds) => CurrentSplitInfo(
+  index: index,
+  plannedCount: null,
+  sizeKind: SplitSizeKind.durationSeconds,
+  size: seconds.toDouble(),
+  targetSpeedMps: null,
+  hrTarget: hrTarget,
+);
+
 Duration _s(int seconds) => Duration(seconds: seconds);
 
 void main() {
@@ -136,7 +145,7 @@ void main() {
       final tracker = LiveHrVerdictTracker();
       tracker.update(split: _split(1, _z2), elapsed: _s(0), medianBpm: 120);
       tracker.update(split: _split(2, null), elapsed: _s(300), medianBpm: 120);
-      expect(tracker.update(split: _split(3, _z2), elapsed: _s(400), medianBpm: 120), isNull);
+      expect(tracker.update(split: _split(3, _z2), elapsed: _s(400), medianBpm: 130), isNull);
     });
 
     test('a dropped strap gives no verdict, and no hysteresis on return', () {
@@ -152,11 +161,12 @@ void main() {
 
     test('a target that changes within a split starts the grace again', () {
       final tracker = LiveHrVerdictTracker();
-      tracker.update(split: _split(1, null), elapsed: _s(0), medianBpm: 120);
-      expect(tracker.update(split: _split(1, _z2), elapsed: _s(100), medianBpm: 120), isNull);
+      tracker.update(split: _split(1, null), elapsed: _s(0), medianBpm: 130);
+      expect(tracker.update(split: _split(1, _z2), elapsed: _s(100), medianBpm: 130), isNull);
+      expect(tracker.update(split: _split(1, _z2), elapsed: _s(159), medianBpm: 130), isNull);
       expect(
-        tracker.update(split: _split(1, _z2), elapsed: _s(160), medianBpm: 120),
-        HrVerdict.onTarget,
+        tracker.update(split: _split(1, _z2), elapsed: _s(160), medianBpm: 130),
+        HrVerdict.tooHigh,
       );
     });
 
@@ -165,7 +175,97 @@ void main() {
       tracker.update(split: _split(1, _z2), elapsed: _s(0), medianBpm: 120);
       tracker.update(split: _split(1, _z2), elapsed: _s(100), medianBpm: 120);
       tracker.reset();
-      expect(tracker.update(split: _split(1, _z2), elapsed: _s(0), medianBpm: 120), isNull);
+      expect(tracker.update(split: _split(1, _z2), elapsed: _s(0), medianBpm: 130), isNull);
+    });
+
+    // Issue #320: grace only where heart rate lag could give a wrong verdict.
+    group('per-bound grace', () {
+      const recovery = HrTarget.range(maxBpm: 138); // at or below Z3
+      const interval = HrTarget.range(maxBpm: 155); // at or below Z4
+
+      test('a cap that went up is judged at once: an overshoot is real', () {
+        final tracker = LiveHrVerdictTracker();
+        tracker.update(split: _timed(1, recovery, 60), elapsed: _s(0), medianBpm: 120);
+        expect(
+          tracker.update(split: _timed(2, interval, 60), elapsed: _s(60), medianBpm: 158),
+          HrVerdict.tooHigh,
+        );
+        expect(
+          tracker.update(split: _timed(2, interval, 60), elapsed: _s(61), medianBpm: 150),
+          HrVerdict.onTarget,
+        );
+      });
+
+      test('a cap that came down waits for half a short time split', () {
+        final tracker = LiveHrVerdictTracker();
+        tracker.update(split: _timed(1, interval, 60), elapsed: _s(0), medianBpm: 150);
+        expect(
+          tracker.update(split: _timed(2, recovery, 60), elapsed: _s(60), medianBpm: 150),
+          isNull,
+        );
+        expect(
+          tracker.update(split: _timed(2, recovery, 60), elapsed: _s(89), medianBpm: 142),
+          isNull,
+        );
+        expect(
+          tracker.update(split: _timed(2, recovery, 60), elapsed: _s(90), medianBpm: 142),
+          HrVerdict.tooHigh,
+        );
+      });
+
+      test('the grace ends once heart rate is inside the tightened bound', () {
+        final tracker = LiveHrVerdictTracker();
+        tracker.update(split: _split(1, interval), elapsed: _s(0), medianBpm: 150);
+        expect(tracker.update(split: _split(2, recovery), elapsed: _s(300), medianBpm: 145), isNull);
+        expect(
+          tracker.update(split: _split(2, recovery), elapsed: _s(310), medianBpm: 137),
+          HrVerdict.onTarget,
+        );
+        // Judged from now on, with the hysteresis: 140 is within 2 bpm.
+        expect(
+          tracker.update(split: _split(2, recovery), elapsed: _s(315), medianBpm: 140),
+          HrVerdict.onTarget,
+        );
+        expect(
+          tracker.update(split: _split(2, recovery), elapsed: _s(320), medianBpm: 141),
+          HrVerdict.tooHigh,
+        );
+      });
+
+      test('a floor that went up holds back only "too low"', () {
+        const z4 = HrTarget.range(minBpm: 144, maxBpm: 161);
+        final tracker = LiveHrVerdictTracker();
+        tracker.update(split: _split(1, _z2), elapsed: _s(0), medianBpm: 120);
+        expect(tracker.update(split: _split(2, z4), elapsed: _s(300), medianBpm: 130), isNull);
+        expect(
+          tracker.update(split: _split(2, z4), elapsed: _s(310), medianBpm: 165),
+          HrVerdict.tooHigh,
+        );
+      });
+
+      test('a cap added after a floor-only target has the grace', () {
+        const atLeast = HrTarget.range(minBpm: 120);
+        final tracker = LiveHrVerdictTracker();
+        tracker.update(split: _split(1, atLeast), elapsed: _s(0), medianBpm: 150);
+        expect(tracker.update(split: _split(2, _z2), elapsed: _s(300), medianBpm: 150), isNull);
+        // The floor came down, so "too low" is judged at once.
+        expect(
+          tracker.update(split: _split(2, _z2), elapsed: _s(301), medianBpm: 100),
+          HrVerdict.tooLow,
+        );
+      });
+    });
+  });
+
+  group('hrTargetGraceFor (D6)', () {
+    test('a distance split gets the full grace', () {
+      expect(hrTargetGraceFor(_split(1, _z2)), hrTargetGrace);
+    });
+
+    test('a time split gets at most half its length', () {
+      expect(hrTargetGraceFor(_timed(1, _z2, 60)), _s(30));
+      expect(hrTargetGraceFor(_timed(1, _z2, 90)), _s(45));
+      expect(hrTargetGraceFor(_timed(1, _z2, 600)), hrTargetGrace);
     });
   });
 

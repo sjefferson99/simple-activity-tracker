@@ -7,7 +7,7 @@ from app.analysis.analyzer import AnalysisResult
 from app.analysis.elevation import gain_and_loss, is_phone_gps_track, smooth_profile
 from app.analysis.gap import GAP_ACTIVITY_TYPES, ElevationByDistance, cost_factor
 from app.analysis.geo_math import haversine_distance_meters, speed_mps_between
-from app.analysis.gpx_parser import SplitPlanData, TargetMode
+from app.analysis.gpx_parser import HrTargetData, SplitPlanData, TargetMode
 from app.analysis.terrain import TerrainCorrection
 from app.analysis.track import Point, Track, drop_inaccurate_points
 
@@ -109,10 +109,14 @@ from app.analysis.track import Point, Track, drop_inaccurate_points
 # under 30 s judged). Judged on a 10 s rolling median of the heart rate, and
 # not for the first 60 s after the target changes. `verdict` still means
 # pace (D9). Splits without a heart rate target are unchanged.
+# 24: the heart rate target grace (D6) applies only to a bound that
+# tightened, ends once heart rate is inside it, and lasts at most half a
+# time split; a time split needs at most a third of its length judged
+# (issue #320). Short intervals that alternate targets are now judged.
 # Bump this whenever the result shape or algorithm changes, then run
 # `simple-activity-tracker-server reanalyze --all` on each deployment so
 # stored analyses catch up — the web UI reads stored results as-is.
-ANALYSIS_VERSION = 23
+ANALYSIS_VERSION = 24
 
 # Green within ±1.3% of target speed (about ±4 s/km at 5:00/km), red outside
 # in either direction — one relative band for pace and speed targets alike
@@ -1224,14 +1228,18 @@ def _fill_sparse_readings(points: list[Point]) -> list[Point]:
 
 # Heart rate split targets (issue #249, docs/HR-SPLIT-TARGETS-PLAN.md). D4: a
 # split is on target when at least this share of its judged time was in
-# range. D6: no judging for this long after the target changes (heart rate
-# lags a change of effort), measured on the elapsed clock as on the phone.
-# D8: under this much judged time, the split has no verdict ("no data").
-# The first two are the phone's (hrTargetGrace, and the 80% its replay tool
-# reports against); keep them in step.
+# range. D6: a bound of the target that tightened isn't judged for this long
+# after the target changes (heart rate lags a change of effort), or for this
+# share of a shorter time split, measured on the elapsed clock as on the
+# phone (issue #320). D8: under this much judged time, or a third of a
+# shorter split, the split has no verdict ("no data"). The first three are
+# the phone's (hrTargetGrace, hrTargetGraceMaxSplitShare, and the 80% its
+# replay tool reports against); keep them in step.
 _HR_TARGET_ON_SHARE = 0.8
 _HR_TARGET_GRACE_S = 60.0
+_HR_TARGET_GRACE_MAX_SPLIT_SHARE = 0.5
 _HR_TARGET_MIN_JUDGED_S = 30.0
+_HR_TARGET_MIN_JUDGED_SPLIT_SHARE = 1 / 3
 
 
 def _step_hr_medians(steps: list[_Step], points: list[Point]) -> list[float | None]:
@@ -1259,24 +1267,47 @@ def _step_hr_medians(steps: list[_Step], points: list[Point]) -> list[float | No
     return medians
 
 
+def _hr_target_split_seconds(
+    split_type: str, split_value: int, split_plan: SplitPlanData, index: int
+) -> float | None:
+    """The planned length of a time split in seconds (mirrors the phone's
+    CurrentSplitInfo.size), or None for a distance split."""
+    if _split_boundary_meters(split_type, split_value) is not None:
+        return None
+    if index <= len(split_plan.custom_splits):
+        return split_plan.custom_splits[index - 1][0]
+    return split_value * 60.0
+
+
 def _judge_hr_targets(
     splits: list[dict[str, object]],
     steps: list[_Step],
     points: list[Point],
     split_plan: SplitPlanData | None,
+    split_type: str = _DEFAULT_SPLIT_TYPE,
+    split_value: int = _DEFAULT_SPLIT_VALUE,
 ) -> None:
     """Adds hr_target, hr_seconds_judged, hr_seconds_in_range and hr_verdict
-    to every split with a heart rate target (ANALYSIS_VERSION 23). Each step
-    counts for its span on the elapsed timeline that falls inside the split
-    and after the D6 grace, if it has a heart rate (D8). A split whose
-    target is the same as the one before carries on being judged across the
-    boundary; any other change, a split without a target in between
-    included, starts the grace again, and so does Start."""
+    to every split with a heart rate target (ANALYSIS_VERSION 23; the grace
+    below is from 24). Each step
+    counts for its span on the elapsed timeline that falls inside the split,
+    if it has a heart rate (D8), unless the D6 grace holds it back.
+
+    A split whose target is the same as the one before carries on being
+    judged across the boundary. Any other change, a split without a target
+    in between included, and Start, starts a grace that, as on the phone's
+    LiveHrVerdictTracker (issue #320):
+    - applies only to a bound that tightened (a lower max holds back time
+      above it, a higher min time below it), and to both at Start or after
+      a split with no target;
+    - ends for a bound once the heart rate is inside it;
+    - lasts _HR_TARGET_GRACE_S, or half a shorter time split."""
     if split_plan is None or not split_plan.hr_targets:
         return
     medians = _step_hr_medians(steps, points)
-    previous_target: object = None
-    target_since_s = 0.0
+    previous_target: HrTargetData | None = None
+    grace_end_s = 0.0
+    max_in_grace = min_in_grace = False
     split_start_s = 0.0
     first_step = 0  # steps before this one end before the current split
     for split in splits:
@@ -1284,13 +1315,32 @@ def _judge_hr_targets(
         split_end_s = float(boundary["t_s"]) if isinstance(boundary, dict) else split_start_s
         index = split["index"]
         target = split_plan.hr_target_of(index) if isinstance(index, int) else None
+        planned_s = (
+            _hr_target_split_seconds(split_type, split_value, split_plan, index)
+            if isinstance(index, int)
+            else None
+        )
         if target != previous_target:
+            grace_s = _HR_TARGET_GRACE_S
+            if planned_s is not None:
+                grace_s = min(grace_s, planned_s * _HR_TARGET_GRACE_MAX_SPLIT_SHARE)
+            grace_end_s = split_start_s + grace_s
+            prev_max = previous_target.max_bpm if previous_target else None
+            prev_min = previous_target.min_bpm if previous_target else None
+            max_in_grace = (
+                target is not None
+                and target.max_bpm is not None
+                and (prev_max is None or target.max_bpm < prev_max)
+            )
+            min_in_grace = (
+                target is not None
+                and target.min_bpm is not None
+                and (prev_min is None or target.min_bpm > prev_min)
+            )
             previous_target = target
-            target_since_s = split_start_s
         while first_step < len(steps) and steps[first_step].elapsed_s <= split_start_s:
             first_step += 1
         if target is not None:
-            judged_from_s = max(split_start_s, target_since_s + _HR_TARGET_GRACE_S)
             judged = above = below = 0.0
             for i in range(first_step, len(steps)):
                 step, median = steps[i], medians[i]
@@ -1298,17 +1348,36 @@ def _judge_hr_targets(
                     break
                 if median is None:
                     continue
-                overlap = min(step.elapsed_s, split_end_s) - max(step.prev_elapsed_s, judged_from_s)
-                if overlap <= 0:
+                seg_start = max(step.prev_elapsed_s, split_start_s)
+                seg_end = min(step.elapsed_s, split_end_s)
+                if seg_end <= seg_start:
                     continue
+                is_above = target.max_bpm is not None and median > target.max_bpm
+                is_below = target.min_bpm is not None and median < target.min_bpm
+                if step.elapsed_s < grace_end_s:
+                    # Heart rate has caught up with a tightened bound.
+                    if not is_above:
+                        max_in_grace = False
+                    if not is_below:
+                        min_in_grace = False
+                held_back = (is_above and max_in_grace) or (is_below and min_in_grace)
+                overlap = seg_end - seg_start
+                if held_back:
+                    # Only the part of the step after the grace counts.
+                    overlap = seg_end - max(seg_start, grace_end_s)
+                    if overlap <= 0:
+                        continue
                 judged += overlap
-                if target.max_bpm is not None and median > target.max_bpm:
+                if is_above:
                     above += overlap
-                elif target.min_bpm is not None and median < target.min_bpm:
+                elif is_below:
                     below += overlap
             in_range = judged - above - below
+            min_judged_s = _HR_TARGET_MIN_JUDGED_S
+            if planned_s is not None:
+                min_judged_s = min(min_judged_s, planned_s * _HR_TARGET_MIN_JUDGED_SPLIT_SHARE)
             verdict: str | None = None
-            if judged >= _HR_TARGET_MIN_JUDGED_S:
+            if judged >= min_judged_s:
                 if in_range >= _HR_TARGET_ON_SHARE * judged:
                     verdict = "on_target"
                 else:
@@ -1462,7 +1531,7 @@ class AnalyzerV1:
             has_hr,
             gap_factors,
         )
-        _judge_hr_targets(splits, steps, all_points, split_plan)
+        _judge_hr_targets(splits, steps, all_points, split_plan, split_type, split_value)
 
         result: AnalysisResult = {
             "analysis_version": ANALYSIS_VERSION,
