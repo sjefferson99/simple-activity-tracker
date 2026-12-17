@@ -47,11 +47,20 @@ phase 1 by replaying recorded runs (see Phases).
   readings, the same filter the server uses for `peak_bpm`, never the split average. Hysteresis
   follows #154: once on target, a split stays on target until the heart rate leaves the range by
   more than **2 bpm** *(tune)*. Off target re-enters at the plain edge.
-- **D6. HR grace period.** Heart rate takes 30–60 s to respond to a change of effort, so the
-  first **60 s** *(tune)* after the heart rate target *changes* gets no HR verdict, live or on the
-  server. A split whose HR target is the same as the one before (a rolling "Z2 run") carries on
-  being judged across the boundary, so a rolling plan doesn't lose a minute every kilometre. At
-  Start, the first split always has the grace period.
+- **D6. HR grace period.** Heart rate takes 30–60 s to respond to a change of effort, so for up
+  to **60 s** *(tune)* after the heart rate target *changes*, a verdict that the lag alone could
+  cause is held back, live and on the server. A split whose HR target is the same as the one before
+  (a rolling "Z2 run") carries on being judged across the boundary, so a rolling plan doesn't lose
+  a minute every kilometre. Refined by #320, since a blanket grace left alternating 1-minute
+  intervals never judged at all:
+  - **Per bound, only where it tightened.** A lower maximum holds back "too high", a higher
+    minimum "too low". A bound that loosened or didn't move is judged at once: heart rate over a
+    cap that just went up is a real overshoot, not lag. At Start, or after a split with no HR
+    target, both bounds have the grace.
+  - **It ends early** for a bound once the 10 s median is inside it; the D5 hysteresis applies
+    from then on.
+  - **At most half a time split** *(tune)*, so a 1-minute recovery is judged for its second half.
+    A distance split keeps the full 60 s, since its length in time isn't known until it ends.
 - **D7. Cues use the existing beeps.** The combined verdict (D2) maps onto the existing patterns:
   too high plays the "too fast" beeps, too low the "too slow" beeps, back on target the long
   beep. The spoken cue gives the reason: "Heart rate 168, ease off" / "Heart rate 118, pick it
@@ -65,7 +74,8 @@ phase 1 by replaying recorded runs (see Phases).
   alone. A split with only a HR target shows no verdict. No sound is made for a drop
   (HEART-RATE-PLAN D6). At Start, a plan with HR targets and no connected strap extends the
   existing "not connected" hint. On the server, a split with less than **30 s** *(tune)* of
-  judged heart rate has a `null` HR verdict ("no data"), not a failure.
+  judged heart rate, or a third of a shorter time split (#320), has a `null` HR verdict
+  ("no data"), not a failure.
 - **D9. The existing `verdict` keeps meaning pace.** Released apps read the split `verdict` in
   `analysis.result`, so its meaning doesn't change. Heart rate gets its own fields (below). The
   web and the new app colour a split from both.

@@ -157,10 +157,10 @@ _CAP = HrTargetData(min_bpm=None, max_bpm=150)
 
 class TestJudging:
     def test_rolling_target_has_grace_only_at_start(self) -> None:
-        splits = _splits(_track(360, lambda t: 140.0), _time_plan([_Z2]))
+        splits = _splits(_track(360, lambda t: 165.0), _time_plan([_Z2]))
         assert [s["hr_seconds_judged"] for s in splits] == [60.0, 120.0, 120.0]
-        assert [s["hr_seconds_in_range"] for s in splits] == [60.0, 120.0, 120.0]
-        assert [s["hr_verdict"] for s in splits] == ["on_target"] * 3
+        assert [s["hr_seconds_in_range"] for s in splits] == [0.0, 0.0, 0.0]
+        assert [s["hr_verdict"] for s in splits] == ["too_high"] * 3
         assert splits[0]["hr_target"] == {
             "min_bpm": 130,
             "max_bpm": 150,
@@ -208,25 +208,74 @@ class TestJudging:
         assert splits[0]["hr_target"] is not None
 
     def test_under_30_s_judged_is_no_verdict(self) -> None:
-        # Split 1 is 80 s: the grace leaves 20 s judged.
+        # The strap drops at 85 s: the grace leaves 24 s judged.
+        splits = _splits(_track(240, lambda t: 165.0 if t < 85 else None), _time_plan([_Z2]))
+        assert splits[0]["hr_seconds_judged"] == 24.0
+        assert splits[0]["hr_verdict"] is None
+
+    def test_a_short_time_split_has_half_the_grace_and_needs_a_third_judged(self) -> None:
+        # Issue #320: a 60 s split has 30 s of grace, and 20 s judged is enough.
         splits = _splits(
-            _track(200, lambda t: 140.0), _time_plan([_Z2, _Z2], custom_sizes_s=[80, 120])
+            _track(120, lambda t: 165.0 if t < 51 else None),
+            _time_plan([_Z2, _Z2], custom_sizes_s=[60, 60]),
         )
         assert splits[0]["hr_seconds_judged"] == 20.0
-        assert splits[0]["hr_verdict"] is None
-        # Same target: split 2 is judged in full.
-        assert splits[1]["hr_seconds_judged"] == 120.0
+        assert splits[0]["hr_verdict"] == "too_high"
 
-    def test_a_change_of_target_starts_the_grace_again(self) -> None:
+    def test_the_grace_ends_once_heart_rate_is_inside_the_target(self) -> None:
+        # 165 for 30 s, then 140: the 10 s median is back in range at 35 s.
+        splits = _splits(_track(120, lambda t: 165.0 if t < 30 else 140.0), _time_plan([_Z2]))
+        assert splits[0]["hr_seconds_judged"] == 86.0
+        assert splits[0]["hr_seconds_in_range"] == 86.0
+        assert splits[0]["hr_verdict"] == "on_target"
+
+    def test_a_cap_that_came_down_starts_the_grace_again(self) -> None:
+        high_cap = HrTargetData(min_bpm=None, max_bpm=170)
         splits = _splits(
-            _track(360, lambda t: 140.0),
+            _track(360, lambda t: 165.0),
+            _time_plan([high_cap, _CAP, _CAP], custom_sizes_s=[120, 120, 120]),
+        )
+        # Split 1 is inside its cap from the first median (1 s in).
+        assert [s["hr_seconds_judged"] for s in splits] == [119.0, 60.0, 120.0]
+        assert [s["hr_verdict"] for s in splits] == ["on_target", "too_high", "too_high"]
+
+    def test_a_bound_that_loosened_or_stayed_is_judged_at_once(self) -> None:
+        # Z2 to a cap at the same 150: no grace, so the overshoot counts.
+        splits = _splits(
+            _track(360, lambda t: 165.0),
             _time_plan([_Z2, _CAP, _CAP], custom_sizes_s=[120, 120, 120]),
         )
-        assert [s["hr_seconds_judged"] for s in splits] == [60.0, 60.0, 120.0]
+        assert [s["hr_seconds_judged"] for s in splits] == [60.0, 120.0, 120.0]
+
+    def test_a_floor_that_went_up_holds_back_only_too_low(self) -> None:
+        z4 = HrTargetData(min_bpm=155, max_bpm=170)
+        low = _splits(
+            _track(240, lambda t: 140.0), _time_plan([_Z2, z4], custom_sizes_s=[120, 120])
+        )
+        high = _splits(
+            _track(240, lambda t: 175.0), _time_plan([_Z2, z4], custom_sizes_s=[120, 120])
+        )
+        assert low[1]["hr_seconds_judged"] == 60.0
+        assert high[1]["hr_seconds_judged"] == 120.0
+
+    def test_short_intervals_that_alternate_caps_are_judged(self) -> None:
+        # Issue #320: 1 min at most 155, 1 min at most 138, twice, run too
+        # hard throughout. Before, every split was in its grace.
+        interval = HrTargetData(min_bpm=None, max_bpm=155)
+        recovery = HrTargetData(min_bpm=None, max_bpm=138)
+        splits = _splits(
+            _track(240, lambda t: 158.0 if (t // 60) % 2 == 0 else 142.0),
+            _time_plan([interval, recovery, interval, recovery], custom_sizes_s=[60] * 4),
+        )
+        # Recoveries wait 30 s for heart rate to come down; an interval's cap
+        # went up, so it's judged from its start (a few seconds in range
+        # while the median catches up with the harder effort).
+        assert [s["hr_seconds_judged"] for s in splits] == [30.0, 30.0, 60.0, 30.0]
+        assert [s["hr_verdict"] for s in splits] == ["too_high"] * 4
 
     def test_a_split_without_a_target_in_between_restarts_the_grace(self) -> None:
         splits = _splits(
-            _track(360, lambda t: 140.0),
+            _track(360, lambda t: 165.0),
             _time_plan([_Z2, None, _Z2], custom_sizes_s=[120, 120, 120]),
         )
         assert splits[0]["hr_seconds_judged"] == 60.0
@@ -260,7 +309,7 @@ class TestJudging:
     def test_a_pause_does_not_count_towards_the_grace(self) -> None:
         # 50 s, a 5-minute pause, then on: the grace runs on the elapsed
         # clock, so 10 s of it is left after the pause.
-        before = _track(50, lambda t: 140.0).segments[0].points
+        before = _track(50, lambda t: 165.0).segments[0].points
         after = [
             Point(
                 lat=p.lat + 150.0 / _METERS_PER_DEG_LAT,
@@ -269,9 +318,9 @@ class TestJudging:
                 time=p.time + timedelta(seconds=351),
                 accuracy_m=4.0,
                 speed_mps=3.0,
-                hr_bpm=140.0,
+                hr_bpm=165.0,
             )
-            for p in _track(200, lambda t: 140.0).segments[0].points
+            for p in _track(200, lambda t: 165.0).segments[0].points
         ]
         track = Track(segments=[Segment(points=before), Segment(points=after)])
         splits = _splits(track, _time_plan([_Z2]))

@@ -31,10 +31,26 @@ const Duration liveHrStaleAfter = Duration(seconds: 5);
 /// target until the heart rate leaves the range by more than this. *(tune)*
 const double liveHrExitMarginBpm = 2;
 
-/// D6: heart rate takes 30–60 s to respond to a change of effort, so there's
-/// no heart rate verdict for this long after the heart rate target changes
-/// (and at Start). *(tune)*
+/// D6: heart rate takes 30–60 s to respond to a change of effort, so a bound
+/// of the heart rate target that tightened (and both at Start) isn't judged
+/// for up to this long after the target changes. *(tune)*
 const Duration hrTargetGrace = Duration(seconds: 60);
+
+/// D6 (issue #320): a time split's grace is at most this share of its
+/// length, so a short interval is still judged for part of it.
+const double hrTargetGraceMaxSplitShare = 0.5;
+
+/// The grace for a target that starts in [split] (D6): [hrTargetGrace], or
+/// half a shorter time split. A distance split's length in time isn't known
+/// until it ends, so it gets the full grace.
+Duration hrTargetGraceFor(CurrentSplitInfo split) {
+  if (split.sizeKind != SplitSizeKind.durationSeconds) return hrTargetGrace;
+  final share = Duration(
+    microseconds: (split.size * hrTargetGraceMaxSplitShare * Duration.microsecondsPerSecond)
+        .round(),
+  );
+  return share < hrTargetGrace ? share : hrTargetGrace;
+}
 
 /// The strap's recent readings, for a rolling median (D5).
 class HeartRateMedianWindow {
@@ -98,11 +114,23 @@ HrVerdict? liveHrVerdict(double? bpm, HrTarget? target, {required HrVerdict? pre
 /// One per run, owned by LiveRunController (and the replay tool).
 ///
 /// A new split with the same target as the one before (a rolling "Z2 run")
-/// carries on being judged: no grace, and the hysteresis carries over. Any
-/// change of target, at a split boundary or not, starts the grace again.
+/// carries on being judged: no grace, and the hysteresis carries over.
+///
+/// When the target changes, at a split boundary or not, the grace applies
+/// per bound, and only where heart rate lag could give a wrong verdict
+/// (issue #320):
+/// - a lower maximum holds back "too high", a higher minimum "too low". A
+///   bound that loosened or didn't move is judged at once: heart rate over
+///   a cap that just went up is a real overshoot, not lag. At Start, or
+///   after a split with no target, every bound has the grace;
+/// - a bound's grace ends early once heart rate is inside it;
+/// - the grace lasts [hrTargetGraceFor] the split the target starts in.
 class LiveHrVerdictTracker {
   HrTarget? _target;
   Duration? _targetSince;
+  Duration _grace = hrTargetGrace;
+  bool _maxInGrace = false;
+  bool _minInGrace = false;
   HrVerdict? _verdict;
 
   /// The verdict for [split] at [elapsed] (the run clock splits are timed
@@ -113,21 +141,48 @@ class LiveHrVerdictTracker {
     required double? medianBpm,
   }) {
     if (_targetSince == null || split.hrTarget != _target) {
-      _target = split.hrTarget;
-      _targetSince = elapsed;
-      _verdict = null;
+      _startGrace(_targetSince == null ? null : _target, split, elapsed);
     }
-    if (elapsed - _targetSince! < hrTargetGrace) {
-      _verdict = null;
-    } else {
-      _verdict = liveHrVerdict(medianBpm, _target, previous: _verdict);
+    final target = _target;
+    if (elapsed - _targetSince! >= _grace) {
+      _maxInGrace = false;
+      _minInGrace = false;
+    } else if (medianBpm != null && target != null) {
+      // Heart rate has caught up with a tightened bound: judge it from now.
+      final hi = target.maxBpm;
+      final lo = target.minBpm;
+      if (_maxInGrace && hi != null && medianBpm <= hi) _maxInGrace = false;
+      if (_minInGrace && lo != null && medianBpm >= lo) _minInGrace = false;
     }
+    final verdict = liveHrVerdict(medianBpm, target, previous: _verdict);
+    _verdict = switch (verdict) {
+      HrVerdict.tooHigh when _maxInGrace => null,
+      HrVerdict.tooLow when _minInGrace => null,
+      _ => verdict,
+    };
     return _verdict;
+  }
+
+  void _startGrace(HrTarget? previous, CurrentSplitInfo split, Duration elapsed) {
+    final target = split.hrTarget;
+    _target = target;
+    _targetSince = elapsed;
+    _grace = hrTargetGraceFor(split);
+    _verdict = null;
+    final hi = target?.maxBpm;
+    final lo = target?.minBpm;
+    final prevHi = previous?.maxBpm;
+    final prevLo = previous?.minBpm;
+    _maxInGrace = hi != null && (prevHi == null || hi < prevHi);
+    _minInGrace = lo != null && (prevLo == null || lo > prevLo);
   }
 
   void reset() {
     _target = null;
     _targetSince = null;
+    _grace = hrTargetGrace;
+    _maxInGrace = false;
+    _minInGrace = false;
     _verdict = null;
   }
 }
