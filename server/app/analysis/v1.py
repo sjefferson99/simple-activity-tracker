@@ -1288,7 +1288,8 @@ def _judge_hr_targets(
     split_value: int = _DEFAULT_SPLIT_VALUE,
 ) -> None:
     """Adds hr_target, hr_seconds_judged, hr_seconds_in_range and hr_verdict
-    to every split with a heart rate target (ANALYSIS_VERSION 24). Each step
+    to every split with a heart rate target (ANALYSIS_VERSION 23; the grace
+    below is from 24). Each step
     counts for its span on the elapsed timeline that falls inside the split,
     if it has a heart rate (D8), unless the D6 grace holds it back.
 
