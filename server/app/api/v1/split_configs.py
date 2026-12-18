@@ -41,7 +41,7 @@ from app.api.v1.schemas import (
     split_plan_in_to_json,
 )
 from app.auth.current_user import CurrentUser
-from app.auth.rate_limit import account_action_rate_limiter
+from app.auth.rate_limit import account_action_rate_limiter, run_plan_rate_limiter
 from app.deps import db_session
 from app.models.split_config import SplitConfig
 from app.paces import core_paces_of, resolve_plan
@@ -98,9 +98,16 @@ def _own_out(config: SplitConfig, user: object) -> SplitConfigOut:
     )
 
 
-def _require_rate_limit(request: Request) -> None:
+def _require_import_rate_limit(request: Request) -> None:
     if not account_action_rate_limiter.allow(f"ip:{_client_ip(request)}"):
         raise api_error(429, "rate_limited", "Too many attempts. Try again shortly.")
+
+
+def _require_run_plan_rate_limit(user_id: str) -> None:
+    """Issue #330: saving, deleting and resetting run plans has its own
+    per-user budget, not the tight per-IP one for register/password."""
+    if not run_plan_rate_limiter.allow(f"user:{user_id}"):
+        raise api_error(429, "rate_limited", "Too many changes. Try again shortly.")
 
 
 def _read_only_error() -> Exception:
@@ -242,7 +249,7 @@ def import_split_configs(
     """Issue #143: imports an exported file (a bundle or a single config)
     into the caller's own configs. A config whose uid is already there is
     replaced; a new one whose name is taken is renamed "Name (2)"."""
-    _require_rate_limit(request)
+    _require_import_rate_limit(request)
     content_length = request.headers.get("content-length")
     if content_length and content_length.isdigit() and int(content_length) > MAX_IMPORT_BYTES:
         raise api_error(413, "too_large", "That file is too large to import")
@@ -271,7 +278,7 @@ def create_split_config(
     overwrite=true, a name collision is a 409 so the caller can ask the user
     to confirm and retry (see docs/SPLIT-CONFIGS-PLAN.md §3/§5.4). Only own
     configs are ever matched: a template's name is free to reuse."""
-    _require_rate_limit(request)
+    _require_run_plan_rate_limit(user.id)
     repo = SqlAlchemySplitConfigRepository(session)
     folder_given = "folder" in body.model_fields_set
 
@@ -328,7 +335,7 @@ def patch_split_config(
     user: CurrentUser,
     session: Annotated[Session, Depends(db_session)],
 ) -> SplitConfigOut:
-    _require_rate_limit(request)
+    _require_run_plan_rate_limit(user.id)
     repo = SqlAlchemySplitConfigRepository(session)
     config = repo.get_for_user(user.id, config_id)
     if config is None:
@@ -356,7 +363,7 @@ def delete_split_config(
     user: CurrentUser,
     session: Annotated[Session, Depends(db_session)],
 ) -> None:
-    _require_rate_limit(request)
+    _require_run_plan_rate_limit(user.id)
     repo = SqlAlchemySplitConfigRepository(session)
     config = repo.get_for_user(user.id, config_id)
     if config is None:
@@ -391,7 +398,7 @@ def customise_split_config(
     which keeps its repo original (sync goes on updating it). Omitted fields
     keep their current values. Saving exactly the original drops the
     customisation. A name another of the caller's configs has is a 409."""
-    _require_rate_limit(request)
+    _require_run_plan_rate_limit(user.id)
     visible = _template_for(session, user.id, config_id)
     config = visible.config
     name = body.name if body.name is not None else config.effective_name
@@ -413,7 +420,7 @@ def reset_split_config(
 ) -> SplitConfigOut:
     """Issue #298: drops a template's customisation, back to the repo's
     original. Fine on one that isn't modified."""
-    _require_rate_limit(request)
+    _require_run_plan_rate_limit(user.id)
     visible = _template_for(session, user.id, config_id)
     library.reset_template(visible.config)
     session.flush()
@@ -431,7 +438,7 @@ def copy_split_config(
     """Issue #298: a new own config in the default folder from a config's
     `current` version (the default) or, for a template, its repo
     `original`. Named after it, with " (copy)" added when that's taken."""
-    _require_rate_limit(request)
+    _require_run_plan_rate_limit(user.id)
     visible = library.visible_config(session, user.id, config_id)
     if visible is None:
         raise api_error(404, "not_found", "Run plan not found")

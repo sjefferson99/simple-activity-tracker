@@ -5,6 +5,7 @@
   repo's original, so a modified one also offers Reset to original and
   Copy current. Templates are never deleted here: hide their folder instead.
 #}
+{% if notice %}<div class="error-banner" role="alert" data-testid="list-notice">{{ notice }}</div>{% endif %}
 {% if groups %}
 {% for group in groups %}
 <div class="card split-group">

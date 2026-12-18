@@ -17,6 +17,16 @@ def _edit_ids(list_html: str) -> list[str]:
     return _EDIT_LINK_RE.findall(list_html)
 
 
+def _admin_user_id(email: str = "admin@example.com") -> str:
+    from app.db import get_session_factory
+    from app.repositories.users import SqlAlchemyUserRepository
+
+    with get_session_factory()() as session:
+        user = SqlAlchemyUserRepository(session).get_by_email(email)
+        assert user is not None
+        return user.id
+
+
 def _login_cookie_client(
     app_client, email: str = "admin@example.com", password: str = "admin-password-123"
 ):
@@ -458,40 +468,36 @@ class TestRateLimiting:
     module had no rate limiting on any mutating route at all, despite
     docs/SPLIT-CONFIGS-PLAN.md §3 saying POST/PATCH/DELETE should all be
     covered (mirrored from the API router, which did have it on create/
-    patch). Fixed — these lock the fix in for both create and delete."""
+    patch). Fixed — these lock the fix in for both create and delete.
 
-    def test_create_rate_limited_after_repeated_attempts(self, app_client, auth_headers):
-        client = _login_cookie_client(app_client)
-        for i in range(5):
-            response = _create(client, name=f"Config {i}")
-            assert response.status_code == 200
+    Issue #330: that limit was the 5/min per-IP register/password budget, so
+    deleting ~6 plans in a row blanked the list (an empty 429 swapped in).
+    Run plan actions now have their own per-user 60/min budget, and a
+    rate-limited list action keeps the list on screen with a notice."""
 
-        response = _create(client, name="One more")
-        assert response.status_code == 429
+    @staticmethod
+    def _exhaust_run_plan_limit() -> None:
+        from app.auth.rate_limit import run_plan_rate_limiter
 
-    def test_delete_rate_limited_after_repeated_attempts(self, app_client, auth_headers):
+        user_id = _admin_user_id()
+        while run_plan_rate_limiter.allow(f"user:{user_id}"):
+            pass
+
+    @staticmethod
+    def _add_configs(count: int) -> list[str]:
         from datetime import UTC, datetime
 
-        from app.auth.rate_limit import account_action_rate_limiter
         from app.db import get_session_factory
         from app.models.split_config import SplitConfig
         from app.repositories.split_configs import SqlAlchemySplitConfigRepository
-        from app.repositories.users import SqlAlchemyUserRepository
 
-        client = _login_cookie_client(app_client)
-
-        # Inserted directly rather than via the create route, since create
-        # shares account_action_rate_limiter's budget with delete and would
-        # trip it itself before this test ever exercises delete's own limit.
         with get_session_factory()() as session:
-            user = SqlAlchemyUserRepository(session).get_by_email("admin@example.com")
-            assert user is not None
             repo = SqlAlchemySplitConfigRepository(session)
             now = datetime.now(UTC)
             config_ids = []
-            for i in range(6):
+            for i in range(count):
                 config = SplitConfig(
-                    user_id=user.id,
+                    user_id=_admin_user_id(),
                     name=f"Config {i}",
                     plan={
                         "split_type": "distance_km",
@@ -507,15 +513,55 @@ class TestRateLimiting:
                 session.flush()
                 config_ids.append(config.id)
             session.commit()
+        return config_ids
 
-        account_action_rate_limiter.reset()
-
-        for config_id in config_ids[:5]:
-            response = client.delete(f"/split-configs/{config_id}", headers=HTMX_HEADERS)
+    def test_create_rate_limited_after_repeated_attempts(self, app_client, auth_headers):
+        client = _login_cookie_client(app_client)
+        for i in range(5):
+            response = _create(client, name=f"Config {i}")
             assert response.status_code == 200
 
-        response = client.delete(f"/split-configs/{config_ids[5]}", headers=HTMX_HEADERS)
+        self._exhaust_run_plan_limit()
+        response = _create(client, name="One more")
         assert response.status_code == 429
+        assert "Too many changes" in response.text
+
+    def test_deleting_many_in_a_row_is_not_rate_limited(self, app_client, auth_headers):
+        """Issue #330: tidying a list must stay well inside the budget, and
+        isn't affected by the per-IP register/password limit."""
+        from app.auth.rate_limit import account_action_rate_limiter
+
+        client = _login_cookie_client(app_client)
+        config_ids = self._add_configs(12)
+        while account_action_rate_limiter.allow("ip:testclient"):
+            pass
+
+        for i, config_id in enumerate(config_ids):
+            response = client.delete(f"/split-configs/{config_id}", headers=HTMX_HEADERS)
+            assert response.status_code == 200
+            assert f"Config {i}<" not in response.text
+            if i + 1 < len(config_ids):
+                assert f"Config {i + 1}" in response.text
+
+    def test_rate_limited_delete_keeps_the_list_with_a_notice(self, app_client, auth_headers):
+        client = _login_cookie_client(app_client)
+        config_ids = self._add_configs(2)
+        self._exhaust_run_plan_limit()
+
+        response = client.delete(f"/split-configs/{config_ids[0]}", headers=HTMX_HEADERS)
+        assert response.status_code == 429
+        assert 'data-testid="list-notice"' in response.text
+        assert "Config 0" in response.text and "Config 1" in response.text
+
+    def test_rate_limit_is_per_user(self, app_client, auth_headers):
+        client = _login_cookie_client(app_client)
+        config_ids = self._add_configs(1)
+        from app.auth.rate_limit import run_plan_rate_limiter
+
+        while run_plan_rate_limiter.allow("user:someone-else"):
+            pass
+        response = client.delete(f"/split-configs/{config_ids[0]}", headers=HTMX_HEADERS)
+        assert response.status_code == 200
 
 
 class TestPreview:

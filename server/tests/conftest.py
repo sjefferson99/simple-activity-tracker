@@ -39,6 +39,7 @@ def app_client(tmp_path, monkeypatch) -> Generator:
         account_action_rate_limiter,
         live_upload_rate_limiter,
         login_rate_limiter,
+        run_plan_rate_limiter,
         split_fetch_rate_limiter,
     )
     from app.config import get_settings
@@ -70,6 +71,7 @@ def app_client(tmp_path, monkeypatch) -> Generator:
     # don't count against the next test's budget.
     login_rate_limiter.reset()
     account_action_rate_limiter.reset()
+    run_plan_rate_limiter.reset()
     live_upload_rate_limiter.reset()
     split_fetch_rate_limiter.reset()
     # Module-level singletons too: the archive fetcher (and its cache) and

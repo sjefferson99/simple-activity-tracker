@@ -60,6 +60,12 @@ login_rate_limiter = InMemoryRateLimiter(max_events=10, window_seconds=60)
 # concept for a not-yet-existing registration).
 account_action_rate_limiter = InMemoryRateLimiter(max_events=5, window_seconds=60)
 
+# Run plan save/delete/reset/copy (issue #330), keyed by user. These need a
+# login and CSRF header, so they aren't a credential-guessing risk like the
+# account actions above; this only stops a runaway client. Tidying a list
+# (deleting several plans in a row) must stay well inside it.
+run_plan_rate_limiter = InMemoryRateLimiter(max_events=60, window_seconds=60)
+
 # Live tracking uploads (issue #130), keyed by user. The phone sends about one
 # batch a minute, but backfilling a whole run after live upload is switched on
 # mid-run takes up to LIVE_POINTS_MAX_PER_SESSION / LIVE_POINTS_MAX_PER_REQUEST
