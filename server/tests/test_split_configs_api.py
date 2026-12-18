@@ -508,18 +508,12 @@ class TestLayout:
 
 
 class TestRateLimiting:
-    """A code-review finding (2026-09-22): delete_split_config never called
-    _require_rate_limit, unlike create/patch on the same router, despite
-    docs/SPLIT-CONFIGS-PLAN.md §3 explicitly saying POST/PATCH/DELETE should
-    all be covered. Fixed — this locks the fix in specifically for DELETE
-    (create/patch's own rate limiting was already covered before this
-    finding, by _require_rate_limit being called from both)."""
+    """Run plan changes are rate limited (code review, 2026-09-22). Issue
+    #330: they used the 5/min per-IP register/password budget, so deleting
+    ~6 plans in a row failed. They now have their own per-user 60/min one."""
 
-    def test_delete_itself_is_rate_limited_after_repeated_deletes(self, app_client, auth_headers):
-        # Inserted directly rather than via POST, since POST shares
-        # account_action_rate_limiter's budget with DELETE and would trip
-        # it itself before this test ever exercises DELETE's own limit.
-        from app.auth.rate_limit import account_action_rate_limiter
+    @staticmethod
+    def _add_configs(count: int) -> list[str]:
         from app.db import get_session_factory
         from app.models.split_config import SplitConfig
         from app.repositories.split_configs import SqlAlchemySplitConfigRepository
@@ -531,7 +525,7 @@ class TestRateLimiting:
             repo = SqlAlchemySplitConfigRepository(session)
             now = datetime.now(UTC)
             config_ids = []
-            for i in range(6):
+            for i in range(count):
                 config = SplitConfig(
                     user_id=user.id,
                     name=f"Config {i}",
@@ -543,12 +537,30 @@ class TestRateLimiting:
                 session.flush()
                 config_ids.append(config.id)
             session.commit()
+            return config_ids
 
-        account_action_rate_limiter.reset()
+    def test_deleting_many_in_a_row_is_not_rate_limited(self, app_client, auth_headers):
+        from app.auth.rate_limit import account_action_rate_limiter
 
-        for config_id in config_ids[:5]:
+        config_ids = self._add_configs(12)
+        while account_action_rate_limiter.allow("ip:testclient"):
+            pass
+
+        for config_id in config_ids:
             response = app_client.delete(f"/api/v1/split-configs/{config_id}", headers=auth_headers)
             assert response.status_code == 204
 
-        response = app_client.delete(f"/api/v1/split-configs/{config_ids[5]}", headers=auth_headers)
+    def test_delete_is_rate_limited_once_the_user_budget_is_spent(self, app_client, auth_headers):
+        from app.auth.rate_limit import run_plan_rate_limiter
+
+        config_ids = self._add_configs(2)
+        response = app_client.delete(f"/api/v1/split-configs/{config_ids[0]}", headers=auth_headers)
+        assert response.status_code == 204
+        user_keys = [k for k in run_plan_rate_limiter._events if k.startswith("user:")]
+        assert len(user_keys) == 1
+        while run_plan_rate_limiter.allow(user_keys[0]):
+            pass
+
+        response = app_client.delete(f"/api/v1/split-configs/{config_ids[1]}", headers=auth_headers)
         assert response.status_code == 429
+        assert response.json()["error"]["code"] == "rate_limited"
