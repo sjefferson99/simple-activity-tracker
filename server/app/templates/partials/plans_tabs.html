@@ -1,0 +1,14 @@
+{#
+  Tabs across the Plans pages: run plans, training plans and the library
+  their templates come from (one "Plans" entry in the top nav). Plain links,
+  styled like the activities page's tabs. Set `plans_tab` before including.
+#}
+<nav class="list-tabs" aria-label="Plans">
+  {% for key, href, label in [
+       ("run", "/split-configs", "Run plans"),
+       ("training", "/training-plans", "Training plans"),
+       ("library", "/split-configs/library", "Library"),
+     ] %}
+  <a href="{{ href }}" class="list-tab{% if plans_tab == key %} active{% endif %}"{% if plans_tab == key %} aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>

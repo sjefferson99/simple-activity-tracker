@@ -23,7 +23,7 @@
 {% if plan.is_template %}
 <p class="muted" data-testid="template-note"><span class="badge">Template</span>
   {% if template %}{{ template.folder_name }}, from {{ template.source.name }}.{% endif %}
-  Templates come from the <a href="/split-configs/library">run plan library</a> and can't be
+  Templates come from the <a href="/split-configs/library">Library</a> and can't be
   changed here: copy one to make your own. Your progress is kept either way.</p>
 {% endif %}
 {% if plan.description %}<p class="muted">{{ plan.description }}</p>{% endif %}

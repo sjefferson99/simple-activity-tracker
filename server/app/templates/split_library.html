@@ -1,13 +1,14 @@
 {% extends "base.html" %}
-{% block title %}Run plan library — Simple Activity Tracker{% endblock %}
+{% block title %}Library — Simple Activity Tracker{% endblock %}
 {% block content %}
+{% set plans_tab = "library" %}{% include "partials/plans_tabs.html" %}
 <div class="toolbar" style="margin-bottom: 1.25rem;">
-  <h1>Run plan library</h1>
-  <a class="secondary button" href="/split-configs">Back to run plans</a>
+  <h1>Library</h1>
 </div>
-<p class="muted">Templates come from git repos. Switch folders on to see their run plans on the
-Run plans page and on your phone, or off to hide them. Templates update from their repo about once a
-day, and can't be edited; copy one to make your own.</p>
+<p class="muted">Templates come from git repos: run plans, and training plans built from them.
+Switch folders on to see their templates on the Run plans and Training plans pages and on your
+phone, or off to hide them. Templates update from their repo about once a day. A run plan
+template can be edited in place; copy a training plan template to make your own.</p>
 
 <div id="split-library-sources">
   {% include "partials/split_library_sources.html" %}

@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Training plans — Simple Activity Tracker{% endblock %}
 {% block content %}
+{% set plans_tab = "training" %}{% include "partials/plans_tabs.html" %}
 <div class="toolbar" style="margin-bottom: 1.25rem;">
   <h1>Training plans</h1>
   <a class="button" href="/training-plans/new">New training plan</a>
@@ -92,7 +93,7 @@
   share them. The file includes the run plans they use. Importing a file adds its training plans
   to yours, with any run plans this server doesn't have yet; a training plan exported from here
   replaces the one it came from. Template training plans come from the
-  <a href="/split-configs/library">run plan library</a>.</p>
+  <a href="/split-configs/library">Library</a>.</p>
   {% if has_own %}
   <div class="toolbar">
     <a class="secondary button" href="/training-plans/export" download>Export all my training plans</a>

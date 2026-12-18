@@ -641,6 +641,10 @@ class TestWeb:
         assert 'data-testid="template-training-plans"' in page.text
         assert "Couch to 5K" in page.text
         assert "/copy" in page.text
+        # The Plans tabs: run plans, training plans (this one) and the library.
+        assert 'href="/training-plans" class="list-tab active" aria-current="page"' in page.text
+        assert 'href="/split-configs/library" class="list-tab">Library</a>' in page.text
+        assert 'href="/split-configs" class="list-tab">Run plans</a>' in page.text
         library = app_client.get("/split-configs/library").text
         assert "1 training plan" in library
 
@@ -705,3 +709,16 @@ class TestWeb:
         )
         assert response.status_code == 400
         assert "Couldn&#39;t import x.json: not valid JSON" in response.text
+
+
+def test_plans_tabs_on_run_plans_and_library(app_client, auth_headers) -> None:
+    """One "Plans" entry in the nav; each Plans page marks its own tab."""
+    from tests.conftest import web_login
+
+    web_login(app_client, "admin@example.com", "admin-password-123")
+    run_plans = app_client.get("/split-configs").text
+    assert '<a href="/split-configs">Plans</a>' in run_plans
+    assert 'href="/split-configs" class="list-tab active" aria-current="page"' in run_plans
+    library = app_client.get("/split-configs/library").text
+    assert 'href="/split-configs/library" class="list-tab active" aria-current="page"' in library
+    assert "Back to run plans" not in library
