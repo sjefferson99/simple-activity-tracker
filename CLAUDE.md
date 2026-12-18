@@ -13,6 +13,7 @@ Repo: [github.com/sjefferson99/simple-activity-tracker](https://github.com/sjeff
 - [docs/VERSIONING.md](docs/VERSIONING.md): release version, API levels, app ↔ server compatibility. **Read before changing anything the app sends to or reads from the server** (see Conventions below).
 - [docs/SERVER-PRODUCTION-PLAN.md](docs/SERVER-PRODUCTION-PLAN.md) and [docs/MOBILE-QUALITY-PLAN.md](docs/MOBILE-QUALITY-PLAN.md): hardening plans; each item has a `Do`/`Verify`.
 - [docs/GPS-METRICS-PLAN.md](docs/GPS-METRICS-PLAN.md): **read before touching `MetricsEngine`** (noise gating, distance crediting, replay methodology).
+- [docs/RELEASE-PLAN.md](docs/RELEASE-PLAN.md): **follow it to cut a release**: checks before tagging, what the build must publish, and confirming every deployment (including `:edge` hosts) reports the new version.
 - [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md): the README images, taken by scripts from a throwaway demo stack. **Retake only images a change visibly altered**; every image stays in git history.
 - Feature plans (`docs/*-PLAN.md`) for splits, split targets, audio cues, activity history, etc.
 - [docs/how-it-works.pdf](docs/how-it-works.pdf): non-technical walkthrough (source: `docs/how-it-works.html`). Regenerate the PDF after editing the HTML:

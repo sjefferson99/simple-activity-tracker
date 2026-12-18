@@ -55,7 +55,7 @@ instead) — to update to the latest release later:
 | unset or `latest` | the newest release (recommended) |
 | `1.3` | the newest patch release in the 1.3 line |
 | `1.3.0` | exactly that release; never changes |
-| `edge` | every merge to `main`: unreleased code, for testing |
+| `edge` | every merge to `main`: unreleased code, for testing (also each release cut from `main`'s tip) |
 
 After changing it: `docker compose pull app && docker compose up -d`.
 

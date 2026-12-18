@@ -29,6 +29,17 @@ on:
 env:
   IMAGE_NAME: ghcr.io/sjefferson99/simple-activity-tracker-server
 
+# One build at a time per ref, so pushes to `:edge` land in commit order.
+# Without this, a burst of merges (e.g. several Dependabot PRs) builds in
+# parallel and a slower build of an *older* commit can finish last and move
+# `:edge` backwards (seen 2026-12-18: 09f03ef overwrote 76c076c). A running
+# build is never cancelled; a newer push replaces any build still waiting,
+# so the newest commit is always the last one published. Each release tag is
+# its own ref, so a merge can never cancel a release build.
+concurrency:
+  group: container-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -213,6 +224,26 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Is this release the tip of main?
+        # A release tag cut at main's tip is also the newest main, so it moves
+        # `:edge` too. Otherwise `:edge` keeps the previous main build (stamped
+        # X.Y.Z+N.g…) until the next server merge, and hosts that follow
+        # `:edge` never show the release version. Checked as late as possible,
+        # against the live remote, so a merge that landed during this build
+        # keeps `:edge` (its own build publishes it).
+        if: startsWith(github.ref, 'refs/tags/v')
+        id: tip
+        run: |
+          main_sha=$(git ls-remote origin refs/heads/main | cut -f1)
+          head_sha=$(git rev-parse HEAD)
+          echo "main=$main_sha tag=$head_sha"
+          if [ -n "$main_sha" ] && [ "$main_sha" = "$head_sha" ]; then
+            echo "is_main_tip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "is_main_tip=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Release tag is not main's tip; :edge left unchanged"
+          fi
+
       - name: Compute tags and OCI labels
         if: github.event_name != 'pull_request'
         id: meta
@@ -221,9 +252,11 @@ jobs:
           images: ${{ env.IMAGE_NAME }}
           # Tag scheme (README "Image tags"):
           #   push to main      -> edge, sha-…
-          #   tag vX.Y.Z        -> X.Y.Z, X.Y, latest, sha-…
+          #   tag vX.Y.Z        -> X.Y.Z, X.Y, latest, sha-…, and edge when
+          #                        the tag is main's tip (step above)
           #   tag vX.Y.Z-rc1    -> X.Y.Z-rc1, sha-… (pre-releases never get
-          #                        X.Y or latest; metadata-action skips both)
+          #                        X.Y or latest; metadata-action skips both),
+          #                        and edge when the tag is main's tip
           # `latest` deliberately has no tag rule of its own: latest=auto adds
           # it only when a semver tag is generated, i.e. on a stable release
           # tag push, so it means "newest release", never "newest main".
@@ -231,6 +264,7 @@ jobs:
             latest=auto
           tags: |
             type=edge
+            type=raw,value=edge,enable=${{ steps.tip.outputs.is_main_tip == 'true' }}
             type=sha,prefix=sha-,format=short
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
