@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from app.models.activity import Activity
 from app.models.activity_analysis import ActivityAnalysis, AnalysisStatus
 from app.models.split_config import SplitConfig
+from app.models.split_source import SplitSource, SplitSourceFolder
 from app.models.training_plan import (
     ATTEMPT_ABANDONED,
     ATTEMPT_ACTIVE,
@@ -73,8 +74,64 @@ def get_plan(session: Session, user_id: str, plan_id: str) -> TrainingPlan | Non
 
 
 def list_plans(session: Session, user_id: str) -> list[TrainingPlan]:
+    """Own plans, and templates (#313) from enabled folders of enabled
+    repos, sorted by name. A template with an attempt in progress stays
+    listed while its folder is hidden, so hiding a folder never loses a
+    plan the user is working through."""
     stmt = select(TrainingPlan).where(TrainingPlan.user_id == user_id).order_by(TrainingPlan.name)
-    return list(session.execute(stmt).scalars())
+    plans = list(session.execute(stmt).scalars())
+    if not any(p.is_template for p in plans):
+        return plans
+    shown = library.visible_folder_keys(session, user_id)
+    active = set(
+        session.execute(
+            select(TrainingPlanAttempt.training_plan_id).where(
+                TrainingPlanAttempt.user_id == user_id,
+                TrainingPlanAttempt.status == ATTEMPT_ACTIVE,
+            )
+        ).scalars()
+    )
+    return [
+        p
+        for p in plans
+        if not p.is_template or (p.source_id, p.folder or "") in shown or p.id in active
+    ]
+
+
+@dataclass
+class TemplateInfo:
+    """Where a template training plan comes from, for showing it."""
+
+    source: SplitSource
+    folder_name: str
+
+
+def template_info(session: Session, plan: TrainingPlan) -> TemplateInfo | None:
+    """None for an own plan (or a template whose repo the admin turned off)."""
+    if plan.source_id is None:
+        return None
+    source = library.get_source(session, plan.user_id, plan.source_id)
+    if source is None:
+        return None
+    folder = session.execute(
+        select(SplitSourceFolder).where(
+            SplitSourceFolder.source_id == source.id,
+            SplitSourceFolder.folder == (plan.folder or ""),
+        )
+    ).scalar_one_or_none()
+    return TemplateInfo(
+        source=source, folder_name=folder.display_name if folder else (plan.folder or "")
+    )
+
+
+def require_own(plan: TrainingPlan) -> None:
+    """Templates (#313) are read-only: copy one to change it."""
+    if plan.is_template:
+        raise TrainingPlanError(
+            403,
+            "read_only",
+            "This training plan is a template from a library repo. Copy it to make your own.",
+        )
 
 
 def get_attempt(session: Session, user_id: str, attempt_id: str) -> TrainingPlanAttempt | None:
@@ -351,6 +408,8 @@ class StepInput:
     split_config_id: str | None
     repeats: int
     label: str | None = None
+    # A new step's uid (files carry it, #313); generated when absent.
+    uid: str | None = None
 
 
 def clean_name(name: str) -> str:
@@ -377,9 +436,19 @@ def clean_description(description: str | None) -> str | None:
     return cleaned or None
 
 
+def own_names(session: Session, user_id: str, *, exclude_id: str | None = None) -> set[str]:
+    """Names that count towards uniqueness: own plans only. Templates
+    (#313) never do, so an own plan can't clash with one."""
+    rows = session.execute(
+        select(TrainingPlan.id, TrainingPlan.name).where(
+            TrainingPlan.user_id == user_id, TrainingPlan.source_id.is_(None)
+        )
+    )
+    return {name for row_id, name in rows if row_id != exclude_id}
+
+
 def _name_taken(session: Session, user_id: str, name: str, exclude_id: str | None) -> bool:
-    stmt = select(TrainingPlan.id).where(TrainingPlan.user_id == user_id, TrainingPlan.name == name)
-    return any(row_id != exclude_id for row_id in session.execute(stmt).scalars())
+    return name in own_names(session, user_id, exclude_id=exclude_id)
 
 
 def _name_conflict(name: str) -> TrainingPlanError:
@@ -428,6 +497,7 @@ def update_plan(
     description_given: bool = False,
     steps: Sequence[StepInput] | None = None,
 ) -> None:
+    require_own(plan)
     now = datetime.now(UTC)
     if name is not None:
         cleaned = clean_name(name)
@@ -491,6 +561,20 @@ def save_steps(
     ticks, new ones are added, missing ones are soft-deleted. Then the
     active attempt's status is re-evaluated."""
     _check_steps(session, plan, steps)
+    write_steps(session, plan, steps, now=now)
+
+
+def write_steps(
+    session: Session,
+    plan: TrainingPlan,
+    steps: Sequence[StepInput],
+    *,
+    now: datetime | None = None,
+) -> None:
+    """save_steps without the editor's checks, for steps the caller has
+    already resolved (a synced template or an imported file, #313): their
+    run plan may be missing, and existing ids must be the plan's live
+    steps."""
     now = now or datetime.now(UTC)
     existing = {s.id: s for s in live_steps(session, plan.id)}
     kept: set[str] = set()
@@ -514,6 +598,7 @@ def save_steps(
         else:
             session.add(
                 TrainingPlanStep(
+                    uid=step.uid or new_uid(),
                     training_plan_id=plan.id,
                     position=position,
                     label=label,
@@ -531,6 +616,32 @@ def save_steps(
     attempt = active_attempt(session, plan.id)
     if attempt is not None:
         refresh_status(session, attempt, now)
+
+
+def copy_plan(session: Session, plan: TrainingPlan) -> TrainingPlan:
+    """A new own plan with the same name (plus " (copy)" when taken),
+    description and steps, using the same run plans. Progress stays with
+    the original's attempts."""
+    now = datetime.now(UTC)
+    copy = TrainingPlan(
+        user_id=plan.user_id,
+        name=library.copy_name(plan.name, own_names(session, plan.user_id)),
+        description=plan.description,
+        created_at=now,
+        updated_at=now,
+    )
+    session.add(copy)
+    session.flush()
+    write_steps(
+        session,
+        copy,
+        [
+            StepInput(id=None, split_config_id=s.split_config_id, repeats=s.repeats, label=s.label)
+            for s in live_steps(session, plan.id)
+        ],
+        now=now,
+    )
+    return copy
 
 
 def delete_plan(session: Session, plan: TrainingPlan) -> None:

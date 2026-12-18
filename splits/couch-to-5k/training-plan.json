@@ -1,0 +1,22 @@
+{
+  "format": "sat-training-plan",
+  "version": 1,
+  "uid": "7c2f4d8e-3b1a-5e6f-9a0d-c25c25c25c25",
+  "name": "Couch to 5K",
+  "description": "The NHS nine-week plan: three runs a week, in order. Weeks 5 and 6 have three different runs; every other week repeats the same run three times.",
+  "steps": [
+    {"uid": "7c2f4d8e-3b1a-5e6f-9a0d-000000000101", "label": "Week 1", "run_plan_uid": "b1c201c2-9bac-575e-88e3-626071d5566b", "repeats": 3},
+    {"uid": "7c2f4d8e-3b1a-5e6f-9a0d-000000000201", "label": "Week 2", "run_plan_uid": "9f22b7b0-0906-5d29-add9-77d40ae3c564", "repeats": 3},
+    {"uid": "7c2f4d8e-3b1a-5e6f-9a0d-000000000301", "label": "Week 3", "run_plan_uid": "cca63546-71b7-5c31-8ecf-c7008bee4072", "repeats": 3},
+    {"uid": "7c2f4d8e-3b1a-5e6f-9a0d-000000000401", "label": "Week 4", "run_plan_uid": "4a4ee045-45ae-57dd-bfe6-7042a4d26060", "repeats": 3},
+    {"uid": "7c2f4d8e-3b1a-5e6f-9a0d-000000000501", "label": "Week 5, run 1", "run_plan_uid": "2d8bff16-0dc6-5432-b40b-9d3aa63628fb", "repeats": 1},
+    {"uid": "7c2f4d8e-3b1a-5e6f-9a0d-000000000502", "label": "Week 5, run 2", "run_plan_uid": "017bcb64-365e-5a4e-ae83-34d045aba42b", "repeats": 1},
+    {"uid": "7c2f4d8e-3b1a-5e6f-9a0d-000000000503", "label": "Week 5, run 3", "run_plan_uid": "5c6ceb37-d1a6-5d65-b14b-c41c01fda688", "repeats": 1},
+    {"uid": "7c2f4d8e-3b1a-5e6f-9a0d-000000000601", "label": "Week 6, run 1", "run_plan_uid": "1ea9efaf-ff43-585f-956d-f5c3385fd573", "repeats": 1},
+    {"uid": "7c2f4d8e-3b1a-5e6f-9a0d-000000000602", "label": "Week 6, run 2", "run_plan_uid": "a4e295a6-7a3d-57cc-bb23-8ef6c2668c4c", "repeats": 1},
+    {"uid": "7c2f4d8e-3b1a-5e6f-9a0d-000000000603", "label": "Week 6, run 3", "run_plan_uid": "e483bedf-9279-5304-b062-2506cc2ec398", "repeats": 1},
+    {"uid": "7c2f4d8e-3b1a-5e6f-9a0d-000000000701", "label": "Week 7", "run_plan_uid": "e79b071d-e698-5ac1-9cb4-0d874236d70d", "repeats": 3},
+    {"uid": "7c2f4d8e-3b1a-5e6f-9a0d-000000000801", "label": "Week 8", "run_plan_uid": "85e5c397-fdb6-580a-8260-40320881bc7d", "repeats": 3},
+    {"uid": "7c2f4d8e-3b1a-5e6f-9a0d-000000000901", "label": "Week 9", "run_plan_uid": "b60a0646-c197-5b4f-b71b-671f94f4ce7f", "repeats": 3}
+  ]
+}

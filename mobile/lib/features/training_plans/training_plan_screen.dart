@@ -39,6 +39,7 @@ class TrainingPlanScreen extends ConsumerWidget {
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
             children: [
               TrainingPlanNotices(snapshot: data),
+              if (plan.readOnly) _TemplateNote(plan: plan),
               if (plan.description != null)
                 Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(plan.description!)),
               _Header(plan: plan),
@@ -49,6 +50,26 @@ class TrainingPlanScreen extends ConsumerWidget {
         ),
         _ => const SizedBox.shrink(),
       },
+    );
+  }
+}
+
+/// Where a template came from, and that it's changed by copying (#313).
+class _TemplateNote extends StatelessWidget {
+  final TrainingPlan plan;
+
+  const _TemplateNote({required this.plan});
+
+  @override
+  Widget build(BuildContext context) {
+    final from = [?plan.folderName, if (plan.sourceName != null) 'from ${plan.sourceName}'];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Text(
+        'Template${from.isEmpty ? '' : ': ${from.join(', ')}'}. Templates can\'t be changed '
+        'here: copy one (menu) to make your own. Your progress is kept either way.',
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
     );
   }
 }
@@ -304,7 +325,7 @@ String describeTick(TrainingPlanCompletion tick) {
   ].join(' · ');
 }
 
-enum _MenuAction { edit, history, abandon, delete }
+enum _MenuAction { edit, copy, history, abandon, delete }
 
 class _Menu extends ConsumerWidget {
   final TrainingPlan plan;
@@ -319,16 +340,23 @@ class _Menu extends ConsumerWidget {
         _MenuAction.edit => Navigator.of(
           context,
         ).push(MaterialPageRoute(builder: (_) => TrainingPlanEditorScreen(plan: plan))),
+        _MenuAction.copy => _copy(context, ref),
         _MenuAction.history => _showHistory(context, ref),
         _MenuAction.abandon => _abandon(context, ref, attempt!),
         _MenuAction.delete => _delete(context, ref),
       },
       itemBuilder: (_) => [
-        const PopupMenuItem(value: _MenuAction.edit, child: Text('Edit')),
+        // A template (#313) is copied to change it, and hidden (not
+        // deleted) from the library.
+        if (plan.readOnly)
+          const PopupMenuItem(value: _MenuAction.copy, child: Text('Copy to edit'))
+        else
+          const PopupMenuItem(value: _MenuAction.edit, child: Text('Edit')),
         const PopupMenuItem(value: _MenuAction.history, child: Text('Previous attempts')),
         if (attempt != null)
           const PopupMenuItem(value: _MenuAction.abandon, child: Text('Abandon this attempt')),
-        const PopupMenuItem(value: _MenuAction.delete, child: Text('Delete training plan')),
+        if (!plan.readOnly)
+          const PopupMenuItem(value: _MenuAction.delete, child: Text('Delete training plan')),
       ],
     );
   }
@@ -350,6 +378,20 @@ class _Menu extends ConsumerWidget {
     if (abandoned && selection?.attemptId == attempt.id) {
       await ref.read(trainingPlanSelectionProvider.notifier).clear();
     }
+  }
+
+  /// Makes an own copy and opens it in the editor.
+  Future<void> _copy(BuildContext context, WidgetRef ref) async {
+    final navigator = Navigator.of(context);
+    TrainingPlan? copy;
+    final copied = await runTrainingPlanAction(context, () async {
+      copy = await ref.read(trainingPlanServiceProvider).copy(plan.id);
+    }, done: 'Copied ${plan.name} to your training plans');
+    final made = copy;
+    if (!copied || made == null) return;
+    await navigator.push(
+      MaterialPageRoute<void>(builder: (_) => TrainingPlanEditorScreen(plan: made)),
+    );
   }
 
   Future<void> _delete(BuildContext context, WidgetRef ref) async {

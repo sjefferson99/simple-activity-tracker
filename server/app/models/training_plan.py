@@ -26,10 +26,39 @@ ATTEMPT_STATUSES = (ATTEMPT_ACTIVE, ATTEMPT_COMPLETED, ATTEMPT_ABANDONED)
 
 
 class TrainingPlan(Base):
+    """A row with `source_id` set is a read-only *template* synced from one
+    of the user's split repos (issue #313, docs/TRAINING-PLANS-PLAN.md §5),
+    like a run plan template: started directly, never edited, and left out
+    of name uniqueness so an own plan can never clash with one."""
+
     __tablename__ = "training_plans"
     __table_args__ = (
-        Index("uq_training_plans_user_name", "user_id", "name", unique=True),
-        Index("uq_training_plans_user_uid", "user_id", "uid", unique=True),
+        # Partial indexes, as for split_configs: own plans are unique by
+        # name and by uid per user; templates by uid per source.
+        Index(
+            "uq_training_plans_own_name",
+            "user_id",
+            "name",
+            unique=True,
+            sqlite_where=text("source_id IS NULL"),
+            postgresql_where=text("source_id IS NULL"),
+        ),
+        Index(
+            "uq_training_plans_own_uid",
+            "user_id",
+            "uid",
+            unique=True,
+            sqlite_where=text("source_id IS NULL"),
+            postgresql_where=text("source_id IS NULL"),
+        ),
+        Index(
+            "uq_training_plans_source_uid",
+            "source_id",
+            "uid",
+            unique=True,
+            sqlite_where=text("source_id IS NOT NULL"),
+            postgresql_where=text("source_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_uuid)
@@ -39,8 +68,19 @@ class TrainingPlan(Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Templates (#313): the repo it came from, the folder's path in the repo
+    # ("" for the top folder) and the file's path. All null for own plans.
+    source_id: Mapped[str | None] = mapped_column(
+        ForeignKey("split_sources.id"), nullable=True, index=True
+    )
+    folder: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    source_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
     created_at: Mapped[datetime] = mapped_column(TZDateTime, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(TZDateTime, nullable=False)
+
+    @property
+    def is_template(self) -> bool:
+        return self.source_id is not None
 
 
 class TrainingPlanStep(Base):

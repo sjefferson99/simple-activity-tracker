@@ -29,6 +29,11 @@ abstract final class TrainingPlanJson {
       steps: steps,
       activeAttempt: attempt?.status == AttemptStatus.active ? attempt : null,
       nextStepId: readString(json, 'next_step_id'),
+      // Level 16 (#313); absent from older servers, where nothing is a
+      // template.
+      readOnly: json['read_only'] == true,
+      sourceName: readString(readMap(json, 'source'), 'name'),
+      folderName: _nonBlank(readString(json, 'folder_name')),
     );
   }
 

@@ -215,7 +215,12 @@ def add_source(
 
 def delete_source(session: Session, source: SplitSource) -> None:
     """Removes the repo and its templates. A modified template is kept as an
-    own config (issue #298), like one whose file was deleted upstream."""
+    own config (issue #298), like one whose file was deleted upstream, and
+    a template training plan with attempts as an own plan (#313)."""
+    # Imported here: app.training_plans imports this module.
+    from app.training_plans import library as training_plan_library
+
+    training_plan_library.remove_source_templates(session, source)
     modified = session.execute(
         select(SplitConfig).where(
             SplitConfig.source_id == source.id, SplitConfig.custom_plan.is_not(None)
@@ -277,6 +282,21 @@ def list_visible(session: Session, user_id: str) -> list[VisibleConfig]:
     result.extend(VisibleConfig(config=c, folder_name=f.display_name, source=s) for c, s, f in rows)
     result.sort(key=lambda v: (v.config.effective_name, v.config.id))
     return result
+
+
+def visible_folder_keys(session: Session, user_id: str) -> set[tuple[str, str]]:
+    """(source id, folder path) of every folder whose templates the user
+    sees: enabled folders of enabled sources."""
+    rows = session.execute(
+        select(SplitSourceFolder.source_id, SplitSourceFolder.folder)
+        .join(SplitSource, SplitSource.id == SplitSourceFolder.source_id)
+        .where(
+            SplitSource.user_id == user_id,
+            _visible_source_condition(),
+            SplitSourceFolder.enabled.is_(True),
+        )
+    )
+    return {(str(source_id), str(folder)) for source_id, folder in rows}
 
 
 def visible_config(session: Session, user_id: str, config_id: str) -> VisibleConfig | None:
@@ -558,6 +578,10 @@ class SyncResult:
     removed: int = 0
     error: str | None = None
     busy: bool = False
+    # Template training plans (#313), counted apart from run plans.
+    training_plans_added: int = 0
+    training_plans_updated: int = 0
+    training_plans_removed: int = 0
 
 
 def _template_uid(source: SplitSource, relative: str, uid: str | None) -> str:
@@ -588,6 +612,10 @@ def sync_source(session: Session, source: SplitSource) -> SyncResult:
 
 
 def _sync_locked(session: Session, source: SplitSource) -> SyncResult:
+    # Imported here: app.training_plans imports this module.
+    from app.training_plans import files as training_plan_files
+    from app.training_plans import library as training_plan_library
+
     now = datetime.now(UTC)
     source.last_attempt_at = now
     if not source.is_default and not get_settings().split_sources_allow_user_repos:
@@ -613,6 +641,8 @@ def _sync_locked(session: Session, source: SplitSource) -> SyncResult:
     warnings = list(repo.warnings)
     folder_meta: dict[str, tuple[str | None, str | None]] = {}
     parsed: dict[str, tuple[str, files.ParsedConfig]] = {}  # uid -> (path, config)
+    # Training plan files (#313), told apart by their "format".
+    plans: dict[str, tuple[str, training_plan_files.ParsedTrainingPlan]] = {}
     for relative in sorted(repo.files):
         raw = repo.files[relative]
         folder = _folder_of(relative)
@@ -624,6 +654,18 @@ def _sync_locked(session: Session, source: SplitSource) -> SyncResult:
                 folder_meta[folder] = files.parse_folder_meta(raw)
             except files.DocumentError as exc:
                 warnings.append(f"{relative}: {exc}")
+            continue
+        if training_plan_files.document_format(raw) == training_plan_files.FORMAT_ONE:
+            try:
+                plan = training_plan_files.parse_one(raw)
+            except files.DocumentError as exc:
+                warnings.append(f"{relative}: {exc}")
+                continue
+            plan_uid = _template_uid(source, relative, plan.uid)
+            if plan_uid in plans:
+                warnings.append(f"{relative}: same uid as {plans[plan_uid][0]}, skipped")
+                continue
+            plans[plan_uid] = (relative, plan)
             continue
         try:
             config = files.parse_one(raw)
@@ -691,7 +733,14 @@ def _sync_locked(session: Session, source: SplitSource) -> SyncResult:
         result.removed += 1
     session.flush()
 
+    plan_result = training_plan_library.sync_templates(session, source, plans, now)
+    warnings.extend(plan_result.warnings)
+    result.training_plans_added = plan_result.added
+    result.training_plans_updated = plan_result.updated
+    result.training_plans_removed = plan_result.removed
+
     used_folders = {_folder_of(relative) for relative, _ in parsed.values()}
+    used_folders.update(_folder_of(relative) for relative, _ in plans.values())
     folder_rows = {
         f.folder: f
         for f in session.execute(

@@ -1,0 +1,19 @@
+{% if error %}
+<div class="error-banner">{{ error }}</div>
+{% else %}
+<div class="warning-banner" data-testid="training-plan-import-result">
+  Imported: {{ outcome.created }} new, {{ outcome.updated }} replaced
+  {%- if outcome.run_plans_created %}, and {{ outcome.run_plans_created }} run plan{{ "" if outcome.run_plans_created == 1 else "s" }} added to yours{% endif %}.
+  <a href="/training-plans">See your training plans</a>
+  {% if outcome.renamed %}
+  <ul class="library-warnings">
+    {% for line in outcome.renamed %}<li>Renamed because the name was taken: {{ line }}</li>{% endfor %}
+  </ul>
+  {% endif %}
+  {% if outcome.errors %}
+  <ul class="library-warnings">
+    {% for line in outcome.errors %}<li>{{ line }}</li>{% endfor %}
+  </ul>
+  {% endif %}
+</div>
+{% endif %}

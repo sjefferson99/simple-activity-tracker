@@ -8,7 +8,7 @@ library;
 /// The server API level this app was built against. Always equal to the
 /// server's `API_LEVEL` in the same commit (`server/app/api_compat.py`) —
 /// test/core/version/api_compat_test.dart fails if they drift.
-const kAppApiLevel = 15;
+const kAppApiLevel = 16;
 
 /// The oldest server API level this app still supports. Raise it only when
 /// deliberately dropping support for older servers — every server release so
@@ -104,6 +104,12 @@ abstract final class ApiLevels {
   /// `/training-plan-attempts` (abandon, completions PUT/DELETE by a client
   /// uid, tolerance check). The app hides training plans below this level.
   static const trainingPlans = 15;
+
+  /// Training plans in the split library (issue #313): template plans from
+  /// a repo in `GET /training-plans` (`read_only`, `source`, `folder`,
+  /// `folder_name`; PATCH/DELETE of one is 403 `read_only`), `POST
+  /// /training-plans/{id}/copy`, and export/import (web only in the app).
+  static const trainingPlanLibrary = 16;
 }
 
 enum ServerCompatibility {

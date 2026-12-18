@@ -202,18 +202,24 @@ def one_document(config: SplitConfig) -> dict[str, object]:
     }
 
 
+def bundle_entries(configs: list[tuple[SplitConfig, str | None]]) -> list[dict[str, object]]:
+    """A bundle's entries: each config with the folder name it should
+    import into. A training plan export (#313) carries these too."""
+    return [
+        {
+            "uid": config.uid,
+            "name": config.effective_name,
+            "folder": folder,
+            "plan": _plan_for_file(config),
+        }
+        for config, folder in configs
+    ]
+
+
 def bundle_document(configs: list[tuple[SplitConfig, str | None]]) -> dict[str, object]:
     """Many configs, each with the folder name it should import into."""
     return {
         "format": FORMAT_BUNDLE,
         "version": FORMAT_VERSION,
-        "configs": [
-            {
-                "uid": config.uid,
-                "name": config.effective_name,
-                "folder": folder,
-                "plan": _plan_for_file(config),
-            }
-            for config, folder in configs
-        ],
+        "configs": bundle_entries(configs),
     }

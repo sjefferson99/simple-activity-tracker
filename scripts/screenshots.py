@@ -609,24 +609,36 @@ def seed_training_plans(alex, activity_ids):
     def step(config, repeats, label):
         return {"split_config_id": configs[config], "repeats": repeats, "label": label}
 
-    c25k_steps = []
-    for week in range(1, 10):
-        if week in (5, 6):
-            c25k_steps += [
-                step(f"Couch to 5K week {week} run {run}", 1, f"Week {week}, run {run}")
-                for run in (1, 2, 3)
-            ]
-        else:
-            c25k_steps.append(step(f"Couch to 5K week {week}", 3, f"Week {week}"))
-    c25k = alex.call(
-        "POST",
-        "/training-plans",
-        json={
-            "name": "Couch to 5K",
-            "description": "Nine weeks from walking to running 5 km, three runs a week.",
-            "steps": c25k_steps,
-        },
+    # The library's own Couch to 5K training plan (#313), started as it is.
+    # A library without one (splits/ on main before #313) gets it built
+    # from the library's run plans instead.
+    c25k = next(
+        (
+            p
+            for p in alex.call("GET", "/training-plans")["training_plans"]
+            if p.get("read_only") and p["name"] == "Couch to 5K"
+        ),
+        None,
     )
+    if c25k is None:
+        c25k_steps = []
+        for week in range(1, 10):
+            if week in (5, 6):
+                c25k_steps += [
+                    step(f"Couch to 5K week {week} run {run}", 1, f"Week {week}, run {run}")
+                    for run in (1, 2, 3)
+                ]
+            else:
+                c25k_steps.append(step(f"Couch to 5K week {week}", 3, f"Week {week}"))
+        c25k = alex.call(
+            "POST",
+            "/training-plans",
+            json={
+                "name": "Couch to 5K",
+                "description": "Nine weeks from walking to running 5 km, three runs a week.",
+                "steps": c25k_steps,
+            },
+        )
     alex.call(
         "POST",
         "/training-plans",

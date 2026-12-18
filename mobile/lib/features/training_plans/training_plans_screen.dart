@@ -71,7 +71,12 @@ class TrainingPlansScreen extends ConsumerWidget {
     ];
     final others = [
       for (final p in data.plans)
-        if (p.activeAttempt == null) p,
+        if (p.activeAttempt == null && !p.readOnly) p,
+    ];
+    // Library templates (#313), not started yet.
+    final templates = [
+      for (final p in data.plans)
+        if (p.activeAttempt == null && p.readOnly) p,
     ];
     return [
       TrainingPlanNotices(snapshot: data),
@@ -86,6 +91,17 @@ class TrainingPlansScreen extends ConsumerWidget {
             contentPadding: EdgeInsets.zero,
             title: Text(plan.name),
             subtitle: Text(_planSize(plan)),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _open(context, plan),
+          ),
+      ],
+      if (templates.isNotEmpty) ...[
+        _heading(context, 'From the library'),
+        for (final plan in templates)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(plan.name),
+            subtitle: Text([?plan.folderName, _planSize(plan)].join(' · ')),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => _open(context, plan),
           ),

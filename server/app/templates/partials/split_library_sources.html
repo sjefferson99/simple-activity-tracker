@@ -49,7 +49,9 @@
                hx-vals='{"enabled": "{{ "false" if folder.enabled else "true" }}"}'
                hx-target="#split-library-sources" hx-trigger="change">
         {{ folder.display_name }}
-        <span class="muted">· {{ counts.get((source.id, folder.folder), 0) }} splits</span>
+        <span class="muted">· {{ counts.get((source.id, folder.folder), 0) }} splits
+          {%- set plan_count = plan_counts.get((source.id, folder.folder), 0) %}
+          {%- if plan_count %}, {{ plan_count }} training plan{{ "" if plan_count == 1 else "s" }}{% endif %}</span>
       </label>
       {% if folder.description %}<div class="muted">{{ folder.description }}</div>{% endif %}
     </li>
