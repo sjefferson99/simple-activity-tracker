@@ -1598,14 +1598,19 @@ def create_or_update_split_config(
     return Response(status_code=200, headers={"HX-Redirect": "/split-configs"})
 
 
-def _rate_limited_list(request: Request, session: Session, user: User) -> Response:
+_RATE_LIMITED_NOTICE = "Too many changes in a short time. Wait a moment and try again."
+
+
+def _list_with_notice(
+    request: Request, session: Session, user: User, notice: str, status_code: int
+) -> Response:
     """Issue #330: htmx swaps 4xx responses into the list (base.html), so a
-    rate-limited list action re-renders the list, unchanged, with a notice.
-    An empty body would blank it."""
+    refused list action re-renders the list, unchanged, with a notice. An
+    empty body would blank it."""
     context = _list_context(session, user, user.id)
-    context["notice"] = "Too many changes in a short time. Wait a moment and try again."
+    context["notice"] = notice
     return templates.TemplateResponse(
-        request, "partials/split_config_list.html", context, status_code=429
+        request, "partials/split_config_list.html", context, status_code=status_code
     )
 
 
@@ -1623,10 +1628,14 @@ def reset_split_config(
         if return_to == "editor":
             # No swap: the editor's button is its own target (issue #330).
             return Response(status_code=204)
-        return _rate_limited_list(request, session, user)
+        return _list_with_notice(request, session, user, _RATE_LIMITED_NOTICE, 429)
     visible = library.visible_config(session, user.id, config_id)
     if visible is None or not visible.config.is_template:
-        return Response(status_code=404)
+        if return_to == "editor":
+            return Response(status_code=404, headers={"HX-Redirect": "/split-configs"})
+        return _list_with_notice(
+            request, session, user, "That run plan isn't a template you can reset.", 404
+        )
     library.reset_template(visible.config)
     session.flush()
     if return_to == "editor":
@@ -1646,12 +1655,14 @@ def delete_split_config(
     session: Annotated[Session, Depends(db_session)],
 ) -> Response:
     if not run_plan_rate_limiter.allow(f"user:{user.id}"):
-        return _rate_limited_list(request, session, user)
+        return _list_with_notice(request, session, user, _RATE_LIMITED_NOTICE, 429)
 
     repo = SqlAlchemySplitConfigRepository(session)
     config = repo.get_for_user(user.id, config_id)
     if config is not None and config.read_only:
-        return Response(status_code=403)
+        return _list_with_notice(
+            request, session, user, "That run plan is read-only and can't be deleted.", 403
+        )
     if config is not None:
         # Training plan steps using it show "run plan missing" (issue #311).
         release_run_plan(session, config.id)

@@ -192,12 +192,34 @@ class TestTemplates:
         configs = client.get("/api/v1/split-configs", headers=auth_headers).json()["configs"]
         assert next(c for c in configs if c["id"] == template_id)["modified"] is False
 
+    def test_delete_refuses_template_and_keeps_the_list(
+        self, app_client, auth_headers, monkeypatch
+    ):
+        # Issue #330: the 403 is swapped into the list, so it carries it.
+        _with_default_repo(app_client, monkeypatch)
+        client = _login(app_client)
+        client.get("/split-configs")
+        template_id = _template_id(client, auth_headers)
+        response = client.delete(f"/split-configs/{template_id}", headers=HTMX)
+        assert response.status_code == 403
+        assert "<td>C25K week 1 run 1</td>" in response.text
+        assert 'data-testid="list-notice"' in response.text
+
     def test_reset_refuses_own_config(self, app_client, auth_headers):
         client = _login(app_client)
         _create(client, name="Hills")
         configs = client.get("/api/v1/split-configs", headers=auth_headers).json()["configs"]
         response = client.post(f"/split-configs/{configs[0]['id']}/reset", headers=HTMX)
         assert response.status_code == 404
+        # Issue #330: htmx swaps the 404 into the list, so it carries the
+        # list (and a notice), not an empty body that would blank it.
+        assert "<td>Hills</td>" in response.text
+        assert 'data-testid="list-notice"' in response.text
+        response = client.post(
+            f"/split-configs/{configs[0]['id']}/reset", headers=HTMX, data={"return_to": "editor"}
+        )
+        assert response.status_code == 404
+        assert response.headers["HX-Redirect"] == "/split-configs"
 
     def test_template_name_taken_is_shown_inline(self, app_client, auth_headers, monkeypatch):
         # T9, both ways round.

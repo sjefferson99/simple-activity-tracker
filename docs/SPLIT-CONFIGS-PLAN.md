@@ -190,11 +190,14 @@ field (§1). `SplitPlanIn`: same five fields as `SplitPlanOut`, as a request
 model with the validation from §2.2 (pydantic `Field` constraints plus a
 model validator for the cross-field custom-vs-rolling rule).
 
-Rate limiting: reuse the existing `account_action_rate_limiter` (S6, 5/min
-per IP) on the mutating routes (POST/PATCH/DELETE) — this is the same class
-of "signed-in user changes account state" action already covered by it for
-password/registration; no new limiter needed. GET routes are unlimited, same
-as `/api/v1/activities`.
+Rate limiting: the mutating routes (POST/PATCH/DELETE, web and API) use
+`run_plan_rate_limiter`, 60/min per user (issue #330). They first reused
+`account_action_rate_limiter` (S6, 5/min per IP), but that budget is for
+credential guessing on register/password change and was too tight: deleting
+a handful of plans in a row hit it. Import keeps the per-IP account-action
+limit. A refused web list action re-renders the list with a notice, never an
+empty body (htmx swaps 4xx into the list). GET routes are unlimited, same as
+`/api/v1/activities`.
 
 `openapi.json` gains this router — regenerate and commit per the existing
 workflow (CLAUDE.md's "Server dev/test workflow", step 2).
