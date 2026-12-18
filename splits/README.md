@@ -1,9 +1,10 @@
-# Run plan templates
+# Run plan and training plan templates
 
 Every Simple Activity Tracker server subscribes its users to this folder by
-default. Each subfolder shows up as a group on the Run plans page and on the
-phone, and users can switch groups on or off under **Run plans → Library**.
-Templates are read-only; users copy one to make their own version.
+default. Each subfolder shows up as a group on the Run plans page (and, for
+training plans, the Training plans page) and on the phone, and users can
+switch groups on or off under **Plans → Library**. Users can edit a run plan
+template in place; a training plan template is copied to change it.
 
 You can publish your own templates the same way: put a folder like this one in
 any GitHub, GitLab, Gitea or Forgejo repo (public, or private with an access
