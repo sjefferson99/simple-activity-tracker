@@ -539,6 +539,24 @@ class TestExportImport:
         assert result["created"] == 1
         assert result["renamed"] == ["Base building → Base building (2)"]
 
+    def test_a_carried_run_plan_with_a_taken_name_is_reported(self, app_client, auth_headers):
+        _own_plan(app_client, auth_headers)
+        document = _export(app_client, auth_headers)
+        create_user("other@example.com", "Other")
+        other = bearer_headers(app_client, "other@example.com", OTHER_USER_PASSWORD)
+        taken = app_client.post(
+            "/api/v1/split-configs",
+            headers=other,
+            json={
+                "name": "Easy 3k",
+                "plan": {"split_type": "distance_km", "split_value": 1, "custom_splits": []},
+            },
+        )
+        assert taken.status_code == 200, taken.text
+        result = _import(app_client, other, document)
+        assert result["run_plans_created"] == 1
+        assert result["renamed"] == ["Run plan Easy 3k → Easy 3k (2)"]
+
     def test_template_export_resolves_to_templates_on_import(
         self, app_client, auth_headers, monkeypatch
     ):

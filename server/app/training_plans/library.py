@@ -315,7 +315,9 @@ def import_document(session: Session, user_id: str, document: files.ParsedDocume
     run_plan_ids = _run_plan_ids_by_uid(session, user_id)
     missing = [c for c in document.run_plans if c.uid and c.uid not in run_plan_ids]
     if missing:
-        result.run_plans_created = split_library.import_configs(session, user_id, missing).created
+        added = split_library.import_configs(session, user_id, missing)
+        result.run_plans_created = added.created
+        result.renamed.extend(f"Run plan {line}" for line in added.renamed)
         run_plan_ids = _run_plan_ids_by_uid(session, user_id)
 
     own = {
