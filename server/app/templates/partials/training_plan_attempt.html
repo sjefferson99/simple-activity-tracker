@@ -97,6 +97,7 @@ activity again: the extra run is kept with it, and the run still counts once.</p
                   title="A run you didn't track in this app">Mark done</button>
           <button class="secondary small"
                   hx-get="/training-plans/attempts/{{ attempt.id }}/steps/{{ view.step.id }}/runs/{{ run.number }}/assign"
+                  data-tp-assign-open
                   hx-target="#tp-assign-{{ view.step.id }}-{{ run.number }}">Assign activity</button>
         </td>
         {% endif %}

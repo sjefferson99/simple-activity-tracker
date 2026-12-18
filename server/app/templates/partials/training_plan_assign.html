@@ -1,26 +1,123 @@
-{# Pick an activity for one run: a scrolling list in the page, not a select
+{# Pick an activity for one run: a scrolling table in the page, not a select
    (macOS draws a long select as a system menu that's awkward to scroll).
-   Check shows the tolerance message (T9) before anything is saved. #}
+   Filters, the date sort and "Show more" reach every activity (issue #332);
+   the page's script keeps the filters for the next panel opened.
+   Check shows the tolerance message (T9) before anything is saved.
+   `part`: "" the whole panel, "list" the table after a filter or sort
+   change, "rows" the next page of rows. #}
 {% set slot = step.id ~ "-" ~ repeat %}
+{% set base = "/training-plans/attempts/" ~ attempt.id ~ "/steps/" ~ step.id ~ "/runs/" ~ repeat ~ "/assign" %}
+
+{% macro choice_rows(choices, has_more, next_offset, checked_first) %}
+{% for choice in choices %}
+{% set radio_id = "tp-pick-" ~ slot ~ "-" ~ choice.activity.id %}
+<tr class="tp-activity-choice" data-testid="assign-choice">
+  <td><input type="radio" id="{{ radio_id }}" name="activity_id" value="{{ choice.activity.id }}" {% if checked_first and loop.first %}checked{% endif %}></td>
+  <td><label for="{{ radio_id }}"><time class="local-time" data-format="date" datetime="{{ choice.activity.started_at.isoformat() }}">{{ choice.activity.started_at.date() }}</time></label></td>
+  <td><span class="badge type-{{ choice.activity.activity_type }}">{{ type_labels.get(choice.activity.activity_type, choice.activity.activity_type.capitalize()) }}</span></td>
+  <td><label for="{{ radio_id }}">{{ choice.activity.title or choice.activity.activity_type.capitalize() }}</label></td>
+  <td class="muted">{{ choice.distance_meters | distance_km }}</td>
+  <td class="muted">{{ choice.seconds | duration }}</td>
+  <td>{% for tag in choice.activity.tags %}<span class="badge">{{ tag.name }}</span> {% endfor %}</td>
+</tr>
+{% endfor %}
+{% if has_more %}
+<tr class="tp-more">
+  <td colspan="7">
+    <button type="button" class="secondary small" data-testid="assign-more"
+            hx-get="{{ base }}?{{ filters.query() | urlencode }}&amp;offset={{ next_offset }}&amp;part=rows"
+            hx-target="closest tr" hx-swap="outerHTML">Show more</button>
+  </td>
+</tr>
+{% endif %}
+{% endmacro %}
+
+{% macro choice_list() %}
+<div id="tp-choices-{{ slot }}" class="tp-activity-picker">
+  {% if choices %}
+  <table class="tp-activity-table">
+    <thead>
+      <tr>
+        <th><span class="visually-hidden">Pick</span></th>
+        <th aria-sort="{{ 'ascending' if filters.dir == 'asc' else 'descending' }}">
+          <button type="button" class="link-button" data-tp-sort="{{ 'desc' if filters.dir == 'asc' else 'asc' }}"
+                  data-tp-form="tp-filter-{{ slot }}"
+                  title="Sort {{ 'newest' if filters.dir == 'asc' else 'oldest' }} first">Date {{ '↑' if filters.dir == 'asc' else '↓' }}</button>
+        </th>
+        <th>Type</th>
+        <th>Activity</th>
+        <th>Distance</th>
+        <th>Time</th>
+        <th>Tags</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{ choice_rows(choices, has_more, next_offset, true) }}
+    </tbody>
+  </table>
+  {% elif filters.activity_type or filters.tag or filters.date_from or filters.date_to %}
+  <p class="muted" data-testid="assign-none-match">No activities match these filters.</p>
+  {% else %}
+  <p class="muted">No activities to assign.</p>
+  {% endif %}
+</div>
+{% endmacro %}
+
+{% if part == "rows" %}
+{{ choice_rows(choices, has_more, next_offset, false) }}
+{% elif part == "list" %}
+{{ choice_list() }}
+{% else %}
+<form id="tp-filter-{{ slot }}" class="toolbar activity-search-row tp-assign-filters" data-tp-filters
+      hx-get="{{ base }}" hx-vals='{"part": "list"}' hx-trigger="change, submit"
+      hx-target="#tp-choices-{{ slot }}" hx-swap="outerHTML">
+  <input type="hidden" name="dir" value="{{ filters.dir }}">
+  <div>
+    <label for="tp-filter-type-{{ slot }}">Type</label>
+    <select id="tp-filter-type-{{ slot }}" name="activity_type">
+      <option value="">Any</option>
+      {% for value, label in types %}
+      <option value="{{ value }}" {% if filters.activity_type == value %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div>
+    <label for="tp-filter-tag-{{ slot }}">Tag</label>
+    <select id="tp-filter-tag-{{ slot }}" name="tag">
+      <option value="">Any</option>
+      {% if tags %}
+      <optgroup label="With tag">
+        {% for tag in tags %}
+        <option value="{{ tag.id }}" {% if filters.tag_value == tag.id %}selected{% endif %}>{{ tag.name }}</option>
+        {% endfor %}
+      </optgroup>
+      <optgroup label="Without tag">
+        {% for tag in tags %}
+        {% set value = tag_exclude_prefix ~ tag.id %}
+        <option value="{{ value }}" {% if filters.tag_value == value %}selected{% endif %}>Not {{ tag.name }}</option>
+        {% endfor %}
+      </optgroup>
+      {% endif %}
+    </select>
+  </div>
+  <div>
+    <label for="tp-filter-from-{{ slot }}">From</label>
+    <input type="date" id="tp-filter-from-{{ slot }}" name="date_from" value="{{ filters.date_from or '' }}">
+  </div>
+  <div>
+    <label for="tp-filter-to-{{ slot }}">To</label>
+    <input type="date" id="tp-filter-to-{{ slot }}" name="date_to" value="{{ filters.date_to or '' }}">
+  </div>
+  <div class="activity-search-actions">
+    <button type="button" class="secondary" data-tp-reset>Reset filters</button>
+  </div>
+</form>
 <form class="tp-assign"
       hx-post="/training-plans/attempts/{{ attempt.id }}/steps/{{ step.id }}/runs/{{ repeat }}/check"
       hx-target="#tp-confirm-{{ slot }}">
-  {% if choices %}
-  <fieldset class="tp-activity-picker">
-    <legend>Which activity was run {{ repeat }}?</legend>
-    {% for choice in choices %}
-    <label class="tp-activity-choice">
-      <input type="radio" name="activity_id" value="{{ choice.activity.id }}" {% if loop.first %}checked{% endif %}>
-      <span><time class="local-time" data-format="date" datetime="{{ choice.activity.started_at.isoformat() }}">{{ choice.activity.started_at.date() }}</time></span>
-      <span>{{ choice.activity.title or choice.activity.activity_type.capitalize() }}</span>
-      <span class="muted">{{ choice.distance_meters | distance_km }}</span>
-      <span class="muted">{{ choice.seconds | duration }}</span>
-    </label>
-    {% endfor %}
-  </fieldset>
-  <button type="submit" class="secondary small">Check</button>
-  {% else %}
-  <span class="muted">No activities to assign.</span>
-  {% endif %}
+  <p class="tp-assign-question">Which activity was run {{ repeat }}?</p>
+  {{ choice_list() }}
+  <button type="submit" class="tp-check">Check</button>
 </form>
 <div id="tp-confirm-{{ slot }}"></div>
+{% endif %}
