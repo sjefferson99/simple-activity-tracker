@@ -174,18 +174,44 @@ def active_attempt(session: Session, plan_id: str) -> TrainingPlanAttempt | None
     ).scalar_one_or_none()
 
 
-def set_attempt_start(attempt: TrainingPlanAttempt, started_on: date) -> None:
-    """Backdates (or moves) an attempt's start to `started_on`, for a plan
-    started in the app after its first runs. The start is only shown and
-    used to order attempts, so nothing else changes. An unchanged date keeps
-    the original time; a new one is noon UTC, which reads as that date in
-    any timezone within 12 hours of UTC. A day of slack past UTC's today
-    allows for timezones ahead of it."""
-    if started_on > datetime.now(UTC).date() + timedelta(days=1):
+def _moved_to(current: datetime, day: date) -> datetime:
+    """`current` moved to `day`: unchanged if already on it (keeping its
+    time), else noon UTC, which reads as that date in any timezone within
+    12 hours of UTC."""
+    if day == current.astimezone(UTC).date():
+        return current
+    return datetime.combine(day, time(12), UTC)
+
+
+def set_attempt_dates(
+    attempt: TrainingPlanAttempt, started_on: date, ended_on: date | None = None
+) -> None:
+    """Moves an attempt's start (to backdate a plan started in the app after
+    its first runs) and, once it has ended (completed or abandoned), its
+    finish. An attempt is progress, not the plan's definition, so this works
+    on template plans too. The dates are only shown and used to order
+    attempts, so nothing else changes. Checked before anything is set: a
+    refused change leaves both. A day of slack past UTC's today allows for
+    timezones ahead of it."""
+    latest = datetime.now(UTC).date() + timedelta(days=1)
+    if started_on > latest:
         raise TrainingPlanError(422, "start_in_future", "The start date can't be in the future.")
-    if started_on == attempt.started_at.astimezone(UTC).date():
-        return
-    attempt.started_at = datetime.combine(started_on, time(12), UTC)
+    if ended_on is not None:
+        if attempt.ended_at is None:
+            raise TrainingPlanError(
+                422, "attempt_not_ended", "This attempt hasn't finished, so it has no finish date."
+            )
+        if ended_on > latest:
+            raise TrainingPlanError(422, "end_in_future", "The finish date can't be in the future.")
+        if ended_on < started_on:
+            raise TrainingPlanError(
+                422, "end_before_start", "The finish date can't be before the start date."
+            )
+    attempt.started_at = _moved_to(attempt.started_at, started_on)
+    if ended_on is not None and attempt.ended_at is not None:
+        ended_at = _moved_to(attempt.ended_at, ended_on)
+        # Same day, but a kept time could put the finish before the start.
+        attempt.ended_at = max(ended_at, attempt.started_at)
 
 
 def attempts_of(session: Session, plan_id: str) -> list[TrainingPlanAttempt]:

@@ -162,54 +162,13 @@ class TestEditor:
         assert [(s["id"], s["repeats"], s["label"]) for s in got["steps"]] == [(second, 2, "Only")]
         assert first not in {s["id"] for s in got["steps"]}
 
-    def test_backdate_the_start(self, app_client, auth_headers):
+    def test_editor_has_no_attempt_dates(self, app_client, auth_headers):
+        # They moved to the attempt on the plan's page (issue #335).
         w1 = _run_plan(app_client, auth_headers, "3k")
         plan = _create(app_client, auth_headers, [{"split_config_id": w1, "repeats": 1}])
+        _start(app_client, auth_headers, plan["id"])
         _login(app_client)
-        # No attempt in progress: nothing to date.
         assert 'name="started_on"' not in app_client.get(f"/training-plans/{plan['id']}/edit").text
-        attempt_id = _start(app_client, auth_headers, plan["id"]).json()["id"]
-        today = datetime.now(UTC).date()
-        page = app_client.get(f"/training-plans/{plan['id']}/edit").text
-        assert f'name="started_on" value="{today.isoformat()}"' in page
-
-        def save(started_on: str, name: str = "C25K"):
-            return app_client.post(
-                "/training-plans",
-                headers=HTMX,
-                data=_form(
-                    plan_id=plan["id"],
-                    name=name,
-                    step_id=[plan["steps"][0]["id"]],
-                    step_config=[w1],
-                    step_repeats=["1"],
-                    step_label=[""],
-                    started_on=started_on,
-                ),
-            )
-
-        def started() -> str:
-            got = app_client.get(
-                f"/api/v1/training-plan-attempts/{attempt_id}", headers=auth_headers
-            )
-            return got.json()["started_at"]
-
-        unchanged = started()
-        # The same date keeps the time it was started.
-        assert save(today.isoformat()).status_code == 200
-        assert started() == unchanged
-        assert save("2026-01-05").status_code == 200
-        assert started().startswith("2026-01-05T12:00:00")
-        # Refused, and nothing else saved either.
-        future = save((today + timedelta(days=5)).isoformat(), name="Renamed")
-        assert future.status_code == 400
-        assert "can&#39;t be in the future" in future.text
-        assert 'name="started_on"' in future.text
-        bad = save("soon", name="Renamed")
-        assert bad.status_code == 400
-        got = app_client.get(f"/api/v1/training-plans/{plan['id']}", headers=auth_headers).json()
-        assert got["name"] == "C25K"
-        assert started().startswith("2026-01-05")
 
     def test_missing_run_plan_asks_for_one(self, app_client, auth_headers):
         w1 = _run_plan(app_client, auth_headers, "3k")
@@ -324,6 +283,89 @@ class TestPlanPage:
         assert "Marked done" in previous.text
         # An abandoned attempt offers no new ticks.
         assert "/done" not in previous.text
+
+    def test_edit_the_start_date(self, app_client, auth_headers):
+        plan, _step_id = self._plan(app_client, auth_headers)
+        attempt_id = _start(app_client, auth_headers, plan["id"]).json()["id"]
+        today = datetime.now(UTC).date()
+        page = app_client.get(f"/training-plans/{plan['id']}").text
+        assert f'name="started_on" value="{today.isoformat()}"' in page
+        # In progress: no finish date to edit.
+        assert 'name="ended_on"' not in page
+        url = f"/training-plans/attempts/{attempt_id}/dates"
+
+        def started() -> str:
+            got = app_client.get(
+                f"/api/v1/training-plan-attempts/{attempt_id}", headers=auth_headers
+            )
+            return str(got.json()["started_at"])
+
+        unchanged = started()
+        # The same date keeps the time it was started.
+        assert app_client.post(url, headers=HTMX, data={"started_on": today}).status_code == 200
+        assert started() == unchanged
+        saved = app_client.post(url, headers=HTMX, data={"started_on": "2026-01-05"})
+        assert saved.status_code == 200
+        assert 'value="2026-01-05"' in saved.text
+        assert started().startswith("2026-01-05T12:00:00")
+        future = app_client.post(
+            url, headers=HTMX, data={"started_on": (today + timedelta(days=5)).isoformat()}
+        )
+        assert future.status_code == 400
+        assert "can&#39;t be in the future" in future.text
+        assert 'class="tp-dates" open' in future.text
+        assert 'class="tp-dates" open' not in saved.text
+        assert app_client.post(url, headers=HTMX, data={"started_on": "soon"}).status_code == 400
+        assert started().startswith("2026-01-05")
+
+    def test_edit_a_previous_attempts_dates(self, app_client, auth_headers):
+        plan, step_id = self._plan(app_client, auth_headers)
+        attempt_id = _start(app_client, auth_headers, plan["id"]).json()["id"]
+        _tick(app_client, auth_headers, attempt_id, step_id)
+        app_client.post(f"/training-plans/attempts/{attempt_id}/abandon", headers=HTMX)
+        page = app_client.get(f"/training-plans/{plan['id']}?attempt={attempt_id}").text
+        assert 'name="ended_on"' in page
+        assert "Abandoned on" in page
+        url = f"/training-plans/attempts/{attempt_id}/dates"
+
+        def dates() -> tuple[str, str]:
+            got = app_client.get(
+                f"/api/v1/training-plan-attempts/{attempt_id}", headers=auth_headers
+            ).json()
+            return str(got["started_at"]), str(got["ended_at"])
+
+        saved = app_client.post(
+            url, headers=HTMX, data={"started_on": "2026-01-05", "ended_on": "2026-03-01"}
+        )
+        assert saved.status_code == 200
+        # Still showing the attempt that was edited.
+        assert 'data-testid="previous-attempt"' in saved.text
+        assert dates()[0].startswith("2026-01-05T12:00:00")
+        assert dates()[1].startswith("2026-03-01T12:00:00")
+        # A finish before the start, or none at all, is refused and changes neither.
+        before = app_client.post(
+            url, headers=HTMX, data={"started_on": "2026-02-01", "ended_on": "2026-01-10"}
+        )
+        assert before.status_code == 400
+        assert "before the start date" in before.text
+        missing = app_client.post(url, headers=HTMX, data={"started_on": "2026-02-01"})
+        assert missing.status_code == 400
+        assert dates()[0].startswith("2026-01-05")
+        assert dates()[1].startswith("2026-03-01")
+        # Finished the day it started.
+        same = app_client.post(
+            url, headers=HTMX, data={"started_on": "2026-03-01", "ended_on": "2026-03-01"}
+        )
+        assert same.status_code == 200
+
+    def test_dates_of_an_unknown_attempt_are_not_found(self, app_client, auth_headers):
+        self._plan(app_client, auth_headers)
+        missing = app_client.post(
+            f"/training-plans/attempts/{uuid.uuid4()}/dates",
+            headers=HTMX,
+            data={"started_on": "2026-01-05"},
+        )
+        assert missing.status_code == 404
 
     def test_delete(self, app_client, auth_headers):
         plan, _step_id = self._plan(app_client, auth_headers)

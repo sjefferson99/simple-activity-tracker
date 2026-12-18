@@ -46,6 +46,26 @@
             data-confirm-label="Abandon">Abandon</button>
     {% endif %}
   </div>
+  {# The dates belong to the attempt, not the plan, so templates allow this
+     too (issue #335). Open again after a refused date, to correct it. #}
+  <details class="tp-dates"{% if dates_open %} open{% endif %} data-testid="attempt-dates">
+    <summary>Edit dates</summary>
+    <form class="tp-dates-form" hx-post="/training-plans/attempts/{{ attempt.id }}/dates" hx-target="#training-plan-attempt">
+      <div>
+        <label for="tp-started-on">Started on</label>
+        <input type="date" id="tp-started-on" name="started_on" value="{{ attempt.started_at.date().isoformat() }}" max="{{ latest_day }}" required>
+      </div>
+      {% if attempt.ended_at %}
+      <div>
+        <label for="tp-ended-on">{{ "Completed" if attempt.status == "completed" else "Abandoned" }} on</label>
+        <input type="date" id="tp-ended-on" name="ended_on" value="{{ attempt.ended_at.date().isoformat() }}" max="{{ latest_day }}" required>
+      </div>
+      {% endif %}
+      <button type="submit" class="secondary">Save dates</button>
+    </form>
+    <p class="muted tp-dates-help">Started the plan before pressing Start, or finished it on another day?
+    Set the dates here. They don't change which runs count.</p>
+  </details>
   {% else %}
   <div class="toolbar">
     <h2 style="margin: 0;">Not started</h2>

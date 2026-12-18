@@ -8,7 +8,7 @@ import json
 
 from sqlalchemy import select
 
-from tests.conftest import OTHER_USER_PASSWORD, bearer_headers, create_user
+from tests.conftest import HTMX, OTHER_USER_PASSWORD, bearer_headers, create_user, web_login
 from tests.split_library_helpers import (
     C25K_W1,
     C25K_W2,
@@ -139,6 +139,24 @@ class TestTemplateSync:
         )
         assert ticked["done"] == 1
         assert ticked["total"] == 6
+
+    def test_template_attempt_dates_can_be_edited(self, app_client, auth_headers, monkeypatch):
+        # The dates are the attempt's, not the read-only plan's (issue #335).
+        _synced(app_client, auth_headers, monkeypatch)
+        plan = _template(app_client, auth_headers)
+        attempt = _start(app_client, auth_headers, plan["id"])
+        web_login(app_client, "admin@example.com", "admin-password-123")
+        assert 'name="started_on"' in app_client.get(f"/training-plans/{plan['id']}").text
+        saved = app_client.post(
+            f"/training-plans/attempts/{attempt['id']}/dates",
+            headers=HTMX,
+            data={"started_on": "2026-01-05"},
+        )
+        assert saved.status_code == 200
+        got = app_client.get(
+            f"/api/v1/training-plan-attempts/{attempt['id']}", headers=auth_headers
+        ).json()
+        assert got["started_at"].startswith("2026-01-05")
 
     def test_template_cant_be_edited_or_deleted(self, app_client, auth_headers, monkeypatch):
         _synced(app_client, auth_headers, monkeypatch)
