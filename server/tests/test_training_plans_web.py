@@ -162,6 +162,55 @@ class TestEditor:
         assert [(s["id"], s["repeats"], s["label"]) for s in got["steps"]] == [(second, 2, "Only")]
         assert first not in {s["id"] for s in got["steps"]}
 
+    def test_backdate_the_start(self, app_client, auth_headers):
+        w1 = _run_plan(app_client, auth_headers, "3k")
+        plan = _create(app_client, auth_headers, [{"split_config_id": w1, "repeats": 1}])
+        _login(app_client)
+        # No attempt in progress: nothing to date.
+        assert 'name="started_on"' not in app_client.get(f"/training-plans/{plan['id']}/edit").text
+        attempt_id = _start(app_client, auth_headers, plan["id"]).json()["id"]
+        today = datetime.now(UTC).date()
+        page = app_client.get(f"/training-plans/{plan['id']}/edit").text
+        assert f'name="started_on" value="{today.isoformat()}"' in page
+
+        def save(started_on: str, name: str = "C25K"):
+            return app_client.post(
+                "/training-plans",
+                headers=HTMX,
+                data=_form(
+                    plan_id=plan["id"],
+                    name=name,
+                    step_id=[plan["steps"][0]["id"]],
+                    step_config=[w1],
+                    step_repeats=["1"],
+                    step_label=[""],
+                    started_on=started_on,
+                ),
+            )
+
+        def started() -> str:
+            got = app_client.get(
+                f"/api/v1/training-plan-attempts/{attempt_id}", headers=auth_headers
+            )
+            return got.json()["started_at"]
+
+        unchanged = started()
+        # The same date keeps the time it was started.
+        assert save(today.isoformat()).status_code == 200
+        assert started() == unchanged
+        assert save("2026-01-05").status_code == 200
+        assert started().startswith("2026-01-05T12:00:00")
+        # Refused, and nothing else saved either.
+        future = save((today + timedelta(days=5)).isoformat(), name="Renamed")
+        assert future.status_code == 400
+        assert "can&#39;t be in the future" in future.text
+        assert 'name="started_on"' in future.text
+        bad = save("soon", name="Renamed")
+        assert bad.status_code == 400
+        got = app_client.get(f"/api/v1/training-plans/{plan['id']}", headers=auth_headers).json()
+        assert got["name"] == "C25K"
+        assert started().startswith("2026-01-05")
+
     def test_missing_run_plan_asks_for_one(self, app_client, auth_headers):
         w1 = _run_plan(app_client, auth_headers, "3k")
         plan = _create(app_client, auth_headers, [{"split_config_id": w1, "repeats": 1}])

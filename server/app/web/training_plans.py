@@ -442,12 +442,17 @@ def _editor_context(
     description: str,
     rows: list[EditorRow],
     error: str | None = None,
+    started_on: str = "",
 ) -> dict[str, object]:
+    """`started_on` is the in-progress attempt's start date (YYYY-MM-DD),
+    editable to backdate it; empty hides the field."""
     return {
         "user": user,
         "plan_id": plan_id,
         "name": name,
         "description": description,
+        "started_on": started_on,
+        "latest_start": (datetime.now(UTC).date() + timedelta(days=1)).isoformat(),
         "rows": rows,
         "groups": _run_plan_groups(session, user.id, rows),
         "repeats_max": STEP_REPEATS_MAX,
@@ -507,6 +512,7 @@ def edit_training_plan_page(
         EditorRow(s.id, s.split_config_id or "", str(s.repeats), s.label or "")
         for s in service.live_steps(session, plan.id)
     ]
+    active = service.active_attempt(session, plan.id)
     context = _editor_context(
         session,
         user,
@@ -514,8 +520,9 @@ def edit_training_plan_page(
         name=plan.name,
         description=plan.description or "",
         rows=rows,
+        started_on=active.started_at.astimezone(UTC).date().isoformat() if active else "",
     )
-    context["has_active"] = service.active_attempt(session, plan.id) is not None
+    context["has_active"] = active is not None
     return templates.TemplateResponse(request, "training_plan_form.html", context)
 
 
@@ -564,9 +571,11 @@ def save_training_plan(
     step_config: Annotated[list[str] | None, Form()] = None,
     step_repeats: Annotated[list[str] | None, Form()] = None,
     step_label: Annotated[list[str] | None, Form()] = None,
+    started_on: Annotated[str, Form()] = "",
 ) -> Response:
-    """Creates a training plan, or saves one (plan_id set). Errors re-render
-    the form with what was typed."""
+    """Creates a training plan, or saves one (plan_id set), with the
+    in-progress attempt's start date when the editor shows it. Errors
+    re-render the form with what was typed."""
     rows = _rows_from_form(step_id, step_config, step_repeats, step_label)
 
     def rerender(error: str, status_code: int) -> Response:
@@ -578,11 +587,18 @@ def save_training_plan(
             description=description,
             rows=rows,
             error=error,
+            started_on=started_on,
         )
         return templates.TemplateResponse(
             request, "partials/training_plan_form_fields.html", context, status_code=status_code
         )
 
+    # Checked before anything is saved: a failed save changes nothing.
+    start_day = _parse_day(started_on) if started_on.strip() else None
+    if started_on.strip() and start_day is None:
+        return rerender("Enter the date the training plan started.", 400)
+    if start_day is not None and start_day > datetime.now(UTC).date() + timedelta(days=1):
+        return rerender("The start date can't be in the future.", 400)
     steps: list[StepInput] = []
     for number, row in enumerate(rows, start=1):
         repeats = row.repeats.strip()
@@ -613,6 +629,9 @@ def save_training_plan(
                 description_given=True,
                 steps=steps,
             )
+            active = service.active_attempt(session, plan.id)
+            if start_day is not None and active is not None:
+                service.set_attempt_start(active, start_day)
         else:
             plan = service.create_plan(
                 session, user.id, name=name, description=description, steps=steps

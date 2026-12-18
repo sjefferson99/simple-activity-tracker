@@ -621,7 +621,9 @@ progress { vertical-align: middle; accent-color: var(--accent); }
 .tp-runs .tp-assign-row > td > div:not(:empty) { padding: 0.25rem 0 0.75rem; }
 .tp-steps-editor input, .tp-steps-editor select { margin-bottom: 0; }
 .tp-assign-filters { gap: 0.5rem 0.75rem; margin: 0.5rem 0 0; }
-.tp-assign-filters input[type="date"] { width: auto; font-family: inherit; }
+.tp-assign-filters input[type="date"], #tp-started-on { width: auto; font-family: inherit; }
+#tp-started-on { margin-bottom: 0.25rem; }
+.tp-started-help { margin: 0 0 1rem; font-size: 0.85rem; }
 .tp-assign-filters select { width: auto; min-width: 7rem; }
 .tp-check { margin-top: 0.25rem; }
 .tp-assign-question { font-size: 0.9rem; margin: 0.5rem 0 0; }

@@ -10,6 +10,12 @@
   <input type="text" id="tp-name" name="name" value="{{ name }}" maxlength="200" required>
   <label for="tp-description">Description <span class="muted">(optional)</span></label>
   <textarea id="tp-description" name="description" maxlength="2000" rows="2">{{ description }}</textarea>
+  {% if started_on %}
+  <label for="tp-started-on">Started on</label>
+  <input type="date" id="tp-started-on" name="started_on" value="{{ started_on }}" max="{{ latest_start }}" required>
+  <p class="muted tp-started-help">When this attempt began: set an earlier date if you started the plan before
+  pressing Start.</p>
+  {% endif %}
   <h2>Steps</h2>
   <p class="muted">Each step is a run plan and how many times to run it. Steps are run in order,
   though any step can be ticked off at any time.</p>
