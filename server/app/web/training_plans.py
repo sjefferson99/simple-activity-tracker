@@ -8,6 +8,7 @@ htmx request (CSRF: require_htmx_header)."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Form, Query, Request, Response, UploadFile
@@ -20,6 +21,7 @@ from app.auth.rate_limit import account_action_rate_limiter
 from app.deps import db_session
 from app.models.activity import Activity
 from app.models.activity_analysis import ActivityAnalysis
+from app.models.tag import Tag, activity_tags
 from app.models.training_plan import (
     ATTEMPT_ACTIVE,
     TrainingPlan,
@@ -29,6 +31,7 @@ from app.models.training_plan import (
 )
 from app.models.user import User
 from app.paces import core_paces_of
+from app.repositories.tags import SqlAlchemyTagRepository
 from app.split_library import library
 from app.split_library.files import DocumentError
 from app.training_plans import files, service, tolerance
@@ -41,8 +44,12 @@ router = APIRouter(tags=["web"], include_in_schema=False)
 
 DbSession = Annotated[Session, Depends(db_session)]
 
-# Activities offered when assigning one to a run.
-RECENT_ACTIVITIES = 30
+# Activities offered at a time when assigning one to a run; "Show more"
+# loads the next lot (issue #332).
+ASSIGN_PAGE_SIZE = 50
+# The tag filter's value for "without this tag".
+TAG_EXCLUDE_PREFIX = "not:"
+_ASSIGN_TYPES = (("running", "Run"), ("walking", "Walk"), ("cycling", "Cycle"))
 # As for a run plan import.
 _MAX_IMPORT_BYTES = 2 * 1024 * 1024
 
@@ -435,12 +442,17 @@ def _editor_context(
     description: str,
     rows: list[EditorRow],
     error: str | None = None,
+    started_on: str = "",
 ) -> dict[str, object]:
+    """`started_on` is the in-progress attempt's start date (YYYY-MM-DD),
+    editable to backdate it; empty hides the field."""
     return {
         "user": user,
         "plan_id": plan_id,
         "name": name,
         "description": description,
+        "started_on": started_on,
+        "latest_start": (datetime.now(UTC).date() + timedelta(days=1)).isoformat(),
         "rows": rows,
         "groups": _run_plan_groups(session, user.id, rows),
         "repeats_max": STEP_REPEATS_MAX,
@@ -500,6 +512,7 @@ def edit_training_plan_page(
         EditorRow(s.id, s.split_config_id or "", str(s.repeats), s.label or "")
         for s in service.live_steps(session, plan.id)
     ]
+    active = service.active_attempt(session, plan.id)
     context = _editor_context(
         session,
         user,
@@ -507,8 +520,9 @@ def edit_training_plan_page(
         name=plan.name,
         description=plan.description or "",
         rows=rows,
+        started_on=active.started_at.astimezone(UTC).date().isoformat() if active else "",
     )
-    context["has_active"] = service.active_attempt(session, plan.id) is not None
+    context["has_active"] = active is not None
     return templates.TemplateResponse(request, "training_plan_form.html", context)
 
 
@@ -557,9 +571,11 @@ def save_training_plan(
     step_config: Annotated[list[str] | None, Form()] = None,
     step_repeats: Annotated[list[str] | None, Form()] = None,
     step_label: Annotated[list[str] | None, Form()] = None,
+    started_on: Annotated[str, Form()] = "",
 ) -> Response:
-    """Creates a training plan, or saves one (plan_id set). Errors re-render
-    the form with what was typed."""
+    """Creates a training plan, or saves one (plan_id set), with the
+    in-progress attempt's start date when the editor shows it. Errors
+    re-render the form with what was typed."""
     rows = _rows_from_form(step_id, step_config, step_repeats, step_label)
 
     def rerender(error: str, status_code: int) -> Response:
@@ -571,11 +587,18 @@ def save_training_plan(
             description=description,
             rows=rows,
             error=error,
+            started_on=started_on,
         )
         return templates.TemplateResponse(
             request, "partials/training_plan_form_fields.html", context, status_code=status_code
         )
 
+    # Checked before anything is saved: a failed save changes nothing.
+    start_day = _parse_day(started_on) if started_on.strip() else None
+    if started_on.strip() and start_day is None:
+        return rerender("Enter the date the training plan started.", 400)
+    if start_day is not None and start_day > datetime.now(UTC).date() + timedelta(days=1):
+        return rerender("The start date can't be in the future.", 400)
     steps: list[StepInput] = []
     for number, row in enumerate(rows, start=1):
         repeats = row.repeats.strip()
@@ -606,6 +629,9 @@ def save_training_plan(
                 description_given=True,
                 steps=steps,
             )
+            active = service.active_attempt(session, plan.id)
+            if start_day is not None and active is not None:
+                service.set_attempt_start(active, start_day)
         else:
             plan = service.create_plan(
                 session, user.id, name=name, description=description, steps=steps
@@ -741,11 +767,80 @@ class ActivityChoice:
     seconds: float | None
 
 
-def _recent_activities(
-    session: Session, user_id: str, attempt: TrainingPlanAttempt
-) -> list[ActivityChoice]:
-    """Newest first with their distance and time, leaving out ones already
-    counted in this attempt."""
+def _parse_day(raw: str) -> date | None:
+    try:
+        return date.fromisoformat(raw.strip())
+    except ValueError:
+        return None
+
+
+@dataclass
+class AssignFilters:
+    """The picker's filters (issue #332). They come from <select>s and date
+    inputs, so a value that doesn't parse (a tampered URL, a deleted tag) is
+    taken as "no filter" rather than an error. The tag either picks the
+    activities that have it or, with `tag_exclude`, those that don't (to
+    leave out the Strava imports, say)."""
+
+    activity_type: str = ""
+    tag: Tag | None = None
+    tag_exclude: bool = False
+    date_from: date | None = None
+    date_to: date | None = None
+    dir: str = "desc"
+
+    def query(self) -> dict[str, str]:
+        """The filters as query parameters, for "Show more"."""
+        return {
+            "activity_type": self.activity_type,
+            "tag": self.tag_value,
+            "date_from": self.date_from.isoformat() if self.date_from else "",
+            "date_to": self.date_to.isoformat() if self.date_to else "",
+            "dir": self.dir,
+        }
+
+    @property
+    def tag_value(self) -> str:
+        """The tag select's value: the tag's id, or "not:" and its id."""
+        if self.tag is None:
+            return ""
+        return f"{TAG_EXCLUDE_PREFIX}{self.tag.id}" if self.tag_exclude else self.tag.id
+
+
+def _assign_filters(
+    session: Session,
+    user_id: str,
+    *,
+    activity_type: str,
+    tag: str,
+    date_from: str,
+    date_to: str,
+    sort_dir: str,
+) -> AssignFilters:
+    tag_exclude = tag.startswith(TAG_EXCLUDE_PREFIX)
+    tag_id = tag.removeprefix(TAG_EXCLUDE_PREFIX)
+    tag_row = SqlAlchemyTagRepository(session).get_for_user(user_id, tag_id) if tag_id else None
+    return AssignFilters(
+        activity_type=activity_type if activity_type in dict(_ASSIGN_TYPES) else "",
+        tag=tag_row,
+        tag_exclude=tag_exclude,
+        date_from=_parse_day(date_from),
+        date_to=_parse_day(date_to),
+        dir="asc" if sort_dir == "asc" else "desc",
+    )
+
+
+def _activity_choices(
+    session: Session,
+    user_id: str,
+    attempt: TrainingPlanAttempt,
+    filters: AssignFilters,
+    offset: int = 0,
+) -> tuple[list[ActivityChoice], bool]:
+    """One page of the user's activities with their distance and time,
+    filtered and in date order, leaving out ones already counted in this
+    attempt; and whether there are more after it. Dates are whole UTC days:
+    the server doesn't know the viewer's timezone."""
     counted = select(TrainingPlanCompletion.activity_id).where(
         TrainingPlanCompletion.attempt_id == attempt.id,
         TrainingPlanCompletion.activity_id.is_not(None),
@@ -754,17 +849,35 @@ def _recent_activities(
         select(Activity, ActivityAnalysis)
         .outerjoin(ActivityAnalysis, ActivityAnalysis.activity_id == Activity.id)
         .where(Activity.user_id == user_id, Activity.id.not_in(counted))
-        .order_by(Activity.started_at.desc())
-        .limit(RECENT_ACTIVITIES)
     )
+    if filters.activity_type:
+        stmt = stmt.where(Activity.activity_type == filters.activity_type)
+    if filters.tag is not None:
+        tagged = select(activity_tags.c.activity_id).where(activity_tags.c.tag_id == filters.tag.id)
+        if filters.tag_exclude:
+            stmt = stmt.where(Activity.id.not_in(tagged))
+        else:
+            stmt = stmt.where(Activity.id.in_(tagged))
+    if filters.date_from is not None:
+        stmt = stmt.where(Activity.started_at >= datetime.combine(filters.date_from, time(), UTC))
+    # The last day there is has no day after it, so no end to put.
+    if filters.date_to is not None and filters.date_to < date.max:
+        end = datetime.combine(filters.date_to + timedelta(days=1), time(), UTC)
+        stmt = stmt.where(Activity.started_at < end)
+    if filters.dir == "asc":
+        stmt = stmt.order_by(Activity.started_at.asc(), Activity.id.asc())
+    else:
+        stmt = stmt.order_by(Activity.started_at.desc(), Activity.id.desc())
+    # One row more than a page says whether there's another page.
+    rows = list(session.execute(stmt.offset(offset).limit(ASSIGN_PAGE_SIZE + 1)))
     choices = []
-    for activity, analysis in session.execute(stmt):
+    for activity, analysis in rows[:ASSIGN_PAGE_SIZE]:
         distance = analysis.distance_meters if analysis and analysis.distance_meters else None
         seconds = None
         if analysis is not None:
             seconds = analysis.elapsed_seconds or analysis.moving_seconds or None
         choices.append(ActivityChoice(activity, distance, seconds))
-    return choices
+    return choices, len(rows) > ASSIGN_PAGE_SIZE
 
 
 def _run_or_404(
@@ -786,10 +899,20 @@ def assign_activity_panel(
     request: Request,
     user: WebUser,
     session: DbSession,
+    activity_type: str = "",
+    tag: str = "",
+    date_from: str = "",
+    date_to: str = "",
+    sort_dir: Annotated[str, Query(alias="dir")] = "desc",
+    offset: Annotated[int, Query(ge=0)] = 0,
+    part: str = "",
 ) -> Response:
     """The activity picker for a run (loaded under the run by htmx): a
-    scrolling list in the page rather than a select, which macOS draws as a
-    system menu that's awkward to scroll through."""
+    scrolling table in the page rather than a select, which macOS draws as a
+    system menu that's awkward to scroll through. Every activity can be
+    reached, a page at a time, filtered by type, tag and dates and sorted by
+    date (issue #332). `part` asks for less than the whole panel: "list"
+    after a filter or sort change, "rows" for the next page."""
     found = _attempt_and_plan(session, user.id, attempt_id)
     if found is None:
         return Response(status_code=404)
@@ -797,6 +920,17 @@ def assign_activity_panel(
     step = _run_or_404(session, attempt, step_id, repeat)
     if step is None:
         return Response(status_code=404)
+    filters = _assign_filters(
+        session,
+        user.id,
+        activity_type=activity_type,
+        tag=tag,
+        date_from=date_from,
+        date_to=date_to,
+        sort_dir=sort_dir,
+    )
+    choices, has_more = _activity_choices(session, user.id, attempt, filters, offset)
+    part = part if part in ("list", "rows") else ""
     return templates.TemplateResponse(
         request,
         "partials/training_plan_assign.html",
@@ -804,7 +938,15 @@ def assign_activity_panel(
             "attempt": attempt,
             "step": step,
             "repeat": repeat,
-            "choices": _recent_activities(session, user.id, attempt),
+            "choices": choices,
+            "has_more": has_more,
+            "next_offset": offset + len(choices),
+            "filters": filters,
+            "types": _ASSIGN_TYPES,
+            "type_labels": dict(_ASSIGN_TYPES),
+            "tag_exclude_prefix": TAG_EXCLUDE_PREFIX,
+            "tags": SqlAlchemyTagRepository(session).list_for_user(user.id) if not part else [],
+            "part": part,
         },
     )
 

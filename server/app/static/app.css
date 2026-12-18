@@ -292,7 +292,7 @@ input.hr-bpm { width: 5rem; flex: 0 0 auto; margin-bottom: 0; }
 
 label { display: block; margin-bottom: 0.3rem; color: var(--text-muted); font-size: 0.9rem; }
 
-input[type="text"], input[type="email"], input[type="password"], input[type="number"], input[type="search"], input[type="url"], textarea, select {
+input[type="text"], input[type="email"], input[type="password"], input[type="number"], input[type="search"], input[type="url"], input[type="date"], textarea, select {
   width: 100%;
   padding: 0.5rem 0.65rem;
   background: var(--bg);
@@ -620,10 +620,29 @@ progress { vertical-align: middle; accent-color: var(--accent); }
 .tp-runs tr[data-testid="run"] > td { border-top: 1px solid var(--border); border-bottom: none; }
 .tp-runs .tp-assign-row > td > div:not(:empty) { padding: 0.25rem 0 0.75rem; }
 .tp-steps-editor input, .tp-steps-editor select { margin-bottom: 0; }
-.tp-activity-picker { border: 1px solid var(--border); border-radius: 6px; padding: 0.25rem 0.75rem 0.5rem; margin: 0.5rem 0; max-height: 18rem; overflow-y: auto; }
-.tp-activity-picker legend { font-size: 0.9rem; padding: 0 0.25rem; }
-.tp-activity-choice { display: grid; grid-template-columns: auto 7rem 1fr 6rem 5rem; gap: 0.75rem; align-items: center; padding: 0.35rem 0; border-bottom: 1px solid var(--border); cursor: pointer; }
-.tp-activity-choice:last-child { border-bottom: none; }
+.tp-assign-filters { gap: 0.5rem 0.75rem; margin: 0.5rem 0 0; }
+.tp-assign-filters input[type="date"], #tp-started-on { width: auto; font-family: inherit; }
+#tp-started-on { margin-bottom: 0.25rem; }
+.tp-started-help { margin: 0 0 1rem; font-size: 0.85rem; }
+.tp-assign-filters select { width: auto; min-width: 7rem; }
+.tp-check { margin-top: 0.25rem; }
+.tp-assign-question { font-size: 0.9rem; margin: 0.5rem 0 0; }
+.tp-activity-picker { border: 1px solid var(--border); border-radius: 6px; margin: 0.5rem 0; max-height: 18rem; overflow-y: auto; }
+.tp-activity-picker > p { margin: 0.5rem 0.75rem; }
+.tp-activity-table { width: 100%; border-collapse: collapse; }
+.tp-activity-table th { position: sticky; top: 0; background: var(--bg-elevated); text-align: left; font-size: 0.85rem; white-space: nowrap; }
+.tp-activity-table th, .tp-activity-table td { padding: 0.35rem 0.5rem; }
+.tp-activity-table td:nth-child(2) { white-space: nowrap; }
+/* Fixed widths, so the columns don't shift when the sort or the page changes. */
+.tp-activity-table th:nth-child(1) { width: 2.5rem; }
+.tp-activity-table th:nth-child(2) { width: 8.5rem; }
+.tp-activity-table th:nth-child(3) { width: 5rem; }
+.tp-activity-table th:nth-child(5), .tp-activity-table th:nth-child(6) { width: 6rem; }
+.tp-activity-choice { cursor: pointer; }
+.tp-activity-choice label { cursor: pointer; margin: 0; }
+.tp-activity-choice .badge { margin-right: 0.15rem; }
+.tp-more td { text-align: center; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 button.small, .button.small { padding: 0.3rem 0.7rem; font-size: 0.85rem; }
 
 /* The app's confirmation dialog (base.html), for every hx-confirm. */

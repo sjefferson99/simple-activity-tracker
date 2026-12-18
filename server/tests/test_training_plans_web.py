@@ -3,6 +3,8 @@ list, the editor, a training plan's page and the activity page's "Count
 toward a training plan"."""
 
 import re
+import uuid
+from datetime import UTC, datetime, timedelta
 
 from tests.conftest import HTMX, upload_sample_activity, web_login
 from tests.test_training_plans_api import _create, _run_plan, _start, _tick
@@ -160,6 +162,55 @@ class TestEditor:
         assert [(s["id"], s["repeats"], s["label"]) for s in got["steps"]] == [(second, 2, "Only")]
         assert first not in {s["id"] for s in got["steps"]}
 
+    def test_backdate_the_start(self, app_client, auth_headers):
+        w1 = _run_plan(app_client, auth_headers, "3k")
+        plan = _create(app_client, auth_headers, [{"split_config_id": w1, "repeats": 1}])
+        _login(app_client)
+        # No attempt in progress: nothing to date.
+        assert 'name="started_on"' not in app_client.get(f"/training-plans/{plan['id']}/edit").text
+        attempt_id = _start(app_client, auth_headers, plan["id"]).json()["id"]
+        today = datetime.now(UTC).date()
+        page = app_client.get(f"/training-plans/{plan['id']}/edit").text
+        assert f'name="started_on" value="{today.isoformat()}"' in page
+
+        def save(started_on: str, name: str = "C25K"):
+            return app_client.post(
+                "/training-plans",
+                headers=HTMX,
+                data=_form(
+                    plan_id=plan["id"],
+                    name=name,
+                    step_id=[plan["steps"][0]["id"]],
+                    step_config=[w1],
+                    step_repeats=["1"],
+                    step_label=[""],
+                    started_on=started_on,
+                ),
+            )
+
+        def started() -> str:
+            got = app_client.get(
+                f"/api/v1/training-plan-attempts/{attempt_id}", headers=auth_headers
+            )
+            return got.json()["started_at"]
+
+        unchanged = started()
+        # The same date keeps the time it was started.
+        assert save(today.isoformat()).status_code == 200
+        assert started() == unchanged
+        assert save("2026-01-05").status_code == 200
+        assert started().startswith("2026-01-05T12:00:00")
+        # Refused, and nothing else saved either.
+        future = save((today + timedelta(days=5)).isoformat(), name="Renamed")
+        assert future.status_code == 400
+        assert "can&#39;t be in the future" in future.text
+        assert 'name="started_on"' in future.text
+        bad = save("soon", name="Renamed")
+        assert bad.status_code == 400
+        got = app_client.get(f"/api/v1/training-plans/{plan['id']}", headers=auth_headers).json()
+        assert got["name"] == "C25K"
+        assert started().startswith("2026-01-05")
+
     def test_missing_run_plan_asks_for_one(self, app_client, auth_headers):
         w1 = _run_plan(app_client, auth_headers, "3k")
         plan = _create(app_client, auth_headers, [{"split_config_id": w1, "repeats": 1}])
@@ -230,8 +281,8 @@ class TestPlanPage:
         run1 = f"/training-plans/attempts/{attempt_id}/steps/{step_id}/runs/1"
         panel = app_client.get(f"{run1}/assign")
         # A list in the page with distance and time, not a select.
-        assert f'type="radio" name="activity_id" value="{activity_id}"' in panel.text
-        assert "<select" not in panel.text
+        assert f'name="activity_id" value="{activity_id}"' in panel.text
+        assert '<select name="activity_id"' not in panel.text
         assert "3.02 km" in panel.text
         assert "14:59" in panel.text
         check = app_client.post(f"{run1}/check", headers=HTMX, data={"activity_id": activity_id})
@@ -282,6 +333,153 @@ class TestPlanPage:
         response = app_client.delete(f"/training-plans/{plan['id']}", headers=HTMX)
         assert response.headers["HX-Redirect"] == "/training-plans"
         assert app_client.get(f"/training-plans/{plan['id']}").status_code == 404
+
+
+class TestAssignPicker:
+    """Issue #332: every activity reachable a page at a time, with filters,
+    a date sort and tags."""
+
+    def _setup(self, app_client, auth_headers):
+        run_plan = _run_plan(app_client, auth_headers, "3k")
+        plan = _create(
+            app_client, auth_headers, [{"split_config_id": run_plan, "repeats": 2, "label": "Wk 1"}]
+        )
+        attempt_id = _start(app_client, auth_headers, plan["id"]).json()["id"]
+        _login(app_client)
+        step_id = plan["steps"][0]["id"]
+        return f"/training-plans/attempts/{attempt_id}/steps/{step_id}/runs/1/assign"
+
+    @staticmethod
+    def _ids(html: str) -> list[str]:
+        return re.findall(r'name="activity_id" value="([^"]+)"', html)
+
+    def test_pages_through_every_activity(self, app_client, auth_headers):
+        from app.web.training_plans import ASSIGN_PAGE_SIZE
+
+        url = self._setup(app_client, auth_headers)
+        made = _insert_activities(
+            [datetime(2026, 1, 1, 7, tzinfo=UTC) + timedelta(days=i) for i in range(55)]
+        )
+        panel = app_client.get(url).text
+        first = self._ids(panel)
+        assert len(first) == ASSIGN_PAGE_SIZE
+        # Newest first, the newest picked.
+        assert first[0] == made[-1]
+        assert "checked" in panel.split(first[1])[0]
+        assert 'data-testid="assign-more"' in panel
+        assert "offset=50" in panel
+        rows = app_client.get(url, params={"offset": 50, "part": "rows"}).text
+        rest = self._ids(rows)
+        assert rest == list(reversed(made[:5]))
+        assert "assign-more" not in rows
+        assert "checked" not in rows
+        assert "tp-filter" not in rows
+
+    def test_filters_sort_and_tags(self, app_client, auth_headers):
+        url = self._setup(app_client, auth_headers)
+        day = datetime(2026, 3, 1, 7, tzinfo=UTC)
+        run1, ride, run2, old = _insert_activities(
+            [day, day + timedelta(days=1), day + timedelta(days=2), day - timedelta(days=60)],
+            types=["running", "cycling", "running", "running"],
+            tags={0: "strava", 1: "strava"},
+        )
+        panel = app_client.get(url).text
+        assert self._ids(panel) == [run2, ride, run1, old]
+        assert '<span class="badge">strava</span>' in panel
+        tag_id = re.search(r'<option value="([^"]+)" >strava</option>', panel).group(1)
+        assert f'<option value="not:{tag_id}" >Not strava</option>' in panel
+        # The type is a column.
+        assert '<span class="badge type-cycling">Cycle</span>' in panel
+        assert 'aria-sort="descending"' in panel
+
+        def ids(**params):
+            response = app_client.get(url, params={"part": "list", **params})
+            assert response.status_code == 200
+            # Only the list: the filters stay as the user left them.
+            assert "tp-filter-type" not in response.text
+            return self._ids(response.text)
+
+        assert ids(activity_type="running") == [run2, run1, old]
+        assert ids(tag=tag_id) == [ride, run1]
+        assert ids(tag=tag_id, activity_type="running") == [run1]
+        # Without the tag: leaving out the Strava imports, say.
+        assert ids(tag=f"not:{tag_id}") == [run2, old]
+        assert ids(tag=f"not:{tag_id}", activity_type="cycling") == []
+        assert ids(date_from="2026-03-01", date_to="2026-03-02") == [ride, run1]
+        assert ids(date_to="2026-02-28") == [old]
+        # A date input allows the year 9999: no day after its last one.
+        assert ids(date_from="0001-01-01", date_to="9999-12-31") == [run2, ride, run1, old]
+        assert ids(dir="asc") == [old, run1, ride, run2]
+        # Nonsense is no filter, not an error.
+        assert ids(activity_type="x", tag="nope", date_from="soon", dir="up") == [
+            run2,
+            ride,
+            run1,
+            old,
+        ]
+        empty = app_client.get(url, params={"part": "list", "date_from": "2027-01-01"}).text
+        assert 'data-testid="assign-none-match"' in empty
+        # The whole panel shows the filters it was opened with.
+        panel = app_client.get(url, params={"activity_type": "cycling", "tag": tag_id}).text
+        assert '<option value="cycling" selected>' in panel
+        assert f'<option value="{tag_id}" selected>' in panel
+        assert self._ids(panel) == [ride]
+        panel = app_client.get(url, params={"tag": f"not:{tag_id}"}).text
+        assert f'<option value="not:{tag_id}" selected>' in panel
+        assert "data-tp-reset" in panel
+
+    def test_another_users_tag_is_no_filter(self, app_client, auth_headers):
+        from tests.conftest import create_user
+
+        url = self._setup(app_client, auth_headers)
+        mine = _insert_activities([datetime(2026, 3, 1, 7, tzinfo=UTC)])
+        other = create_user("other@example.com", "Other")
+        _insert_activities([datetime(2026, 3, 2, 7, tzinfo=UTC)], user_id=other, tags={0: "x"})
+        from app.db import get_session_factory
+        from app.models.tag import Tag
+
+        with get_session_factory()() as session:
+            other_tag = session.query(Tag).filter_by(user_id=other).one().id
+        assert self._ids(app_client.get(url, params={"tag": other_tag}).text) == mine
+
+
+def _insert_activities(starts, *, types=None, tags=None, user_id=None) -> list[str]:
+    """Activity rows straight into the database (no GPX or analysis): the
+    picker only needs dates, types and tags. Owned by the admin unless
+    `user_id` says otherwise; `tags` maps an index to a tag name."""
+    from app.db import get_session_factory
+    from app.models.activity import Activity
+    from app.models.user import User
+    from app.repositories.tags import SqlAlchemyTagRepository
+
+    ids = []
+    with get_session_factory()() as session:
+        if user_id is None:
+            user_id = session.query(User).filter_by(email=_ADMIN[0]).one().id
+        repo = SqlAlchemyTagRepository(session)
+        for i, started in enumerate(starts):
+            activity = Activity(
+                user_id=user_id,
+                client_activity_id=str(uuid.uuid4()),
+                activity_type=(types or [])[i] if types else "running",
+                started_at=started,
+                ended_at=started + timedelta(minutes=30),
+                client_summary={},
+                gpx_blob_key=f"{user_id}/{i}.gpx",
+                gpx_sha256="0" * 64,
+                gpx_bytes=1,
+                source_platform="android",
+                source_app_version="1.0.0+1",
+                created_at=started,
+                updated_at=started,
+            )
+            session.add(activity)
+            session.flush()
+            if tags and i in tags:
+                activity.tags.append(repo.get_or_create(user_id, tags[i]))
+            ids.append(activity.id)
+        session.commit()
+    return ids
 
 
 class TestActivityPage:

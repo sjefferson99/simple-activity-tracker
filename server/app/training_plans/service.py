@@ -8,7 +8,7 @@ import re
 import uuid
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 from sqlalchemy import delete, func, select
@@ -172,6 +172,20 @@ def active_attempt(session: Session, plan_id: str) -> TrainingPlanAttempt | None
             TrainingPlanAttempt.status == ATTEMPT_ACTIVE,
         )
     ).scalar_one_or_none()
+
+
+def set_attempt_start(attempt: TrainingPlanAttempt, started_on: date) -> None:
+    """Backdates (or moves) an attempt's start to `started_on`, for a plan
+    started in the app after its first runs. The start is only shown and
+    used to order attempts, so nothing else changes. An unchanged date keeps
+    the original time; a new one is noon UTC, which reads as that date in
+    any timezone within 12 hours of UTC. A day of slack past UTC's today
+    allows for timezones ahead of it."""
+    if started_on > datetime.now(UTC).date() + timedelta(days=1):
+        raise TrainingPlanError(422, "start_in_future", "The start date can't be in the future.")
+    if started_on == attempt.started_at.astimezone(UTC).date():
+        return
+    attempt.started_at = datetime.combine(started_on, time(12), UTC)
 
 
 def attempts_of(session: Session, plan_id: str) -> list[TrainingPlanAttempt]:

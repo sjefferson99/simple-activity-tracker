@@ -31,3 +31,62 @@
   {% include "partials/training_plan_attempt.html" %}
 </div>
 {% endblock %}
+{% block scripts %}
+<script nonce="{{ csp_nonce(request) }}">
+  // The assign panel's filters and date sort (issue #332), kept in this
+  // browser so the next panel opened starts with them; "Reset filters"
+  // forgets them.
+  (() => {
+    const KEY = "tp-assign-filters";
+    const FIELDS = ["activity_type", "tag", "date_from", "date_to", "dir"];
+    const load = () => {
+      try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; }
+    };
+    const save = (form) => {
+      const values = {};
+      FIELDS.forEach((name) => {
+        const field = form.elements[name];
+        if (field && field.value) values[name] = field.value;
+      });
+      try { localStorage.setItem(KEY, JSON.stringify(values)); } catch { /* storage off */ }
+    };
+    document.body.addEventListener("htmx:configRequest", (event) => {
+      const elt = event.detail.elt;
+      if (elt.matches("[data-tp-assign-open]")) {
+        const saved = load();
+        FIELDS.forEach((name) => {
+          if (typeof saved[name] === "string") event.detail.parameters[name] = saved[name];
+        });
+      } else if (elt.matches("[data-tp-filters]")) {
+        save(elt);
+      }
+    });
+    document.body.addEventListener("click", (event) => {
+      const sort = event.target.closest("[data-tp-sort]");
+      if (sort) {
+        const form = document.getElementById(sort.dataset.tpForm);
+        form.elements.dir.value = sort.dataset.tpSort;
+        form.requestSubmit();
+        return;
+      }
+      const reset = event.target.closest("[data-tp-reset]");
+      if (reset) {
+        const form = reset.form;
+        try { localStorage.removeItem(KEY); } catch { /* storage off */ }
+        form.elements.activity_type.value = "";
+        form.elements.tag.value = "";
+        form.elements.date_from.value = "";
+        form.elements.date_to.value = "";
+        form.elements.dir.value = "desc";
+        form.requestSubmit();
+        return;
+      }
+      // A click anywhere on a row picks its activity.
+      const row = event.target.closest(".tp-activity-choice");
+      if (row && !event.target.closest("input, label, a, button")) {
+        row.querySelector("input[type=radio]").checked = true;
+      }
+    });
+  })();
+</script>
+{% endblock %}
