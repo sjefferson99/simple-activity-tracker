@@ -29,7 +29,8 @@ in, but it always knows whether it changed the API.
   the plain tag version, `1.3.0`.
 - **`main` builds of the server image** (`:edge`) report `git describe`-style
   versions: `1.3.0+4.gabc1234` means 4 commits after `1.3.0`, at commit
-  `abc1234`.
+  `abc1234`. A release tag cut at `main`'s tip also moves `:edge`, which then
+  reports the plain `1.3.0` until the next server merge.
 - **Local builds** report `dev`. For the app, that's any build whose pubspec
   version is still the `0.0.0` placeholder. For the server, it's any image
   built without the build arg.

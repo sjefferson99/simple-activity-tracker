@@ -399,8 +399,10 @@ GitHub UI) a `v*.*.*` tag triggers both `container.yml` and `mobile-release.yml`
 
 - **Server** (`container.yml`): publishes
   `ghcr.io/sjefferson99/simple-activity-tracker-server` under the tags below (see
-  "Image tags"). A release tag push moves `:latest`, `X.Y.Z` and `X.Y`; a merge to
-  `main` moves only `:edge`. Every image is stamped with OCI labels
+  "Image tags"). A release tag push moves `:latest`, `X.Y.Z` and `X.Y` (and `:edge` too when the tag
+  is `main`'s tip, so `:edge` hosts show the release version); a merge to `main` moves
+  only `:edge`. Builds of one ref run one at a time, so `:edge` always ends on the
+  newest commit. Every image is stamped with OCI labels
   (`org.opencontainers.image.source/revision/version`) via
   [docker/metadata-action](https://github.com/docker/metadata-action), so `docker
   inspect` on any pulled image shows exactly which commit and version it came from.
@@ -422,7 +424,8 @@ GitHub UI) a `v*.*.*` tag triggers both `container.yml` and `mobile-release.yml`
   alongside a release-tag one on the same phone; uninstall one first if you need to
   switch, since their signatures won't match either.
 
-To cut a release:
+To cut a release, follow [docs/RELEASE-PLAN.md](docs/RELEASE-PLAN.md) (checks before and
+after tagging). In short:
 
 ```
 # no version bump in any file: the tag is the only source of the release version
@@ -451,7 +454,7 @@ a little after the release itself goes live — not a sign anything failed.
 | `latest` | each release (`vX.Y.Z` tag push) | the default for self-hosters |
 | `1.3.0` | that release only | pinned, reproducible deployments |
 | `1.3` | each release in that minor line | following patch releases only |
-| `edge` | each merge to `main` | testers, early adopters, the dev host |
+| `edge` | each merge to `main`, and a release cut from `main`'s tip | testers, early adopters, the dev host |
 | `sha-abc1234` | every build | exact rollback or debugging |
 
 Pre-releases (`v1.3.0-rc1`) get only their own tag (`1.3.0-rc1`) and `sha-…`, never
