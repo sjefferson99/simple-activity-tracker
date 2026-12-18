@@ -245,7 +245,7 @@ Screenshots are of generic demo data, not a real account: see
   (the NHS Couch to 5K) included by default, and switch folders on or off. Templates
   update from their repo; edit one where it is, and later updates keep your changes.
 
-  ![The run plan library: the default template repo with its Couch to 5K folder, and a form to add another repo](docs/images/web/split_library.png)
+  ![The library, one of the Plans tabs: the default template repo with its Couch to 5K folder of 13 run plans and a training plan, and a form to add another repo](docs/images/web/split_library.png)
 
 - **Training plans:** build a plan from your run plans, each step a run plan and how many
   times to run it, then start it and tick runs off. Each run shows the activity that
@@ -254,7 +254,7 @@ Screenshots are of generic demo data, not a real account: see
   plan, and plans can be exported to a file, with the run plans they use, and imported
   on another server.
 
-  ![Training plans: Couch to 5K in progress with 11 of 27 runs done and the next run, and a 10K plan not started](docs/images/web/training_plans.png)
+  ![Training plans, one of the Plans tabs: the Couch to 5K template from the library in progress with 11 of 27 runs done and the next run, a 10K plan of your own not started, and import and export](docs/images/web/training_plans.png)
 
   ![Couch to 5K weeks 3 to 5: week 3 done, week 4 with an activity 20% short of the plan, one that matched, and the next run](docs/images/web/training_plan.png)
 
