@@ -1,6 +1,6 @@
 # Training plans plan: issue #230
 
-Status: **designed 2026-12-14. Part 1 (#311) merged. Part 2 (#312) in progress on `mobile-312-training-plans`.**
+Status: **designed 2026-12-14. Parts 1 (#311) and 2 (#312) merged. Part 3 (#313) on `server-313-training-plan-library`.**
 
 A **training plan** is an ordered list of run plans, each repeated a number of times, worked
 through until done (e.g. Couch to 5K: week 1 run plan × 3, week 2 × 3, …). Builds on run plans
@@ -311,3 +311,51 @@ Settle details in that PR; the direction:
   editable in place like run plan templates (#298) is decided in that PR.
 - **Export/import** of own training plans; an export bundles the run plans they use, so an import
   on another server is complete.
+
+### 5.1 As built (part 3, API level 16)
+
+- **Repo files.** A `.json` file in a library folder whose `"format"` is `sat-training-plan`
+  is a training plan template for that folder (beside its run plans, e.g.
+  `splits/couch-to-5k/training-plan.json`); every other file is read as a run plan, as before.
+  Format: `{format, version: 1, uid, name, description?, steps: [{uid?, label?, run_plan_uid,
+  repeats}]}`. `run_plan_uid` resolves against **the same repo's** run plan templates only; one
+  that isn't there leaves the step "run plan missing" and adds a sync warning. A step without a
+  `uid` gets one derived from the plan's uid and its place, so give steps uids in a file that
+  will be reordered. Servers older than this read a training plan file as a broken run plan
+  and list one warning for it; nothing else changes for them.
+- **Sync** runs after the repo's run plans are synced, matching plans by `uid` and steps by
+  step `uid` (`service.write_steps`, the editor's step writer without the editor's checks), so
+  a changed file updates the template in place and ticks stay with their step (§2.2). A folder
+  with only training plans is still a folder that can be hidden.
+- **Templates are read-only** (decided here): no editing in place like run plan templates
+  (#298). **Copy** makes an own plan with the same steps and run plans, named after the
+  original (" (copy)" when taken); on the web it opens the copy in the editor. `PATCH`/`DELETE`
+  of a template is 403 `read_only`; the web hides Edit and Delete and shows where it came from.
+  Templates don't take part in name uniqueness (partial unique indexes, as for run plans).
+- **Hidden** with their folder or repo, like run plan templates, except that a template with an
+  attempt in progress stays listed, so hiding a folder never loses a plan in progress.
+- **Going away.** A template whose file is deleted upstream, or whose repo is removed, is
+  deleted if it has no attempts; with attempts it becomes an own plan (renamed "Name (2)" if
+  an own plan has its name), so its history is kept. Its steps keep their run plans while
+  those exist.
+- **Listing.** `GET /training-plans` and the web list page subscribe a user to the default repo
+  and sync stale repos, as the run plan list does (the web page's first visit syncs inline), so
+  templates show up for someone who never opened the run plans page.
+- **Export** (`GET /training-plans/export[?id=…]`, web: "Export all my training plans" and each
+  plan's Export) is always a bundle, `{format: "sat-training-plans", version: 1,
+  training_plans: [{uid, name, description, steps: [{uid, label, run_plan_uid, repeats}]}],
+  run_plans: [entries as in a run plan bundle]}`. With no id it's every own plan; templates
+  can be exported by id. Run plans that are templates are carried under their folder's name.
+- **Import** (API and web) takes a bundle or a single `sat-training-plan` file. Each run plan
+  uid is used from this server when the user already has it (own first, then a template, any
+  repo); otherwise the carried run plan is added to their run plans. Existing run plans are
+  never changed by a training plan import. A training plan whose uid is already one of the
+  user's own replaces it (steps matched by uid, so ticks stay); a new one with a taken name is
+  renamed "Name (2)". Rate limited like a run plan import.
+- **Phone** (level 16): templates are listed under "From the library" until started, show
+  where they came from, and offer **Copy to edit** instead of Edit and Delete. Export and
+  import are web and API only. Older apps show templates as ordinary plans; editing one gets the
+  server's 403 message.
+- **Couch to 5K**: `splits/couch-to-5k/training-plan.json`, 13 steps (weeks 1–4 and 7–9 × 3,
+  weeks 5 and 6 as three single runs), 27 runs. `test_splits_repo_content.py` checks it
+  against the NHS order and that every step resolves in the folder.

@@ -154,7 +154,8 @@ Screenshots are of generic demo data, not a real account: see
   nine weeks of three runs. Start the next run from the plan and it counts when you
   finish; a run more than 5% short of the plan asks first. Tick runs off in any order,
   mark one done that you didn't record, or count an activity from the server. Build and
-  edit plans on the phone or the web. Ticks made offline are sent when you reconnect.
+  edit plans on the phone or the web, or start one from the library as it is (copy it to
+  change it). Ticks made offline are sent when you reconnect.
 
   <img src="docs/images/mobile/training_plans.png" width="260" alt="Training plans on the phone: Couch to 5K in progress, 11 of 27 runs done, next Week 4 run 3, one run that didn't match the plan, and a 10K plan not started">
   <img src="docs/images/mobile/training_plan.png" width="260" alt="Couch to 5K's weeks 3 to 5: week 3 done, week 4 with a run 20% short of the plan, one that matched, and the next run">
@@ -249,7 +250,9 @@ Screenshots are of generic demo data, not a real account: see
 - **Training plans:** build a plan from your run plans, each step a run plan and how many
   times to run it, then start it and tick runs off. Each run shows the activity that
   counted for it and whether it matched the plan. Count an activity toward a plan from
-  the activity's own page too.
+  the activity's own page too. The template library includes a ready-made Couch to 5K
+  plan, and plans can be exported to a file, with the run plans they use, and imported
+  on another server.
 
   ![Training plans: Couch to 5K in progress with 11 of 27 runs done and the next run, and a 10K plan not started](docs/images/web/training_plans.png)
 

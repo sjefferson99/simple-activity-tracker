@@ -1,11 +1,12 @@
 {% extends "base.html" %}
 {% block title %}Training plans — Simple Activity Tracker{% endblock %}
 {% block content %}
+{% set plans_tab = "training" %}{% include "partials/plans_tabs.html" %}
 <div class="toolbar" style="margin-bottom: 1.25rem;">
   <h1>Training plans</h1>
   <a class="button" href="/training-plans/new">New training plan</a>
 </div>
-{% if not active and not others %}
+{% if not active and not others and not template_groups %}
 <div class="card">
   <p class="muted">No training plans yet. A training plan is a list of run plans, each run a
   number of times, that you work through in order: Couch to 5K's week 1 three times, then
@@ -21,6 +22,7 @@
       {% for item in active %}
       <tr>
         <td><a href="/training-plans/{{ item.plan.id }}">{{ item.plan.name }}</a>
+          {% if item.plan.is_template %} <span class="badge">Template</span>{% endif %}
           <div class="muted">Started <time class="local-time" data-format="date" datetime="{{ item.attempt.started_at.isoformat() }}">{{ item.attempt.started_at.date() }}</time></div></td>
         <td><progress value="{{ item.done }}" max="{{ item.total or 1 }}"></progress>
           {{ item.done }} of {{ item.total }}
@@ -35,7 +37,7 @@
 {% endif %}
 {% if others %}
 <div class="card">
-  <h2>{{ "Other training plans" if active else "Training plans" }}</h2>
+  <h2>{{ "Other training plans" if active else "Your training plans" }}</h2>
   <table>
     <thead><tr><th>Training plan</th><th>Steps</th><th></th></tr></thead>
     <tbody>
@@ -60,4 +62,51 @@
   </table>
 </div>
 {% endif %}
+{% for group in template_groups %}
+<div class="card split-group" data-testid="template-training-plans">
+  <div class="toolbar split-group-header">
+    <h2>{{ group.folder_name }}</h2>
+    <span class="badge">Template</span>
+    <span class="muted">from {{ group.source_name }}</span>
+  </div>
+  <table>
+    <thead><tr><th>Training plan</th><th>Steps</th><th></th></tr></thead>
+    <tbody>
+      {% for item in group.plans %}
+      <tr>
+        <td><a href="/training-plans/{{ item.plan.id }}">{{ item.plan.name }}</a>
+          {% if item.plan.description %}<div class="muted">{{ item.plan.description }}</div>{% endif %}</td>
+        <td>{{ item.steps }} step{{ "" if item.steps == 1 else "s" }}, {{ item.total }} run{{ "" if item.total == 1 else "s" }}</td>
+        <td class="text-right">
+          <a class="secondary button" href="/training-plans/{{ item.plan.id }}">Open</a>
+          <button class="secondary" hx-post="/training-plans/{{ item.plan.id }}/copy">Copy</button>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endfor %}
+<div class="card">
+  <h2>Import and export</h2>
+  <p class="muted">Export your training plans to back them up, move them to another server or
+  share them. The file includes the run plans they use. Importing a file adds its training plans
+  to yours, with any run plans this server doesn't have yet; a training plan exported from here
+  replaces the one it came from. Template training plans come from the
+  <a href="/split-configs/library">Library</a>.</p>
+  {% if has_own %}
+  <div class="toolbar">
+    <a class="secondary button" href="/training-plans/export" download>Export all my training plans</a>
+  </div>
+  {% endif %}
+  <form id="training-plan-import-form" hx-post="/training-plans/import" hx-target="#training-plan-import-result"
+        hx-encoding="multipart/form-data" style="margin-top: 0.75rem;">
+    <label for="training-plan-import-file">Import a training plan file (.json)</label>
+    <div class="toolbar">
+      <input type="file" id="training-plan-import-file" name="file" accept=".json,application/json" required>
+      <button type="submit">Import</button>
+    </div>
+  </form>
+  <div id="training-plan-import-result"></div>
+</div>
 {% endblock %}

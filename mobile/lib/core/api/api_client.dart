@@ -321,6 +321,15 @@ abstract class ApiClient {
     required String planId,
   });
 
+  /// A new own plan with the same steps (issue #313). Only call it when
+  /// `serverApiLevel >= ApiLevels.trainingPlanLibrary` (the app offers it
+  /// for templates, which only those servers send).
+  Future<TrainingPlan> copyTrainingPlan({
+    required String baseUrl,
+    required String token,
+    required String planId,
+  });
+
   /// Every attempt, newest first.
   Future<List<TrainingPlanAttempt>> listTrainingPlanAttempts({
     required String baseUrl,

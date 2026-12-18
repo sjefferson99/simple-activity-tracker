@@ -234,6 +234,13 @@ class TrainingPlan {
   /// The active attempt's next step, or the first step when none is active.
   final String? nextStepId;
 
+  /// A template from a library repo (issue #313, API level 16): started like
+  /// any plan, but not edited or deleted; copy it to make your own. With the
+  /// repo's name and the folder's, for showing where it came from.
+  final bool readOnly;
+  final String? sourceName;
+  final String? folderName;
+
   const TrainingPlan({
     required this.id,
     required this.uid,
@@ -242,6 +249,9 @@ class TrainingPlan {
     this.description,
     this.activeAttempt,
     this.nextStepId,
+    this.readOnly = false,
+    this.sourceName,
+    this.folderName,
   });
 
   TrainingPlanStep? stepById(String? id) =>
@@ -257,6 +267,9 @@ class TrainingPlan {
     steps: steps,
     activeAttempt: attempt,
     nextStepId: attempt != null ? attempt.nextStepId : nextStepId,
+    readOnly: readOnly,
+    sourceName: sourceName,
+    folderName: folderName,
   );
 }
 

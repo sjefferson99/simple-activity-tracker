@@ -107,3 +107,38 @@ Map<String, dynamic> completionJson({
       : {'planned': 420.0, 'actual': 420.0 * (ratio ?? 1), 'unit': 'seconds', 'ratio': ratio},
   'counted': counted,
 };
+
+/// [trainingPlansJson] from a level 16 server (issue #313): plus "Couch to
+/// 5K", a library template not started yet, with one step using Week 1's
+/// run plan.
+Map<String, dynamic> trainingPlansWithTemplateJson() {
+  final json = trainingPlansJson(active: false);
+  final plans = [...(json['training_plans'] as List<Object>)];
+  plans.add({
+    'id': 'tp-template',
+    'uid': 'tp-template-uid',
+    'name': 'Couch to 5K',
+    'description': 'Nine weeks',
+    'created_at': '2026-12-01T00:00:00Z',
+    'updated_at': '2026-12-01T00:00:00Z',
+    'steps': [
+      {
+        'id': 'step-t1',
+        'uid': 'step-t1-uid',
+        'position': 0,
+        'label': 'Week 1',
+        'repeats': 3,
+        'split_config_id': 'rp-w1',
+        'split_config_status': 'ok',
+        'split_config': runPlanJson(),
+      },
+    ],
+    'active_attempt': null,
+    'next_step_id': 'step-t1',
+    'read_only': true,
+    'source': {'id': 'src-1', 'name': 'Simple Activity Tracker templates'},
+    'folder': 'couch-to-5k',
+    'folder_name': 'Couch to 5K',
+  });
+  return {'training_plans': plans};
+}

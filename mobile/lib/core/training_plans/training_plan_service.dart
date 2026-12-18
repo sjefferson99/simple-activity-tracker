@@ -489,6 +489,11 @@ class TrainingPlanService {
     (auth) => _api.deleteTrainingPlan(baseUrl: auth.serverUrl!, token: auth.token!, planId: planId),
   );
 
+  /// A template copied into an own plan to change (#313).
+  Future<TrainingPlan> copy(String planId) => _withServer(
+    (auth) => _api.copyTrainingPlan(baseUrl: auth.serverUrl!, token: auth.token!, planId: planId),
+  );
+
   Future<TrainingPlanAttempt> start(String planId) => _withServer(
     (auth) => _api.startTrainingPlanAttempt(
       baseUrl: auth.serverUrl!,

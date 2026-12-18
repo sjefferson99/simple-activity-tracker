@@ -820,6 +820,23 @@ class HttpApiClient implements ApiClient {
   }
 
   @override
+  Future<TrainingPlan> copyTrainingPlan({
+    required String baseUrl,
+    required String token,
+    required String planId,
+  }) async {
+    final response = await _send(
+      () => _client
+          .post(
+            _uri(baseUrl, '/api/v1/training-plans/${_seg(planId)}/copy'),
+            headers: _authHeaders(token),
+          )
+          .timeout(_requestTimeout),
+    );
+    return _required(TrainingPlanJson.planFromJson(_decodeJson(response)), 'training plan');
+  }
+
+  @override
   Future<List<TrainingPlanAttempt>> listTrainingPlanAttempts({
     required String baseUrl,
     required String token,

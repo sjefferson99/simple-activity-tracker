@@ -752,6 +752,7 @@ class FakeApiClient implements ApiClient {
   final List<TrainingPlanSaveRequestDto> createdTrainingPlans = [];
   final List<(String planId, TrainingPlanSaveRequestDto request)> updatedTrainingPlans = [];
   final List<String> deletedTrainingPlans = [];
+  final List<String> copiedTrainingPlans = [];
   final List<String> startedAttempts = [];
   final List<String> abandonedAttempts = [];
   final List<(String attemptId, String stepId, String activityId)> toleranceChecks = [];
@@ -816,6 +817,24 @@ class FakeApiClient implements ApiClient {
   }) async {
     _trainingPlanFailure();
     deletedTrainingPlans.add(planId);
+  }
+
+  @override
+  Future<TrainingPlan> copyTrainingPlan({
+    required String baseUrl,
+    required String token,
+    required String planId,
+  }) async {
+    _trainingPlanFailure();
+    copiedTrainingPlans.add(planId);
+    final original = _plans.firstWhere((p) => p.id == planId);
+    return TrainingPlan(
+      id: 'tp-copy',
+      uid: 'tp-copy',
+      name: original.name,
+      description: original.description,
+      steps: original.steps,
+    );
   }
 
   List<TrainingPlanAttempt> trainingPlanAttempts = const [];

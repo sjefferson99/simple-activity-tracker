@@ -44,6 +44,20 @@ void main() {
     expect(list.plans.last.activeAttempt, isNull);
   });
 
+  test('a level 16 template: read-only, with where it came from (#313)', () {
+    final plans = TrainingPlanListDto.fromJson(trainingPlansWithTemplateJson()).plans;
+    final template = plans.last;
+    expect(
+      (template.readOnly, template.sourceName, template.folderName),
+      (true, 'Simple Activity Tracker templates', 'Couch to 5K'),
+    );
+    // Own plans, and every plan from a level 15 server, aren't templates.
+    final own = plans.first;
+    expect((own.readOnly, own.sourceName, own.folderName), (false, null, null));
+    // Kept when an attempt is put on it.
+    expect(template.withActiveAttempt(null).readOnly, isTrue);
+  });
+
   test('unknown values fall back, and malformed entries are skipped', () {
     final json = trainingPlansJson(
       completions: [

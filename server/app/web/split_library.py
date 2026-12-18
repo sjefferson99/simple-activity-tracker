@@ -14,6 +14,7 @@ from app.config import get_settings
 from app.deps import db_session
 from app.models.split_source import SplitSource, SplitSourceFolder
 from app.split_library import files, library
+from app.training_plans import library as training_plan_library
 from app.web.deps import WebUser, require_htmx_header
 from app.web.templating import templates
 
@@ -40,6 +41,7 @@ def _sources_context(
         "sources": sources,
         "folders": library.folders_for(session, ids),
         "counts": library.template_counts(session, ids),
+        "plan_counts": training_plan_library.template_counts(session, ids),
         "can_add": get_settings().split_sources_allow_user_repos,
         "message": message,
         "error": error,
@@ -68,6 +70,14 @@ def _sync_message(source: SplitSource, result: library.SyncResult) -> tuple[str 
         parts.append(f"{result.updated} updated")
     if result.removed:
         parts.append(f"{result.removed} removed")
+    plans = [
+        (result.training_plans_added, "added"),
+        (result.training_plans_updated, "updated"),
+        (result.training_plans_removed, "removed"),
+    ]
+    parts.extend(
+        f"{count} training plan{'' if count == 1 else 's'} {what}" for count, what in plans if count
+    )
     summary = ", ".join(parts) if parts else "no changes"
     return f"{source.name} synced: {summary}.", None
 

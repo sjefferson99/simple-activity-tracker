@@ -2909,7 +2909,48 @@
         "title": "TrainingPlanCreateRequest",
         "type": "object"
       },
+      "TrainingPlanImportResponse": {
+        "description": "Result of importing a training plan file (issue #313).",
+        "properties": {
+          "created": {
+            "title": "Created",
+            "type": "integer"
+          },
+          "errors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "renamed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Renamed",
+            "type": "array"
+          },
+          "run_plans_created": {
+            "title": "Run Plans Created",
+            "type": "integer"
+          },
+          "updated": {
+            "title": "Updated",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "created",
+          "updated",
+          "renamed",
+          "run_plans_created",
+          "errors"
+        ],
+        "title": "TrainingPlanImportResponse",
+        "type": "object"
+      },
       "TrainingPlanListResponse": {
+        "description": "Own plans, and templates from enabled library folders (plus any\ntemplate with an attempt in progress, whatever its folder's state).",
         "properties": {
           "training_plans": {
             "items": {
@@ -2953,6 +2994,28 @@
             ],
             "title": "Description"
           },
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder"
+          },
+          "folder_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Name"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -2971,6 +3034,21 @@
               }
             ],
             "title": "Next Step Id"
+          },
+          "read_only": {
+            "default": false,
+            "title": "Read Only",
+            "type": "boolean"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SplitConfigSourceRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "steps": {
             "items": {
@@ -3497,7 +3575,7 @@
   },
   "info": {
     "title": "Simple Activity Tracker Server",
-    "version": "15"
+    "version": "16"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -5854,7 +5932,7 @@
     },
     "/api/v1/training-plans": {
       "get": {
-        "description": "Every training plan with its steps (and their run plans), its active\nattempt with its ticks, and its next step. No pagination: a small,\nhand-built list.",
+        "description": "Every training plan with its steps (and their run plans), its active\nattempt with its ticks, and its next step. No pagination: a small,\nhand-built list. Includes the library's template plans (#313); stale\ntemplate repos re-sync after the response, as for GET /split-configs.",
         "operationId": "list_training_plans_api_v1_training_plans_get",
         "responses": {
           "200": {
@@ -5913,9 +5991,105 @@
         ]
       }
     },
+    "/api/v1/training-plans/export": {
+      "get": {
+        "description": "Issue #313: a file to back up, move to another server or share,\ncarrying the run plans the steps use. The named plans (templates\nincluded), or every own plan.",
+        "operationId": "export_training_plans_api_v1_training_plans_export_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 100,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Training plan file"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Training Plans",
+        "tags": [
+          "training-plans"
+        ]
+      }
+    },
+    "/api/v1/training-plans/import": {
+      "post": {
+        "description": "Issue #313: imports an exported file (a bundle or a single training\nplan) into the caller's own plans. A plan whose uid is already theirs\nis replaced; a new one whose name is taken is renamed \"Name (2)\". Run\nplans the file carries are added unless this server has them already.\nRate limited like a run plan import: one file can add many rows.",
+        "operationId": "import_training_plans_api_v1_training_plans_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Document",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrainingPlanImportResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Training Plans",
+        "tags": [
+          "training-plans"
+        ]
+      }
+    },
     "/api/v1/training-plans/{plan_id}": {
       "delete": {
-        "description": "With its steps, attempts and ticks.",
+        "description": "With its steps, attempts and ticks. A template is 403 `read_only`:\nhide its folder in the library instead.",
         "operationId": "delete_training_plan_api_v1_training_plans__plan_id__delete",
         "parameters": [
           {
@@ -6145,6 +6319,49 @@
           }
         },
         "summary": "Start Attempt",
+        "tags": [
+          "training-plans"
+        ]
+      }
+    },
+    "/api/v1/training-plans/{plan_id}/copy": {
+      "post": {
+        "description": "Issue #313: a new own plan with the same steps and run plans, named\nafter the original (\" (copy)\" added when taken). Attempts stay with the\noriginal.",
+        "operationId": "copy_training_plan_api_v1_training_plans__plan_id__copy_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plan_id",
+            "required": true,
+            "schema": {
+              "title": "Plan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrainingPlanOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Copy Training Plan",
         "tags": [
           "training-plans"
         ]

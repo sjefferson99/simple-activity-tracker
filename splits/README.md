@@ -16,6 +16,7 @@ splits/
   couch-to-5k/
     _folder.json          optional: {"name": "Couch to 5K", "description": "…"}
     week-1.json           one run plan per file
+    training-plan.json    optional: training plans built from this folder's run plans
   intervals/
     …
 ```
@@ -83,3 +84,37 @@ editor and export it:
   splits after repeats.
 - Change a template by editing its file; servers pick the change up on their
   next sync (about daily). Delete the file to withdraw it.
+
+## A training plan file
+
+A training plan is a list of steps, each one of the folder's run plans and
+how many times to run it, worked through in order (Couch to 5K: week 1 three
+times, then week 2 three times, …). A file whose `format` is
+`sat-training-plan` is read as one; it sits in the folder beside the run
+plans it uses, and is hidden and shown with that folder. Users start it as
+it is and their progress is kept on their server; to change it, they copy
+it.
+
+```json
+{
+  "format": "sat-training-plan",
+  "version": 1,
+  "uid": "a UUID, so the training plan keeps its identity",
+  "name": "Couch to 5K",
+  "description": "Optional, shown under the name.",
+  "steps": [
+    {"uid": "a UUID", "label": "Week 1", "run_plan_uid": "the week 1 run plan's uid", "repeats": 3},
+    {"uid": "a UUID", "label": "Week 2", "run_plan_uid": "the week 2 run plan's uid", "repeats": 3}
+  ]
+}
+```
+
+- `run_plan_uid` is the `uid` of a run plan file **in the same repo**. A step
+  whose run plan isn't there shows as "run plan missing" and the sync lists a
+  warning.
+- `repeats` is 1–50; `label` (optional) up to 100 characters; up to 200
+  steps.
+- Give every step a `uid`: it's how a runner's ticks stay with the right
+  step when you reorder, add or remove steps later.
+- Servers older than training plan templates show one warning for this file
+  and otherwise ignore it.

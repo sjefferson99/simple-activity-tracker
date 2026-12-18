@@ -10,11 +10,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Form, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Form, Query, Request, Response, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.api.v1.split_configs import export_filename, export_response, schedule_due_syncs
 from app.audit import log_audit_event
+from app.auth.rate_limit import account_action_rate_limiter
 from app.deps import db_session
 from app.models.activity import Activity
 from app.models.activity_analysis import ActivityAnalysis
@@ -28,7 +30,9 @@ from app.models.training_plan import (
 from app.models.user import User
 from app.paces import core_paces_of
 from app.split_library import library
-from app.training_plans import service, tolerance
+from app.split_library.files import DocumentError
+from app.training_plans import files, service, tolerance
+from app.training_plans import library as training_plan_library
 from app.training_plans.service import STEP_REPEATS_MAX, StepInput, TrainingPlanError
 from app.web.deps import WebUser, require_htmx_header
 from app.web.templating import templates
@@ -39,6 +43,8 @@ DbSession = Annotated[Session, Depends(db_session)]
 
 # Activities offered when assigning one to a run.
 RECENT_ACTIVITIES = 30
+# As for a run plan import.
+_MAX_IMPORT_BYTES = 2 * 1024 * 1024
 
 
 def _client_ip(request: Request) -> str:
@@ -167,19 +173,35 @@ class PlanSummary:
     plan: TrainingPlan
     steps: int
     attempt: TrainingPlanAttempt | None
+    template: service.TemplateInfo | None = None
     done: int = 0
     total: int = 0
     warnings: int = 0
     next_title: str = ""
 
 
+@dataclass
+class TemplateGroup:
+    """One library folder's template training plans (#313)."""
+
+    folder_name: str
+    source_name: str
+    plans: list[PlanSummary] = field(default_factory=list)
+
+
 def _list_context(session: Session, user: User) -> dict[str, object]:
     active: list[PlanSummary] = []
     others: list[PlanSummary] = []
+    groups: dict[tuple[str, str], TemplateGroup] = {}
     for plan in service.list_plans(session, user.id):
         steps = service.live_steps(session, plan.id)
         attempt = service.active_attempt(session, plan.id)
-        summary = PlanSummary(plan=plan, steps=len(steps), attempt=attempt)
+        summary = PlanSummary(
+            plan=plan,
+            steps=len(steps),
+            attempt=attempt,
+            template=service.template_info(session, plan),
+        )
         if attempt is not None:
             progress = service.progress_of(session, attempt, steps)
             summary.done, summary.total = progress.done, progress.total
@@ -187,10 +209,21 @@ def _list_context(session: Session, user: User) -> dict[str, object]:
             nxt, repeat = progress.next_step, progress.next_repeat
             summary.next_title = service.run_title(nxt, steps, repeat) if nxt and repeat else ""
             active.append(summary)
-        else:
+        elif summary.template is not None:
+            summary.total = sum(s.repeats for s in steps)
+            key = (summary.template.source.name, summary.template.folder_name)
+            group = groups.setdefault(key, TemplateGroup(key[1], key[0]))
+            group.plans.append(summary)
+        elif not plan.is_template:
             summary.total = sum(s.repeats for s in steps)
             others.append(summary)
-    return {"user": user, "active": active, "others": others}
+    return {
+        "user": user,
+        "active": active,
+        "others": others,
+        "template_groups": [groups[k] for k in sorted(groups)],
+        "has_own": any(not p.plan.is_template for p in active + others),
+    }
 
 
 def _plan_context(
@@ -215,6 +248,7 @@ def _plan_context(
     return {
         "user": user,
         "plan": plan,
+        "template": service.template_info(session, plan),
         "attempt": shown,
         "active": active,
         "viewing_previous": shown is not None and shown is not active,
@@ -248,8 +282,67 @@ def _plan_page(
 
 
 @router.get("/training-plans")
-def training_plans_page(request: Request, user: WebUser, session: DbSession) -> Response:
+def training_plans_page(
+    request: Request, user: WebUser, session: DbSession, background_tasks: BackgroundTasks
+) -> Response:
+    """Own plans and the library's template plans (#313). As on the run
+    plans page, the first visit syncs the default repo inline so its
+    templates show straight away; stale repos re-sync in the background."""
+    default = library.ensure_default_source(session, user.id)
+    if default is not None and default.enabled and default.last_attempt_at is None:
+        library.sync_source(session, default)
+    schedule_due_syncs(session, user.id, background_tasks)
     return templates.TemplateResponse(request, "training_plans.html", _list_context(session, user))
+
+
+@router.get("/training-plans/export")
+def export_training_plans(
+    user: WebUser,
+    session: DbSession,
+    plan_id: Annotated[list[str] | None, Query(alias="id", max_length=100)] = None,
+) -> Response:
+    """A file with the named plans (templates included), or every own plan,
+    and the run plans they use (#313)."""
+    if plan_id:
+        plans = []
+        for one in plan_id:
+            plan = service.get_plan(session, user.id, one)
+            if plan is None:
+                return Response(status_code=404)
+            plans.append(plan)
+        stem = plans[0].name if len(plans) == 1 else "training-plans"
+    else:
+        plans = [p for p in service.list_plans(session, user.id) if not p.is_template]
+        stem = "training-plans"
+    document = training_plan_library.export_document(session, user.id, plans)
+    return export_response(document, export_filename(stem))
+
+
+@router.post("/training-plans/import", dependencies=[Depends(require_htmx_header)])
+async def import_training_plans(
+    request: Request, user: WebUser, session: DbSession, file: UploadFile
+) -> Response:
+    """Imports an exported training plan file into the user's own plans."""
+
+    def result(context: dict[str, object], status_code: int = 200) -> Response:
+        return templates.TemplateResponse(
+            request,
+            "partials/training_plan_import_result.html",
+            {"user": user, **context},
+            status_code=status_code,
+        )
+
+    if not account_action_rate_limiter.allow(f"ip:{_client_ip(request)}"):
+        return result({"error": "Too many attempts, try again shortly"}, 429)
+    raw = await file.read(_MAX_IMPORT_BYTES + 1)
+    if len(raw) > _MAX_IMPORT_BYTES:
+        return result({"error": "That file is too large to import"}, 413)
+    try:
+        parsed = files.parse_document(raw)
+    except DocumentError as exc:
+        return result({"error": f"Couldn't import {file.filename or 'that file'}: {exc}"}, 400)
+    outcome = training_plan_library.import_document(session, user.id, parsed)
+    return result({"outcome": outcome})
 
 
 @router.delete("/training-plans/{plan_id}", dependencies=[Depends(require_htmx_header)])
@@ -259,6 +352,8 @@ def delete_training_plan(
     plan = service.get_plan(session, user.id, plan_id)
     if plan is None:
         return Response(status_code=404)
+    if plan.is_template:
+        return Response(status_code=403)
     attempts = service.attempt_count(session, plan.id)
     service.delete_plan(session, plan)
     log_audit_event(
@@ -396,7 +491,8 @@ def edit_training_plan_page(
     plan_id: str, request: Request, user: WebUser, session: DbSession
 ) -> Response:
     plan = service.get_plan(session, user.id, plan_id)
-    if plan is None:
+    if plan is None or plan.is_template:
+        # Templates are read-only: their page offers Copy instead.
         return templates.TemplateResponse(
             request, "not_found.html", {"user": user}, status_code=404
         )
@@ -500,6 +596,8 @@ def save_training_plan(
             plan = service.get_plan(session, user.id, plan_id)
             if plan is None:
                 return Response(status_code=404)
+            if plan.is_template:
+                return Response(status_code=403)
             service.update_plan(
                 session,
                 plan,
@@ -540,6 +638,24 @@ def training_plan_page(
             request, "not_found.html", {"user": user}, status_code=404
         )
     return _plan_page(request, session, user, plan, attempt_id=attempt, partial=False)
+
+
+@router.post("/training-plans/{plan_id}/copy", dependencies=[Depends(require_htmx_header)])
+def copy_training_plan(
+    plan_id: str, request: Request, user: WebUser, session: DbSession
+) -> Response:
+    """A new own plan with the same steps, opened in the editor (#313)."""
+    plan = service.get_plan(session, user.id, plan_id)
+    if plan is None:
+        return Response(status_code=404)
+    copy = service.copy_plan(session, plan)
+    log_audit_event(
+        "training_plan.created",
+        actor_id=user.id,
+        target_id=copy.id,
+        client_ip=_client_ip(request),
+    )
+    return Response(status_code=200, headers={"HX-Redirect": f"/training-plans/{copy.id}/edit"})
 
 
 @router.post("/training-plans/{plan_id}/start", dependencies=[Depends(require_htmx_header)])

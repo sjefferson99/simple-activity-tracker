@@ -1351,10 +1351,38 @@ class TrainingPlanOut(BaseModel):
     active_attempt: TrainingPlanAttemptOut | None
     # The active attempt's next step, or the first step when none is active.
     next_step_id: str | None
+    # Templates from a split repo (issue #313, API level 16). Absent from
+    # older servers, so apps read them as optional. A template is started
+    # like any plan, but PATCH/DELETE refuse it with 403 `read_only`: copy
+    # it (POST /{id}/copy) to change it.
+    read_only: bool = False
+    source: SplitConfigSourceRef | None = None
+    # A template's folder: its path in the repo ("" for the top folder) and
+    # the name to show. Null for own plans.
+    folder: str | None = None
+    folder_name: str | None = None
 
 
 class TrainingPlanListResponse(BaseModel):
+    """Own plans, and templates from enabled library folders (plus any
+    template with an attempt in progress, whatever its folder's state)."""
+
     training_plans: list[TrainingPlanOut]
+
+
+class TrainingPlanImportResponse(BaseModel):
+    """Result of importing a training plan file (issue #313)."""
+
+    created: int
+    updated: int
+    # "Old name → new name" for each plan renamed because its name was taken.
+    renamed: list[str]
+    # Run plans the file carried that weren't on this server yet, added to
+    # the caller's run plans.
+    run_plans_created: int
+    # One message per entry that couldn't be imported, or step whose run
+    # plan couldn't be found.
+    errors: list[str]
 
 
 class TrainingPlanAttemptListResponse(BaseModel):

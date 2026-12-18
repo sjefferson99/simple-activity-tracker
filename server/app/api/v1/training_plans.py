@@ -10,11 +10,12 @@ call: the steps' run plans and each plan's active attempt with its ticks."""
 from collections.abc import Mapping
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, Query, Request, Response
 from sqlalchemy.orm import Session
 
 from app.api.v1.errors import api_error
 from app.api.v1.schemas import (
+    SplitConfigSourceRef,
     TrainingPlanAttemptListResponse,
     TrainingPlanAttemptOut,
     TrainingPlanAttemptPatchRequest,
@@ -22,6 +23,7 @@ from app.api.v1.schemas import (
     TrainingPlanCompletionOut,
     TrainingPlanCompletionPutRequest,
     TrainingPlanCreateRequest,
+    TrainingPlanImportResponse,
     TrainingPlanListResponse,
     TrainingPlanOut,
     TrainingPlanPatchRequest,
@@ -31,9 +33,16 @@ from app.api.v1.schemas import (
     TrainingPlanToleranceCheckRequest,
     TrainingPlanToleranceDetail,
 )
-from app.api.v1.split_configs import config_out
+from app.api.v1.split_configs import (
+    MAX_IMPORT_BYTES,
+    config_out,
+    export_filename,
+    export_response,
+    schedule_due_syncs,
+)
 from app.audit import log_audit_event
 from app.auth.current_user import CurrentUser
+from app.auth.rate_limit import account_action_rate_limiter
 from app.deps import db_session
 from app.models.training_plan import (
     TrainingPlan,
@@ -41,7 +50,8 @@ from app.models.training_plan import (
     TrainingPlanCompletion,
 )
 from app.paces import core_paces_of
-from app.training_plans import service, tolerance
+from app.split_library.files import DocumentError
+from app.training_plans import files, library, service, tolerance
 from app.training_plans.service import TrainingPlanError
 
 router = APIRouter(prefix="/api/v1/training-plans", tags=["training-plans"])
@@ -115,6 +125,7 @@ def plan_out(session: Session, user: object, plan: TrainingPlan) -> TrainingPlan
         next_step_id = active_out.next_step_id
     else:
         next_step_id = steps[0].id if steps else None
+    template = service.template_info(session, plan)
     return TrainingPlanOut(
         id=plan.id,
         uid=plan.uid,
@@ -141,6 +152,14 @@ def plan_out(session: Session, user: object, plan: TrainingPlan) -> TrainingPlan
         ],
         active_attempt=active_out,
         next_step_id=next_step_id,
+        read_only=plan.is_template,
+        source=(
+            SplitConfigSourceRef(id=template.source.id, name=template.source.name)
+            if template
+            else None
+        ),
+        folder=plan.folder if plan.is_template else None,
+        folder_name=template.folder_name if template else None,
     )
 
 
@@ -168,10 +187,14 @@ def _attempt_for(session: Session, user_id: str, attempt_id: str) -> TrainingPla
 
 
 @router.get("", response_model=TrainingPlanListResponse)
-def list_training_plans(user: CurrentUser, session: DbSession) -> TrainingPlanListResponse:
+def list_training_plans(
+    user: CurrentUser, session: DbSession, background_tasks: BackgroundTasks
+) -> TrainingPlanListResponse:
     """Every training plan with its steps (and their run plans), its active
     attempt with its ticks, and its next step. No pagination: a small,
-    hand-built list."""
+    hand-built list. Includes the library's template plans (#313); stale
+    template repos re-sync after the response, as for GET /split-configs."""
+    schedule_due_syncs(session, user.id, background_tasks)
     return TrainingPlanListResponse(
         training_plans=[plan_out(session, user, p) for p in service.list_plans(session, user.id)]
     )
@@ -200,6 +223,68 @@ def create_training_plan(
     return plan_out(session, user, plan)
 
 
+@router.get(
+    "/export",
+    responses={200: {"content": {"application/json": {}}, "description": "Training plan file"}},
+)
+def export_training_plans(
+    user: CurrentUser,
+    session: DbSession,
+    plan_id: Annotated[list[str] | None, Query(alias="id", max_length=100)] = None,
+) -> Response:
+    """Issue #313: a file to back up, move to another server or share,
+    carrying the run plans the steps use. The named plans (templates
+    included), or every own plan."""
+    if plan_id:
+        plans = []
+        for one in plan_id:
+            plan = service.get_plan(session, user.id, one)
+            if plan is None:
+                raise api_error(404, "not_found", "Training plan not found")
+            plans.append(plan)
+        stem = plans[0].name if len(plans) == 1 else "training-plans"
+    else:
+        plans = [p for p in service.list_plans(session, user.id) if not p.is_template]
+        stem = "training-plans"
+    document = library.export_document(session, user.id, plans)
+    return export_response(document, export_filename(stem))
+
+
+def run_import(session: Session, user_id: str, raw: bytes | object) -> TrainingPlanImportResponse:
+    try:
+        parsed = files.parse_document(raw)
+    except DocumentError as exc:
+        raise api_error(422, "invalid_file", f"Couldn't import: {exc}") from exc
+    result = library.import_document(session, user_id, parsed)
+    return TrainingPlanImportResponse(
+        created=result.created,
+        updated=result.updated,
+        renamed=result.renamed,
+        run_plans_created=result.run_plans_created,
+        errors=result.errors,
+    )
+
+
+@router.post("/import", response_model=TrainingPlanImportResponse)
+def import_training_plans(
+    request: Request,
+    user: CurrentUser,
+    session: DbSession,
+    document: Annotated[dict[str, Any], Body()],
+) -> TrainingPlanImportResponse:
+    """Issue #313: imports an exported file (a bundle or a single training
+    plan) into the caller's own plans. A plan whose uid is already theirs
+    is replaced; a new one whose name is taken is renamed "Name (2)". Run
+    plans the file carries are added unless this server has them already.
+    Rate limited like a run plan import: one file can add many rows."""
+    if not account_action_rate_limiter.allow(f"ip:{_client_ip(request)}"):
+        raise api_error(429, "rate_limited", "Too many attempts. Try again shortly.")
+    content_length = request.headers.get("content-length")
+    if content_length and content_length.isdigit() and int(content_length) > MAX_IMPORT_BYTES:
+        raise api_error(413, "too_large", "That file is too large to import")
+    return run_import(session, user.id, document)
+
+
 @router.get("/{plan_id}", response_model=TrainingPlanOut)
 def get_training_plan(plan_id: str, user: CurrentUser, session: DbSession) -> TrainingPlanOut:
     return plan_out(session, user, _plan_for(session, user.id, plan_id))
@@ -214,6 +299,7 @@ def patch_training_plan(
     the attempt's status are worked out again."""
     plan = _plan_for(session, user.id, plan_id)
     try:
+        service.require_own(plan)
         service.update_plan(
             session,
             plan,
@@ -231,8 +317,13 @@ def patch_training_plan(
 def delete_training_plan(
     plan_id: str, request: Request, user: CurrentUser, session: DbSession
 ) -> None:
-    """With its steps, attempts and ticks."""
+    """With its steps, attempts and ticks. A template is 403 `read_only`:
+    hide its folder in the library instead."""
     plan = _plan_for(session, user.id, plan_id)
+    try:
+        service.require_own(plan)
+    except TrainingPlanError as exc:
+        raise _raise(exc) from exc
     attempts = service.attempt_count(session, plan.id)
     service.delete_plan(session, plan)
     log_audit_event(
@@ -242,6 +333,24 @@ def delete_training_plan(
         client_ip=_client_ip(request),
         attempts=str(attempts),
     )
+
+
+@router.post("/{plan_id}/copy", response_model=TrainingPlanOut, status_code=201)
+def copy_training_plan(
+    plan_id: str, request: Request, user: CurrentUser, session: DbSession
+) -> TrainingPlanOut:
+    """Issue #313: a new own plan with the same steps and run plans, named
+    after the original (" (copy)" added when taken). Attempts stay with the
+    original."""
+    plan = _plan_for(session, user.id, plan_id)
+    copy = service.copy_plan(session, plan)
+    log_audit_event(
+        "training_plan.created",
+        actor_id=user.id,
+        target_id=copy.id,
+        client_ip=_client_ip(request),
+    )
+    return plan_out(session, user, copy)
 
 
 @router.get("/{plan_id}/attempts", response_model=TrainingPlanAttemptListResponse)
