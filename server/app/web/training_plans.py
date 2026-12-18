@@ -860,7 +860,8 @@ def _activity_choices(
             stmt = stmt.where(Activity.id.in_(tagged))
     if filters.date_from is not None:
         stmt = stmt.where(Activity.started_at >= datetime.combine(filters.date_from, time(), UTC))
-    if filters.date_to is not None:
+    # The last day there is has no day after it, so no end to put.
+    if filters.date_to is not None and filters.date_to < date.max:
         end = datetime.combine(filters.date_to + timedelta(days=1), time(), UTC)
         stmt = stmt.where(Activity.started_at < end)
     if filters.dir == "asc":

@@ -407,6 +407,8 @@ class TestAssignPicker:
         assert ids(tag=f"not:{tag_id}", activity_type="cycling") == []
         assert ids(date_from="2026-03-01", date_to="2026-03-02") == [ride, run1]
         assert ids(date_to="2026-02-28") == [old]
+        # A date input allows the year 9999: no day after its last one.
+        assert ids(date_from="0001-01-01", date_to="9999-12-31") == [run2, ride, run1, old]
         assert ids(dir="asc") == [old, run1, ride, run2]
         # Nonsense is no filter, not an error.
         assert ids(activity_type="x", tag="nope", date_from="soon", dir="up") == [
