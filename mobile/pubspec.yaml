@@ -40,7 +40,7 @@ dependencies:
   cupertino_icons: ^2.0.0
   geolocator: ^14.2.0
   flutter_riverpod: ^3.5.0
-  path_provider: ^2.1.6
+  path_provider: ^2.1.7
   gpx: ^2.5.0
   wakelock_plus: ^1.8.0
   media_store_plus: ^0.1.3
